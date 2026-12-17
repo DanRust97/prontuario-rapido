@@ -1,10 +1,18 @@
-import { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELOS_IA, ZOOM } from './core/config.js';
+import {
+  LOCAIS,
+  MEDICO,
+  MODELO_IA_PADRAO,
+  MODELO_OPENAI_PADRAO,
+  MODELOS_IA_POR_PROVEDOR,
+  PROVEDORES_IA,
+  ZOOM,
+} from './core/config.js';
 import { semear } from './core/seed.js';
 import { Store, migrar } from './core/store.js';
 import { fmtHora, hojeISO, normalizar } from './core/util.js';
 import { ABAS, app } from './ui/app.js';
 import { abrirEdicaoPaciente } from './ui/cabecalho.js';
-import { anexar, botao, campo, confirmar, h, icone, limpar, modal, toast } from './ui/dom.js';
+import { anexar, botao, campo, confirmar, escolhas, h, icone, limpar, modal, toast } from './ui/dom.js';
 import { renderLista } from './ui/lista.js';
 import { renderPaciente } from './ui/paciente.js';
 
@@ -329,13 +337,35 @@ async function importarBackup(arquivo) {
 
 async function abrirConfiguracoes() {
   const c = app.config;
-  const chave = h('input', { type: 'password', value: c.iaChave || '', autocomplete: 'off', placeholder: 'AIza…' });
-  const modeloAtual = MODELOS_IA.some((m) => m.id === c.iaModelo) ? c.iaModelo : MODELO_IA_PADRAO;
-  const modeloIA = h(
+  let provedorSelecionado = c.iaProvedor === 'openai' ? 'openai' : 'gemini';
+  const provedorHost = h('div', { id: 'cfg-provedor-ia' });
+  const desenharProvedor = () => {
+    provedorHost.replaceChildren(
+      escolhas(PROVEDORES_IA, provedorSelecionado, (v) => {
+        provedorSelecionado = v;
+        desenharProvedor();
+      }, { rotulo: 'Provedor de IA' }),
+    );
+  };
+  desenharProvedor();
+
+  const modelosGemini = MODELOS_IA_POR_PROVEDOR.gemini;
+  const modelosOpenAI = MODELOS_IA_POR_PROVEDOR.openai;
+  const chaveGemini = h('input', { type: 'password', value: c.iaChave || '', autocomplete: 'off', placeholder: 'AIza…', id: 'cfg-chave-gemini' });
+  const modeloGeminiAtual = modelosGemini.some((m) => m.id === c.iaModelo) ? c.iaModelo : MODELO_IA_PADRAO;
+  const modeloGemini = h(
     'select',
-    { value: modeloAtual, id: 'cfg-modelo-ia' },
-    MODELOS_IA.map((m) => h('option', { value: m.id }, m.rotulo)),
+    { value: modeloGeminiAtual, id: 'cfg-modelo-ia' },
+    modelosGemini.map((m) => h('option', { value: m.id }, m.rotulo)),
   );
+  const chaveOpenAI = h('input', { type: 'password', value: c.iaChaveOpenAI || '', autocomplete: 'off', placeholder: 'sk-…', id: 'cfg-chave-openai' });
+  const modeloOpenAIAtual = modelosOpenAI.some((m) => m.id === c.iaModeloOpenAI) ? c.iaModeloOpenAI : MODELO_OPENAI_PADRAO;
+  const modeloOpenAI = h(
+    'select',
+    { value: modeloOpenAIAtual, id: 'cfg-modelo-openai' },
+    modelosOpenAI.map((m) => h('option', { value: m.id }, m.rotulo)),
+  );
+
   const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
   arquivo.addEventListener('change', () => arquivo.files[0] && importarBackup(arquivo.files[0]));
   const corpo = h(
@@ -345,9 +375,11 @@ async function abrirConfiguracoes() {
     h(
       'p',
       { class: 'dica' },
-      'Sem chave, tudo funciona com as opções "sem IA". Com chave da API do Google Gemini (Google AI Studio), os botões de IA enviam o texto/foto para a API e mostram sugestões para você revisar. O nome do paciente não é enviado nos pedidos de texto; nas fotos, não fotografe identificação. A chave fica só neste navegador.',
+      'Sem chave, tudo funciona com as opções "sem IA". Você pode usar Google Gemini e/ou OpenAI / Codex: as duas chaves ficam salvas neste navegador e o seletor abaixo escolhe qual provedor está ativo. O nome do paciente não é enviado nos pedidos de texto; nas fotos, não fotografe identificação.',
     ),
-    h('div', { class: 'campos' }, campo('Chave da API', chave), campo('Modelo', modeloIA)),
+    campo('Provedor ativo', provedorHost),
+    h('div', { class: 'campos' }, campo('Chave Google Gemini', chaveGemini), campo('Modelo Gemini', modeloGemini)),
+    h('div', { class: 'campos' }, campo('Chave OpenAI / Codex', chaveOpenAI), campo('Modelo OpenAI / Codex', modeloOpenAI)),
     h('h3', null, 'Backup dos dados'),
     h('p', { class: 'dica' }, 'Os dados ficam só neste navegador (localStorage). Exporte um backup de vez em quando.'),
     h(
@@ -382,10 +414,15 @@ async function abrirConfiguracoes() {
     ],
   });
   if (r) {
-    c.iaChave = chave.value.trim();
-    c.iaModelo = modeloIA.value;
+    c.iaProvedor = provedorSelecionado;
+    c.iaChave = chaveGemini.value.trim();
+    c.iaModelo = modeloGemini.value;
+    c.iaChaveOpenAI = chaveOpenAI.value.trim();
+    c.iaModeloOpenAI = modeloOpenAI.value;
     app.salvar();
-    toast(c.iaChave ? 'IA configurada.' : 'IA desativada (sem chave).');
+    const nomeProvedor = provedorSelecionado === 'openai' ? 'OpenAI / Codex' : 'Google Gemini';
+    const temChaveAtiva = provedorSelecionado === 'openai' ? c.iaChaveOpenAI : c.iaChave;
+    toast(temChaveAtiva ? `IA configurada (${nomeProvedor}).` : `IA desativada (sem chave para ${nomeProvedor}).`);
   }
 }
 

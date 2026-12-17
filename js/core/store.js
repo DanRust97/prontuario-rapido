@@ -1,4 +1,4 @@
-import { LIXEIRA_DIAS, MODELO_IA_PADRAO, ZOOM } from './config.js';
+import { LIXEIRA_DIAS, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, ZOOM } from './config.js';
 import { calcDPO, compararLeito, diasEntre, hojeISO, temAlergia, uid } from './util.js';
 
 export const CHAVE_STORAGE = 'prontuario-rapido:v1';
@@ -9,8 +9,11 @@ export function configPadrao() {
     local: 'HP',
     zoom: ZOOM.padrao,
     tema: 'claro',
+    iaProvedor: 'gemini',
     iaChave: '',
+    iaChaveOpenAI: '',
     iaModelo: MODELO_IA_PADRAO,
+    iaModeloOpenAI: MODELO_OPENAI_PADRAO,
     ultimoPaciente: null,
   };
 }
@@ -58,7 +61,9 @@ export function migrar(bruto) {
   const pacientes = Array.isArray(bruto.pacientes) ? bruto.pacientes : [];
   const historico = Array.isArray(bruto.historico) ? bruto.historico : [];
   const config = { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) };
+  if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
   if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
+  if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
   return {
     versao: VERSAO,
     semeadoEm: bruto.semeadoEm ?? null,

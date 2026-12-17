@@ -1,14 +1,15 @@
 /**
- * IA opcional (Google Gemini, via API REST oficial sem dependências externas).
- * Sem chave configurada, cada ação usa a alternativa local (sem IA) da tela.
+ * IA opcional (Google Gemini ou OpenAI / Codex, via APIs REST oficiais sem dependências externas).
+ * Sem chave configurada para o provedor ativo, cada ação usa a alternativa local (sem IA) da tela.
  * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
  */
-import { MODELO_IA_PADRAO } from './core/config.js';
+import { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } from './core/config.js';
 import { CAMPOS_CABECALHO, SECOES_RESUMO } from './core/resumo.js';
 import { calcDPO, idadeSexo, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const MOTIVOS_BLOQUEIO = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
+const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
+const MOTIVOS_BLOQUEIO_GEMINI = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
 
 export class ErroIA extends Error {
   constructor(codigo, mensagem) {
@@ -17,8 +18,16 @@ export class ErroIA extends Error {
   }
 }
 
+export function provedorIA(config) {
+  return config?.iaProvedor === 'openai' ? 'openai' : 'gemini';
+}
+
+export function chaveAtiva(config) {
+  return (provedorIA(config) === 'openai' ? config?.iaChaveOpenAI : config?.iaChave) || '';
+}
+
 export function iaConfigurada(config) {
-  return Boolean((config?.iaChave || '').trim());
+  return Boolean(chaveAtiva(config).trim());
 }
 
 const SISTEMA = [
@@ -30,7 +39,45 @@ const SISTEMA = [
   '4) Suas respostas são sugestões; o médico revisa tudo antes de salvar.',
 ].join('\n');
 
-function erroDaResposta(status, corpo) {
+function extrairJSON(texto) {
+  const limpo = String(texto || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  return JSON.parse(limpo);
+}
+
+/** Converte schema neutro para OpenAPI 3.0 do Gemini (tipos em maiúsculas, sem additionalProperties). */
+function schemaParaGemini(s) {
+  const out = { ...s, type: String(s.type || 'string').toUpperCase() };
+  delete out.additionalProperties;
+  if (out.properties) {
+    out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, schemaParaGemini(v)]));
+  }
+  if (out.items) out.items = schemaParaGemini(out.items);
+  return out;
+}
+
+/** Converte schema neutro para JSON Schema estrito da OpenAI (additionalProperties: false em objetos). */
+function schemaParaOpenAI(s) {
+  const tipo = String(s.type || 'string').toLowerCase();
+  const out = { ...s, type: tipo };
+  if (tipo === 'object') {
+    out.additionalProperties = false;
+    if (out.properties) {
+      out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, schemaParaOpenAI(v)]));
+    }
+  }
+  if (out.items) out.items = schemaParaOpenAI(out.items);
+  return out;
+}
+
+function normalizarImagem(img) {
+  if (img?.inlineData) return { mimeType: img.inlineData.mimeType || 'image/jpeg', base64: img.inlineData.data };
+  return { mimeType: img?.mimeType || 'image/jpeg', base64: img?.base64 || '' };
+}
+
+function erroGemini(status, corpo) {
   const msg = corpo?.error?.message || '';
   const reason = corpo?.error?.details?.find((d) => d?.reason)?.reason || '';
   if (reason === 'API_KEY_INVALID' || status === 401) return new ErroIA('auth', 'Chave da API Gemini inválida.');
@@ -41,22 +88,31 @@ function erroDaResposta(status, corpo) {
   return new ErroIA('api', `Erro da IA (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
 }
 
-function extrairJSON(texto) {
-  const limpo = String(texto || '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  return JSON.parse(limpo);
+function erroOpenAI(status, corpo) {
+  const msg = corpo?.error?.message || '';
+  const code = corpo?.error?.code || '';
+  if (code === 'invalid_api_key' || status === 401) return new ErroIA('auth', 'Chave da API OpenAI inválida.');
+  if (status === 403) return new ErroIA('permissao', 'Chave sem permissão para este modelo OpenAI/Codex.');
+  if (status === 429) return new ErroIA('limite', 'Limite de uso da OpenAI atingido. Tente em instantes.');
+  if (status === 404) return new ErroIA('modelo', 'Modelo OpenAI/Codex não encontrado ou indisponível para esta chave.');
+  if (status === 400) return new ErroIA('requisicao', msg ? `A OpenAI recusou a requisição: ${msg}` : 'Requisição inválida para a OpenAI.');
+  return new ErroIA('api', `Erro da OpenAI (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
 }
 
-async function pedirJSON(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
-  if (!iaConfigurada(config)) throw new ErroIA('sem-chave', 'IA não configurada (Configurações > Chave da API).');
-  const chave = config.iaChave.trim();
+async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
+  const chave = chaveAtiva(config).trim();
   if (chave.startsWith('sk-ant-')) {
-    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave da API do Google Gemini (AIza…).');
+    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave do Google Gemini (AIza…) ou mude para OpenAI / Codex.');
+  }
+  if (chave.startsWith('sk-')) {
+    throw new ErroIA('auth', 'Esta chave parece ser da OpenAI. Mude o provedor para OpenAI / Codex ou informe uma chave Gemini (AIza…).');
   }
   const modelo = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(modelo)}:generateContent`;
+  const imagens = conteudo.map((img) => {
+    const { mimeType, base64 } = normalizarImagem(img);
+    return { inlineData: { mimeType, data: base64 } };
+  });
 
   let res;
   try {
@@ -68,12 +124,12 @@ async function pedirJSON(config, { instrucao, conteudo = [], schema, maxTokens =
       },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SISTEMA }] },
-        contents: [{ role: 'user', parts: [...conteudo, { text: instrucao }] }],
+        contents: [{ role: 'user', parts: [...imagens, { text: instrucao }] }],
         generationConfig: {
           temperature: 0.2,
           maxOutputTokens: maxTokens,
           responseMimeType: 'application/json',
-          responseSchema: schema,
+          responseSchema: schemaParaGemini(schema),
         },
       }),
     });
@@ -82,14 +138,14 @@ async function pedirJSON(config, { instrucao, conteudo = [], schema, maxTokens =
   }
 
   const resp = await res.json().catch(() => null);
-  if (!res.ok) throw erroDaResposta(res.status, resp);
+  if (!res.ok) throw erroGemini(res.status, resp);
 
   if (resp?.promptFeedback?.blockReason) {
     throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
   }
   const candidato = resp?.candidates?.[0];
   if (!candidato) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
-  if (MOTIVOS_BLOQUEIO.has(candidato.finishReason)) {
+  if (MOTIVOS_BLOQUEIO_GEMINI.has(candidato.finishReason)) {
     throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
   }
   if (candidato.finishReason === 'MAX_TOKENS') {
@@ -108,7 +164,83 @@ async function pedirJSON(config, { instrucao, conteudo = [], schema, maxTokens =
   }
 }
 
-/** Reduz a foto (celular costuma mandar 4000 px) e devolve bloco de imagem inlineData JPEG para o Gemini. */
+async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchema = 'resposta', maxTokens = 8192 }) {
+  const chave = chaveAtiva(config).trim();
+  if (chave.startsWith('AIza')) {
+    throw new ErroIA('auth', 'Esta chave é do Google Gemini. Informe uma chave da OpenAI (sk-…) ou mude o provedor para Google Gemini.');
+  }
+  if (chave.startsWith('sk-ant-')) {
+    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave da OpenAI (sk-…) ou do Google Gemini (AIza…).');
+  }
+  const modelo = /^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || '')) ? config.iaModeloOpenAI : MODELO_OPENAI_PADRAO;
+  const imagens = conteudo.map((img) => {
+    const { mimeType, base64 } = normalizarImagem(img);
+    return { type: 'input_image', image_url: `data:${mimeType};base64,${base64}` };
+  });
+
+  let res;
+  try {
+    res = await fetch(OPENAI_RESPONSES_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${chave}`,
+      },
+      body: JSON.stringify({
+        model: modelo,
+        instructions: SISTEMA,
+        input: [{ role: 'user', content: [...imagens, { type: 'input_text', text: instrucao }] }],
+        max_output_tokens: maxTokens,
+        text: {
+          format: {
+            type: 'json_schema',
+            name: nomeSchema,
+            strict: true,
+            schema: schemaParaOpenAI(schema),
+          },
+        },
+      }),
+    });
+  } catch {
+    throw new ErroIA('conexao', 'Sem conexão com a OpenAI.');
+  }
+
+  const resp = await res.json().catch(() => null);
+  if (!res.ok) throw erroOpenAI(res.status, resp);
+
+  if (resp?.status === 'incomplete' && resp?.incomplete_details?.reason === 'max_output_tokens') {
+    throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
+  }
+  if (resp?.status === 'failed') {
+    throw new ErroIA('api', resp?.error?.message || 'Falha na geração da OpenAI.');
+  }
+
+  const partes = (resp?.output || []).flatMap((item) => (Array.isArray(item?.content) ? item.content : []));
+  if (partes.some((p) => p?.type === 'refusal')) {
+    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
+  }
+  const texto =
+    (typeof resp?.output_text === 'string' && resp.output_text) ||
+    partes
+      .filter((p) => p?.type === 'output_text' && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('');
+
+  if (!texto) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
+
+  try {
+    return extrairJSON(texto);
+  } catch {
+    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
+  }
+}
+
+async function pedirJSON(config, opts) {
+  if (!iaConfigurada(config)) throw new ErroIA('sem-chave', 'IA não configurada (Configurações > Chave da API).');
+  return provedorIA(config) === 'openai' ? pedirOpenAI(config, opts) : pedirGemini(config, opts);
+}
+
+/** Reduz a foto (celular costuma mandar 4000 px) e devolve bloco de imagem JPEG neutro para Gemini ou OpenAI. */
 export async function imagemParaBloco(arquivo, maxLado = 1600) {
   const bitmap = await createImageBitmap(arquivo);
   const escala = Math.min(1, maxLado / Math.max(bitmap.width, bitmap.height));
@@ -118,7 +250,7 @@ export async function imagemParaBloco(arquivo, maxLado = 1600) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close?.();
   const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  return { inlineData: { mimeType: 'image/jpeg', data: dataUrl.split(',')[1] } };
+  return { mimeType: 'image/jpeg', base64: dataUrl.split(',')[1] };
 }
 
 /** Contexto clínico sem o nome do paciente. */
@@ -142,10 +274,10 @@ export function semNome(texto, p) {
   return String(texto).replace(re, '<nome>');
 }
 
-const str = { type: 'STRING' };
-const listaStr = { type: 'ARRAY', items: str };
+const str = { type: 'string' };
+const listaStr = { type: 'array', items: str };
 const objeto = (props) => ({
-  type: 'OBJECT',
+  type: 'object',
   required: Object.keys(props),
   properties: props,
 });
@@ -157,6 +289,7 @@ export async function organizarResumo(config, { texto, imagens = [] }) {
     cabecalho: objeto(Object.fromEntries(CAMPOS_CABECALHO.map((c) => [c.id, str]))),
   });
   const r = await pedirJSON(config, {
+    nomeSchema: 'organizar_resumo',
     conteudo: imagens,
     schema,
     instrucao: [
@@ -187,7 +320,7 @@ const ENUMS_FOTO = {
 
 export async function transcreverEvolucao(config, imagem) {
   const schema = objeto({
-    ...Object.fromEntries(Object.entries(ENUMS_FOTO).map(([k, v]) => [k, { type: 'STRING', enum: v }])),
+    ...Object.fromEntries(Object.entries(ENUMS_FOTO).map(([k, v]) => [k, { type: 'string', enum: v }])),
     obs: str,
     conduta: str,
     pa: str,
@@ -200,6 +333,7 @@ export async function transcreverEvolucao(config, imagem) {
     faltando: listaStr,
   });
   const r = await pedirJSON(config, {
+    nomeSchema: 'transcrever_evolucao',
     conteudo: [imagem],
     schema,
     instrucao: [
@@ -220,6 +354,7 @@ export async function transcreverEvolucao(config, imagem) {
 
 export async function checarEvolucao(config, p, textoEvolucao, hoje) {
   const r = await pedirJSON(config, {
+    nomeSchema: 'checar_evolucao',
     schema: objeto({ checar: listaStr }),
     instrucao: [
       'Contexto do paciente:',
@@ -237,11 +372,12 @@ export async function checarEvolucao(config, p, textoEvolucao, hoje) {
 
 export async function revisarPrescricaoIA(config, p, textoRx, hoje) {
   const r = await pedirJSON(config, {
+    nomeSchema: 'revisar_prescricao',
     schema: objeto({
       achados: {
-        type: 'ARRAY',
+        type: 'array',
         items: objeto({
-          tipo: { type: 'STRING', enum: ['alergia', 'duplicidade', 'dose', 'ajuste', 'interacao', 'faltando'] },
+          tipo: { type: 'string', enum: ['alergia', 'duplicidade', 'dose', 'ajuste', 'interacao', 'faltando'] },
           texto: str,
         }),
       },
@@ -263,6 +399,7 @@ export async function revisarPrescricaoIA(config, p, textoRx, hoje) {
 
 export async function melhorarEncaminhamento(config, p, enc, hoje) {
   const r = await pedirJSON(config, {
+    nomeSchema: 'melhorar_encaminhamento',
     schema: objeto({ motivo: str, exames: str, pedido: str }),
     instrucao: [
       `Melhore a redação de um encaminhamento para ${enc.especialidade === 'Outra' ? enc.outra : enc.especialidade} (objetivo: ${enc.objetivo}).`,

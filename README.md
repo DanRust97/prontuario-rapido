@@ -53,9 +53,9 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 
 ## IA (opcional)
 
-Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), coloque uma chave da API do Google Gemini (Google AI Studio) em **Configurações**. O modelo padrão é o Gemini 4 Hydrogen (`gemini-4-hydrogen`), com opções para Gemini 4 Neon, Gemini 4 Carbon e Gemini 3.8 Flash.
+Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), configure em **Configurações** o provedor ativo: **Google Gemini** (`gemini-4-hydrogen` padrão, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`) ou **OpenAI / Codex** (`gpt-5.3-codex` padrão, `gpt-5.4`, `gpt-5.2-codex`, `gpt-5.1-codex-mini`, `gpt-5-mini`). As duas chaves e modelos ficam salvos no `localStorage` deste navegador.
 
-A chave fica só no `localStorage` deste navegador. Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA.
+Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA.
 
 ## Privacidade e dados
 
@@ -80,7 +80,7 @@ css/app.css            tema claro/escuro, layout de celular, impressão
 fonts/                 Quicksand (OFL)
 icons/logo.svg
 js/main.js             barra superior, menu lateral, rotas, atalhos, configurações
-js/ai.js               chamadas à IA (API REST do Google Gemini), sempre com plano B local
+js/ai.js               chamadas à IA (APIs REST do Google Gemini e OpenAI / Codex), sempre com plano B local
 js/core/               regras e textos (sem DOM, testáveis no Node)
 js/ui/                 telas
 scripts/               servidor local e verificação de sintaxe

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
   ErroIA,
+  chaveAtiva,
   checarEvolucao,
   iaConfigurada,
   melhorarEncaminhamento,
   organizarResumo,
+  provedorIA,
   revisarPrescricaoIA,
   semNome,
   transcreverEvolucao,
@@ -53,10 +55,46 @@ function mockGemini(respostaJson, { status = 200, corpoBruto = null } = {}) {
   return chamadas;
 }
 
-test('iaConfigurada e semNome preservam privacidade e checagem de chave', () => {
+function validarSchemaOpenAI(schema, caminho = 'root') {
+  assert.equal(schema.type, String(schema.type).toLowerCase(), `${caminho}: type OpenAI deve ser minúsculo`);
+  if (schema.type === 'object') {
+    assert.equal(schema.additionalProperties, false, `${caminho}: OpenAI strict exige additionalProperties: false`);
+    assert.deepEqual(schema.required, Object.keys(schema.properties), `${caminho}: OpenAI strict exige todos os campos em required`);
+    for (const [k, v] of Object.entries(schema.properties)) validarSchemaOpenAI(v, `${caminho}.${k}`);
+  }
+  if (schema.items) validarSchemaOpenAI(schema.items, `${caminho}[]`);
+}
+
+function mockOpenAI(respostaJson, { status = 200, corpoBruto = null } = {}) {
+  const chamadas = [];
+  globalThis.fetch = async (url, init) => {
+    chamadas.push({ url, init, body: JSON.parse(init.body) });
+    const payload =
+      corpoBruto ??
+      (status >= 400
+        ? respostaJson
+        : {
+            status: 'completed',
+            output_text: JSON.stringify(respostaJson),
+          });
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => payload,
+    };
+  };
+  return chamadas;
+}
+
+test('iaConfigurada e semNome preservam privacidade e checagem de chave por provedor', () => {
   assert.equal(iaConfigurada({}), false);
   assert.equal(iaConfigurada({ iaChave: '   ' }), false);
-  assert.equal(iaConfigurada({ iaChave: 'AIza123' }), true);
+  assert.equal(iaConfigurada({ iaProvedor: 'gemini', iaChave: 'AIza123', iaChaveOpenAI: '' }), true);
+  assert.equal(iaConfigurada({ iaProvedor: 'openai', iaChave: 'AIza123', iaChaveOpenAI: '' }), false);
+  assert.equal(iaConfigurada({ iaProvedor: 'openai', iaChave: '', iaChaveOpenAI: 'sk-123' }), true);
+  assert.equal(provedorIA({ iaProvedor: 'openai' }), 'openai');
+  assert.equal(provedorIA({ iaProvedor: 'outro' }), 'gemini');
+  assert.equal(chaveAtiva({ iaProvedor: 'openai', iaChave: 'AIza1', iaChaveOpenAI: 'sk-1' }), 'sk-1');
   assert.equal(semNome('Paciente Maria Silva sem queixas. MARIA SILVA.', { nome: 'Maria Silva' }), 'Paciente <nome> sem queixas. <nome>.');
 });
 
@@ -176,6 +214,79 @@ test('erros do Gemini são traduzidos para ErroIA com mensagens claras', async (
   mockGemini(null, { status: 200, corpoBruto: { candidates: [{ finishReason: 'SAFETY' }] } });
   await assert.rejects(
     () => checarEvolucao({ iaChave: 'AIza123' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'recusa',
+  );
+});
+
+test('OpenAI / Codex envia requisição ao endpoint /v1/responses com schema estrito e imagem input_image', async () => {
+  const chamadas = mockOpenAI({ checar: ['Conferir **SatO₂**', 'Avaliar FO'] });
+  const cfg = {
+    iaProvedor: 'openai',
+    iaChave: 'AIzaGuardada',
+    iaChaveOpenAI: 'sk-codex-123',
+    iaModeloOpenAI: 'gpt-5.3-codex',
+  };
+  const paciente = { nome: 'Carlos Teste', cirurgia: 'Colecistectomia', dataCirurgia: '2026-12-16' };
+
+  const checar = await checarEvolucao(cfg, paciente, 'EVOLUÇÃO\nCarlos Teste - Leito 12', '2026-12-17');
+
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(chamadas[0].init.headers.Authorization, 'Bearer sk-codex-123');
+  assert.equal(chamadas[0].body.model, 'gpt-5.3-codex');
+  assert.equal(chamadas[0].body.text.format.type, 'json_schema');
+  assert.equal(chamadas[0].body.text.format.strict, true);
+  validarSchemaOpenAI(chamadas[0].body.text.format.schema);
+  assert.ok(!chamadas[0].body.input[0].content[0].text.includes('Carlos Teste'));
+  assert.deepEqual(checar, ['Conferir SatO2', 'Avaliar FO']);
+
+  const cFoto = mockOpenAI({
+    leito: 'cti',
+    queixas: 'com',
+    alimentacao: 'zero',
+    diurese: 'svd',
+    evacuacao: 'nao_identificado',
+    deambulacao: 'nao',
+    fo: 'boa',
+    obs: 'Dor leve',
+    conduta: 'Analgesia',
+    pa: '130x80',
+    fc: '88',
+    fr: '18',
+    tax: '36.8',
+    sat: '96',
+    drenos: '',
+    exames: '',
+    faltando: ['Evacuação: não informada'],
+  });
+  const ev = await transcreverEvolucao(cfg, { mimeType: 'image/jpeg', base64: 'YWJj' });
+  assert.deepEqual(cFoto[0].body.input[0].content[0], { type: 'input_image', image_url: 'data:image/jpeg;base64,YWJj' });
+  validarSchemaOpenAI(cFoto[0].body.text.format.schema);
+  assert.equal(ev.leito, 'cti');
+  assert.equal(ev.evacuacao, '');
+});
+
+test('erros da OpenAI / Codex são traduzidos para ErroIA com mensagens claras', async () => {
+  await assert.rejects(
+    () => checarEvolucao({ iaProvedor: 'openai', iaChaveOpenAI: 'AIza123' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'auth' && e.message.includes('Google Gemini'),
+  );
+
+  mockOpenAI({ error: { code: 'invalid_api_key', message: 'Incorrect API key' } }, { status: 401 });
+  await assert.rejects(
+    () => checarEvolucao({ iaProvedor: 'openai', iaChaveOpenAI: 'sk-ruim' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'auth',
+  );
+
+  mockOpenAI(null, { status: 200, corpoBruto: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } });
+  await assert.rejects(
+    () => checarEvolucao({ iaProvedor: 'openai', iaChaveOpenAI: 'sk-ok' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'truncado',
+  );
+
+  mockOpenAI(null, { status: 200, corpoBruto: { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'No' }] }] } });
+  await assert.rejects(
+    () => checarEvolucao({ iaProvedor: 'openai', iaChaveOpenAI: 'sk-ok' }, {}, 'texto', '2026-12-17'),
     (e) => e instanceof ErroIA && e.codigo === 'recusa',
   );
 });

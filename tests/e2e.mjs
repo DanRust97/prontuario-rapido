@@ -465,25 +465,43 @@ async function principal() {
     });
     verificar('Alt+N cria paciente que começa no pré-operatório', novo.modelo === 'pre' && novo.total === 3 && novo.hash.endsWith('/resumo'), JSON.stringify(novo));
 
-    /* ---------------- 11b. Configurações (Gemini) ---------------- */
+    /* ---------------- 11b. Configurações (Gemini + OpenAI / Codex) ---------------- */
     const cfgModal = await js(async () => {
       $('[aria-label="Configurações"]').click();
       await new Promise((r) => setTimeout(r, 80));
       const dlg = $('dialog[open]');
       const texto = dlg?.textContent || '';
-      const placeholder = dlg?.querySelector('input[type="password"]')?.getAttribute('placeholder') || '';
-      const modelos = [...(dlg?.querySelectorAll('#cfg-modelo-ia option') || [])].map((o) => o.value);
-      const selecionado = dlg?.querySelector('#cfg-modelo-ia')?.value || '';
-      botaoComTexto('Cancelar', dlg).click();
+      const phGemini = dlg?.querySelector('#cfg-chave-gemini')?.getAttribute('placeholder') || '';
+      const phOpenAI = dlg?.querySelector('#cfg-chave-openai')?.getAttribute('placeholder') || '';
+      const modelosGemini = [...(dlg?.querySelectorAll('#cfg-modelo-ia option') || [])].map((o) => o.value);
+      const modelosOpenAI = [...(dlg?.querySelectorAll('#cfg-modelo-openai option') || [])].map((o) => o.value);
+      const selGemini = dlg?.querySelector('#cfg-modelo-ia')?.value || '';
+      const selOpenAI = dlg?.querySelector('#cfg-modelo-openai')?.value || '';
+      botaoComTexto('OpenAI / Codex', dlg).click();
+      botaoComTexto('Salvar', dlg).click();
+      await new Promise((r) => setTimeout(r, 350));
+      const est = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      $('[aria-label="Configurações"]').click();
       await new Promise((r) => setTimeout(r, 80));
-      return { texto, placeholder, modelos, selecionado };
+      const dlg2 = $('dialog[open]');
+      const ativoOpenAI = botaoComTexto('OpenAI / Codex', dlg2)?.getAttribute('aria-pressed');
+      botaoComTexto('Google Gemini', dlg2).click();
+      botaoComTexto('Salvar', dlg2).click();
+      await new Promise((r) => setTimeout(r, 350));
+      return { texto, phGemini, phOpenAI, modelosGemini, modelosOpenAI, selGemini, selOpenAI, provedorSalvo: est.config.iaProvedor, ativoOpenAI };
     });
     verificar(
-      'Configurações usa Google Gemini (AIza… e modelos gemini-*)',
+      'Configurações suporta Google Gemini e OpenAI / Codex juntos',
       cfgModal.texto.includes('Google Gemini') &&
-        cfgModal.placeholder === 'AIza…' &&
-        cfgModal.selecionado === 'gemini-4-hydrogen' &&
-        cfgModal.modelos.every((m) => m.startsWith('gemini-')),
+        cfgModal.texto.includes('OpenAI / Codex') &&
+        cfgModal.phGemini === 'AIza…' &&
+        cfgModal.phOpenAI === 'sk-…' &&
+        cfgModal.selGemini === 'gemini-4-hydrogen' &&
+        cfgModal.selOpenAI === 'gpt-5.3-codex' &&
+        cfgModal.modelosGemini.every((m) => m.startsWith('gemini-')) &&
+        cfgModal.modelosOpenAI.some((m) => m.includes('codex')) &&
+        cfgModal.provedorSalvo === 'openai' &&
+        cfgModal.ativoOpenAI === 'true',
       JSON.stringify(cfgModal),
     );
 
