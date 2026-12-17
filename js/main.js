@@ -1,4 +1,4 @@
-import { LOCAIS, MEDICO, MODELOS_IA, ZOOM } from './core/config.js';
+import { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELOS_IA, ZOOM } from './core/config.js';
 import { semear } from './core/seed.js';
 import { Store, migrar } from './core/store.js';
 import { fmtHora, hojeISO, normalizar } from './core/util.js';
@@ -329,10 +329,11 @@ async function importarBackup(arquivo) {
 
 async function abrirConfiguracoes() {
   const c = app.config;
-  const chave = h('input', { type: 'password', value: c.iaChave || '', autocomplete: 'off', placeholder: 'sk-ant-…' });
+  const chave = h('input', { type: 'password', value: c.iaChave || '', autocomplete: 'off', placeholder: 'AIza…' });
+  const modeloAtual = MODELOS_IA.some((m) => m.id === c.iaModelo) ? c.iaModelo : MODELO_IA_PADRAO;
   const modeloIA = h(
     'select',
-    { value: c.iaModelo },
+    { value: modeloAtual, id: 'cfg-modelo-ia' },
     MODELOS_IA.map((m) => h('option', { value: m.id }, m.rotulo)),
   );
   const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
@@ -344,7 +345,7 @@ async function abrirConfiguracoes() {
     h(
       'p',
       { class: 'dica' },
-      'Sem chave, tudo funciona com as opções "sem IA". Com chave da API da Anthropic (Claude), os botões de IA enviam o texto/foto para a API e mostram sugestões para você revisar. O nome do paciente não é enviado nos pedidos de texto; nas fotos, não fotografe identificação. A chave fica só neste navegador.',
+      'Sem chave, tudo funciona com as opções "sem IA". Com chave da API do Google Gemini (Google AI Studio), os botões de IA enviam o texto/foto para a API e mostram sugestões para você revisar. O nome do paciente não é enviado nos pedidos de texto; nas fotos, não fotografe identificação. A chave fica só neste navegador.',
     ),
     h('div', { class: 'campos' }, campo('Chave da API', chave), campo('Modelo', modeloIA)),
     h('h3', null, 'Backup dos dados'),

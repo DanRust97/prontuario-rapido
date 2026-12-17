@@ -1,28 +1,20 @@
 /**
- * IA opcional (Claude, via SDK oficial carregado sob demanda no navegador).
+ * IA opcional (Google Gemini, via API REST oficial sem dependências externas).
  * Sem chave configurada, cada ação usa a alternativa local (sem IA) da tela.
  * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
  */
+import { MODELO_IA_PADRAO } from './core/config.js';
 import { CAMPOS_CABECALHO, SECOES_RESUMO } from './core/resumo.js';
 import { calcDPO, idadeSexo, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
 
-const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk@1.22.0';
-const MODELOS_COM_FALLBACK = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']);
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const MOTIVOS_BLOQUEIO = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
 
 export class ErroIA extends Error {
   constructor(codigo, mensagem) {
     super(mensagem);
     this.codigo = codigo;
   }
-}
-
-let sdkPromise = null;
-function carregarSDK() {
-  sdkPromise ??= import(SDK_URL).catch(() => {
-    sdkPromise = null;
-    throw new ErroIA('sdk', 'Não foi possível carregar a IA (sem internet?). Use a opção sem IA.');
-  });
-  return sdkPromise;
 }
 
 export function iaConfigurada(config) {
@@ -38,48 +30,85 @@ const SISTEMA = [
   '4) Suas respostas são sugestões; o médico revisa tudo antes de salvar.',
 ].join('\n');
 
-async function pedirJSON(config, { instrucao, conteudo = [], schema, esforco = 'medium', maxTokens = 16000 }) {
+function erroDaResposta(status, corpo) {
+  const msg = corpo?.error?.message || '';
+  const reason = corpo?.error?.details?.find((d) => d?.reason)?.reason || '';
+  if (reason === 'API_KEY_INVALID' || status === 401) return new ErroIA('auth', 'Chave da API Gemini inválida.');
+  if (status === 403) return new ErroIA('permissao', 'Chave sem permissão para este modelo Gemini.');
+  if (status === 429) return new ErroIA('limite', 'Limite de uso da IA atingido. Tente em instantes.');
+  if (status === 404) return new ErroIA('modelo', 'Modelo Gemini não encontrado ou indisponível para esta chave.');
+  if (status === 400) return new ErroIA('requisicao', msg ? `A IA recusou a requisição: ${msg}` : 'Requisição inválida para a IA.');
+  return new ErroIA('api', `Erro da IA (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
+}
+
+function extrairJSON(texto) {
+  const limpo = String(texto || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  return JSON.parse(limpo);
+}
+
+async function pedirJSON(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
   if (!iaConfigurada(config)) throw new ErroIA('sem-chave', 'IA não configurada (Configurações > Chave da API).');
-  const { default: Anthropic } = await carregarSDK();
-  const client = new Anthropic({ apiKey: config.iaChave.trim(), dangerouslyAllowBrowser: true });
-  const modelo = config.iaModelo || 'claude-opus-5-5';
-  const params = {
-    model: modelo,
-    max_tokens: maxTokens,
-    system: SISTEMA,
-    messages: [{ role: 'user', content: [...conteudo, { type: 'text', text: instrucao }] }],
-    output_config: { effort: esforco, format: { type: 'json_schema', schema } },
-  };
-  if (MODELOS_COM_FALLBACK.has(modelo)) {
-    params.betas = ['server-side-fallback-2026-07-01'];
-    params.fallbacks = 'default';
+  const chave = config.iaChave.trim();
+  if (chave.startsWith('sk-ant-')) {
+    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave da API do Google Gemini (AIza…).');
   }
-  let resp;
+  const modelo = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
+  const url = `${GEMINI_API_BASE}/${encodeURIComponent(modelo)}:generateContent`;
+
+  let res;
   try {
-    resp = await client.beta.messages.create(params);
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new ErroIA('auth', 'Chave da API inválida.');
-    if (e instanceof Anthropic.PermissionDeniedError) throw new ErroIA('permissao', 'Chave sem permissão para este modelo.');
-    if (e instanceof Anthropic.RateLimitError) throw new ErroIA('limite', 'Limite de uso da IA atingido. Tente em instantes.');
-    if (e instanceof Anthropic.BadRequestError) throw new ErroIA('requisicao', `A IA recusou a requisição: ${e.message}`);
-    if (e instanceof Anthropic.APIConnectionError) throw new ErroIA('conexao', 'Sem conexão com a IA.');
-    if (e instanceof Anthropic.APIError) throw new ErroIA('api', `Erro da IA (${e.status ?? 'desconhecido'}).`);
-    throw e;
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': chave,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SISTEMA }] },
+        contents: [{ role: 'user', parts: [...conteudo, { text: instrucao }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: maxTokens,
+          responseMimeType: 'application/json',
+          responseSchema: schema,
+        },
+      }),
+    });
+  } catch {
+    throw new ErroIA('conexao', 'Sem conexão com a IA.');
   }
-  if (resp.stop_reason === 'refusal') throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
-  if (resp.stop_reason === 'max_tokens') throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
-  const texto = resp.content
-    .filter((b) => b.type === 'text')
-    .map((b) => b.text)
+
+  const resp = await res.json().catch(() => null);
+  if (!res.ok) throw erroDaResposta(res.status, resp);
+
+  if (resp?.promptFeedback?.blockReason) {
+    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
+  }
+  const candidato = resp?.candidates?.[0];
+  if (!candidato) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
+  if (MOTIVOS_BLOQUEIO.has(candidato.finishReason)) {
+    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
+  }
+  if (candidato.finishReason === 'MAX_TOKENS') {
+    throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
+  }
+
+  const texto = (candidato.content?.parts || [])
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
     .join('');
+
   try {
-    return JSON.parse(texto);
+    return extrairJSON(texto);
   } catch {
     throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
   }
 }
 
-/** Reduz a foto (celular costuma mandar 4000 px) e devolve bloco de imagem base64 JPEG. */
+/** Reduz a foto (celular costuma mandar 4000 px) e devolve bloco de imagem inlineData JPEG para o Gemini. */
 export async function imagemParaBloco(arquivo, maxLado = 1600) {
   const bitmap = await createImageBitmap(arquivo);
   const escala = Math.min(1, maxLado / Math.max(bitmap.width, bitmap.height));
@@ -89,7 +118,7 @@ export async function imagemParaBloco(arquivo, maxLado = 1600) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close?.();
   const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: dataUrl.split(',')[1] } };
+  return { inlineData: { mimeType: 'image/jpeg', data: dataUrl.split(',')[1] } };
 }
 
 /** Contexto clínico sem o nome do paciente. */
@@ -113,11 +142,10 @@ export function semNome(texto, p) {
   return String(texto).replace(re, '<nome>');
 }
 
-const str = { type: 'string' };
-const listaStr = { type: 'array', items: str };
+const str = { type: 'STRING' };
+const listaStr = { type: 'ARRAY', items: str };
 const objeto = (props) => ({
-  type: 'object',
-  additionalProperties: false,
+  type: 'OBJECT',
   required: Object.keys(props),
   properties: props,
 });
@@ -148,18 +176,18 @@ export async function organizarResumo(config, { texto, imagens = [] }) {
 }
 
 const ENUMS_FOTO = {
-  leito: ['enfermaria', 'cti', ''],
-  queixas: ['sem', 'com', ''],
-  alimentacao: ['livre', 'zero', 'parcial', 'nausea', ''],
-  diurese: ['espontanea', 'ausente', 'svd', ''],
-  evacuacao: ['presente', 'ausente', ''],
-  deambulacao: ['ativa', 'restricoes', 'nao', ''],
-  fo: ['boa', 'hiperemia', 'serosa', 'purulenta', 'deiscencia', 'sem', ''],
+  leito: ['enfermaria', 'cti', 'nao_identificado'],
+  queixas: ['sem', 'com', 'nao_identificado'],
+  alimentacao: ['livre', 'zero', 'parcial', 'nausea', 'nao_identificado'],
+  diurese: ['espontanea', 'ausente', 'svd', 'nao_identificado'],
+  evacuacao: ['presente', 'ausente', 'nao_identificado'],
+  deambulacao: ['ativa', 'restricoes', 'nao', 'nao_identificado'],
+  fo: ['boa', 'hiperemia', 'serosa', 'purulenta', 'deiscencia', 'sem', 'nao_identificado'],
 };
 
 export async function transcreverEvolucao(config, imagem) {
   const schema = objeto({
-    ...Object.fromEntries(Object.entries(ENUMS_FOTO).map(([k, v]) => [k, { type: 'string', enum: v }])),
+    ...Object.fromEntries(Object.entries(ENUMS_FOTO).map(([k, v]) => [k, { type: 'STRING', enum: v }])),
     obs: str,
     conduta: str,
     pa: str,
@@ -171,7 +199,7 @@ export async function transcreverEvolucao(config, imagem) {
     exames: str,
     faltando: listaStr,
   });
-  return pedirJSON(config, {
+  const r = await pedirJSON(config, {
     conteudo: [imagem],
     schema,
     instrucao: [
@@ -179,16 +207,20 @@ export async function transcreverEvolucao(config, imagem) {
       'Escolhas: leito enfermaria|cti; queixas sem|com; alimentacao livre (sem restrições, sem náusea ou vômito)|zero (dieta zero)|parcial (aceitação parcial)|nausea (náuseas/vômitos);',
       'diurese espontanea|ausente (ainda não apresentou)|svd; evacuacao presente|ausente; deambulacao ativa|restricoes|nao (ainda não deambulou);',
       'fo boa (bom aspecto, seca)|hiperemia|serosa|purulenta|deiscencia|sem (sem FO).',
-      'Sinais vitais só com o número/valor escrito (pa como 120x80). Use "" para o que não está na foto ou está ilegível.',
+      'Para qualquer campo de escolha acima que não esteja na foto ou esteja ilegível, use "nao_identificado".',
+      'Sinais vitais só com o número/valor escrito (pa como 120x80). Use "" para os demais campos ausentes ou ilegíveis.',
       'Em faltando, liste cada item ausente ou ilegível de forma curta (ex.: "Diurese: ilegível", "Conduta: não escrita").',
     ].join('\n'),
   });
+  for (const k of Object.keys(ENUMS_FOTO)) {
+    if (!r[k] || r[k] === 'nao_identificado') r[k] = '';
+  }
+  return r;
 }
 
 export async function checarEvolucao(config, p, textoEvolucao, hoje) {
   const r = await pedirJSON(config, {
     schema: objeto({ checar: listaStr }),
-    esforco: 'low',
     instrucao: [
       'Contexto do paciente:',
       contexto(p, hoje),
@@ -207,9 +239,9 @@ export async function revisarPrescricaoIA(config, p, textoRx, hoje) {
   const r = await pedirJSON(config, {
     schema: objeto({
       achados: {
-        type: 'array',
+        type: 'ARRAY',
         items: objeto({
-          tipo: { type: 'string', enum: ['alergia', 'duplicidade', 'dose', 'ajuste', 'interacao', 'faltando'] },
+          tipo: { type: 'STRING', enum: ['alergia', 'duplicidade', 'dose', 'ajuste', 'interacao', 'faltando'] },
           texto: str,
         }),
       },
@@ -232,7 +264,6 @@ export async function revisarPrescricaoIA(config, p, textoRx, hoje) {
 export async function melhorarEncaminhamento(config, p, enc, hoje) {
   const r = await pedirJSON(config, {
     schema: objeto({ motivo: str, exames: str, pedido: str }),
-    esforco: 'low',
     instrucao: [
       `Melhore a redação de um encaminhamento para ${enc.especialidade === 'Outra' ? enc.outra : enc.especialidade} (objetivo: ${enc.objetivo}).`,
       'Reescreva motivo, exames e pedido ao colega de forma clara, cordial e objetiva.',

@@ -1,4 +1,4 @@
-import { LIXEIRA_DIAS, ZOOM } from './config.js';
+import { LIXEIRA_DIAS, MODELO_IA_PADRAO, ZOOM } from './config.js';
 import { calcDPO, compararLeito, diasEntre, hojeISO, temAlergia, uid } from './util.js';
 
 export const CHAVE_STORAGE = 'prontuario-rapido:v1';
@@ -10,7 +10,7 @@ export function configPadrao() {
     zoom: ZOOM.padrao,
     tema: 'claro',
     iaChave: '',
-    iaModelo: 'claude-opus-5-5',
+    iaModelo: MODELO_IA_PADRAO,
     ultimoPaciente: null,
   };
 }
@@ -57,10 +57,12 @@ export function migrar(bruto) {
   if (!bruto || typeof bruto !== 'object') return base;
   const pacientes = Array.isArray(bruto.pacientes) ? bruto.pacientes : [];
   const historico = Array.isArray(bruto.historico) ? bruto.historico : [];
+  const config = { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) };
+  if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
   return {
     versao: VERSAO,
     semeadoEm: bruto.semeadoEm ?? null,
-    config: { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) },
+    config,
     pacientes: pacientes
       .filter((p) => p && typeof p === 'object' && p.id)
       .map((p) => {

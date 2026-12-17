@@ -33,8 +33,11 @@ export function enderecoLocal(sigla) {
 export const LIXEIRA_DIAS = 10;
 export const ZOOM = { min: 70, max: 150, passo: 10, padrao: 100 };
 
+export const MODELO_IA_PADRAO = 'gemini-4-hydrogen';
+
 export const MODELOS_IA = [
-  { id: 'claude-opus-5-5', rotulo: 'Claude Opus 5.5 (padrão)' },
-  { id: 'claude-sonnet-5-5', rotulo: 'Claude Sonnet 5.5 (mais rápido)' },
-  { id: 'claude-haiku-5-5', rotulo: 'Claude Haiku 5.5 (mais barato)' },
+  { id: 'gemini-4-hydrogen', rotulo: 'Gemini 4 Hydrogen (padrão — rápido)' },
+  { id: 'gemini-4-neon', rotulo: 'Gemini 4 Neon (equilibrado)' },
+  { id: 'gemini-4-carbon', rotulo: 'Gemini 4 Carbon (mais profundo)' },
+  { id: 'gemini-3.8-flash', rotulo: 'Gemini 3.8 Flash (econômico)' },
 ];

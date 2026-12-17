@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import {
+  ErroIA,
+  checarEvolucao,
+  iaConfigurada,
+  melhorarEncaminhamento,
+  organizarResumo,
+  revisarPrescricaoIA,
+  semNome,
+  transcreverEvolucao,
+} from '../../js/ai.js';
+
+const fetchOriginal = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = fetchOriginal;
+});
+
+function validarSchemaGemini(schema, caminho = 'root') {
+  assert.equal('additionalProperties' in schema, false, `${caminho}: responseSchema não deve ter additionalProperties`);
+  if (schema.enum) {
+    assert.ok(schema.enum.every((v) => typeof v === 'string' && v.length > 0), `${caminho}: enum não deve conter string vazia`);
+  }
+  if (schema.properties) {
+    for (const [k, v] of Object.entries(schema.properties)) validarSchemaGemini(v, `${caminho}.${k}`);
+  }
+  if (schema.items) validarSchemaGemini(schema.items, `${caminho}[]`);
+}
+
+function mockGemini(respostaJson, { status = 200, corpoBruto = null } = {}) {
+  const chamadas = [];
+  globalThis.fetch = async (url, init) => {
+    chamadas.push({ url, init, body: JSON.parse(init.body) });
+    const payload =
+      corpoBruto ??
+      (status >= 400
+        ? respostaJson
+        : {
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: { parts: [{ text: JSON.stringify(respostaJson) }] },
+              },
+            ],
+          });
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => payload,
+    };
+  };
+  return chamadas;
+}
+
+test('iaConfigurada e semNome preservam privacidade e checagem de chave', () => {
+  assert.equal(iaConfigurada({}), false);
+  assert.equal(iaConfigurada({ iaChave: '   ' }), false);
+  assert.equal(iaConfigurada({ iaChave: 'AIza123' }), true);
+  assert.equal(semNome('Paciente Maria Silva sem queixas. MARIA SILVA.', { nome: 'Maria Silva' }), 'Paciente <nome> sem queixas. <nome>.');
+});
+
+test('checarEvolucao envia requisição ao endpoint oficial do Gemini sem o nome do paciente', async () => {
+  const chamadas = mockGemini({ checar: ['**Conferir** SatO₂', 'Checar dreno'] });
+  const cfg = { iaChave: 'AIzaTeste123', iaModelo: 'gemini-4-hydrogen' };
+  const paciente = { nome: 'Maria Silva', alergias: 'Dipirona', cirurgia: 'Apendicectomia', dataCirurgia: '2026-12-16' };
+
+  const checar = await checarEvolucao(cfg, paciente, 'EVOLUÇÃO\nMaria Silva - Leito 10', '2026-12-17');
+
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent');
+  assert.equal(chamadas[0].init.headers['x-goog-api-key'], 'AIzaTeste123');
+  assert.equal(chamadas[0].body.generationConfig.responseMimeType, 'application/json');
+  validarSchemaGemini(chamadas[0].body.generationConfig.responseSchema);
+  assert.ok(!chamadas[0].body.contents[0].parts[0].text.includes('Maria Silva'));
+  assert.deepEqual(checar, ['Conferir SatO2', 'Checar dreno']);
+});
+
+test('transcreverEvolucao normaliza "nao_identificado" para vazio e mantém schema válido para Gemini', async () => {
+  const chamadas = mockGemini({
+    leito: 'enfermaria',
+    queixas: 'sem',
+    alimentacao: 'nao_identificado',
+    diurese: 'espontanea',
+    evacuacao: 'nao_identificado',
+    deambulacao: 'ativa',
+    fo: 'boa',
+    obs: '',
+    conduta: 'Alta',
+    pa: '120x80',
+    fc: '78',
+    fr: '',
+    tax: '36.5',
+    sat: '98',
+    drenos: '',
+    exames: '',
+    faltando: ['Alimentação: ilegível'],
+  });
+  const cfg = { iaChave: 'AIzaTeste123', iaModelo: 'gemini-4-neon' };
+  const img = { inlineData: { mimeType: 'image/jpeg', data: 'abc' } };
+
+  const r = await transcreverEvolucao(cfg, img);
+
+  assert.equal(chamadas[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent');
+  assert.deepEqual(chamadas[0].body.contents[0].parts[0], img);
+  validarSchemaGemini(chamadas[0].body.generationConfig.responseSchema);
+  assert.equal(r.leito, 'enfermaria');
+  assert.equal(r.alimentacao, '');
+  assert.equal(r.evacuacao, '');
+  assert.equal(r.conduta, 'Alta');
+});
+
+test('organizarResumo, revisarPrescricaoIA e melhorarEncaminhamento usam schemas compatíveis e limpam texto Tasy', async () => {
+  const cfg = { iaChave: 'AIzaTeste123' };
+  const paciente = { nome: 'João Teste', alergias: 'Dipirona' };
+
+  const c1 = mockGemini({
+    secoes: {
+      identificacao: ['40 anos'],
+      diagnostico: [],
+      comorbidades: [],
+      alergias: ['Dipirona'],
+      medicacoes: [],
+      cirurgia: [],
+      exames: ['**SatO₂** 98%'],
+      dispositivos: [],
+      antibioticos: ['Ceftriaxona - D3'],
+      pendencias: [],
+      atencao: [],
+    },
+    faltando: ['Peso'],
+    cabecalho: { nome: '', leito: '', idade: '40', sexo: 'M', peso: '', diagnostico: '', cirurgia: '', dataCirurgia: '', alergias: 'Dipirona', comorbidades: '' },
+  });
+  const res = await organizarResumo(cfg, { texto: 'SatO2 98%' });
+  validarSchemaGemini(c1[0].body.generationConfig.responseSchema);
+  assert.deepEqual(res.secoes.exames, ['SatO2 98%']);
+
+  const c2 = mockGemini({ achados: [{ tipo: 'alergia', texto: '**Dipirona** contraindicada' }] });
+  const rx = await revisarPrescricaoIA(cfg, paciente, '1- Dipirona 1 g', '2026-12-17');
+  validarSchemaGemini(c2[0].body.generationConfig.responseSchema);
+  assert.deepEqual(rx, [{ tipo: 'alergia', texto: 'Dipirona contraindicada' }]);
+
+  const c3 = mockGemini({ motivo: 'Avaliação **cardiológica**', exames: 'ECG normal', pedido: 'Liberar cirurgia' });
+  const enc = await melhorarEncaminhamento(cfg, paciente, { especialidade: 'Cardiologia', objetivo: 'Risco cirúrgico', motivo: 'Risco', exames: 'ECG', pedido: 'Parecer' }, '2026-12-17');
+  validarSchemaGemini(c3[0].body.generationConfig.responseSchema);
+  assert.equal(enc.motivo, 'Avaliação cardiológica');
+});
+
+test('erros do Gemini são traduzidos para ErroIA com mensagens claras', async () => {
+  await assert.rejects(
+    () => checarEvolucao({ iaChave: 'sk-ant-123' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'auth' && e.message.includes('Google Gemini'),
+  );
+
+  mockGemini(
+    {
+      error: {
+        code: 400,
+        message: 'API key not valid.',
+        details: [{ reason: 'API_KEY_INVALID' }],
+      },
+    },
+    { status: 400 },
+  );
+  await assert.rejects(
+    () => checarEvolucao({ iaChave: 'AIzaRuim' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'auth',
+  );
+
+  mockGemini({ error: { code: 429, message: 'Quota exceeded' } }, { status: 429 });
+  await assert.rejects(
+    () => checarEvolucao({ iaChave: 'AIza123' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'limite',
+  );
+
+  mockGemini(null, { status: 200, corpoBruto: { candidates: [{ finishReason: 'SAFETY' }] } });
+  await assert.rejects(
+    () => checarEvolucao({ iaChave: 'AIza123' }, {}, 'texto', '2026-12-17'),
+    (e) => e instanceof ErroIA && e.codigo === 'recusa',
+  );
+});

@@ -53,7 +53,7 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 
 ## IA (opcional)
 
-Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), coloque uma chave da API da Anthropic em **Configurações**. O modelo padrão é o Claude Opus 5.5. Os modelos 5.5 usam a troca automática de modelo do servidor quando um pedido é recusado.
+Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), coloque uma chave da API do Google Gemini (Google AI Studio) em **Configurações**. O modelo padrão é o Gemini 4 Hydrogen (`gemini-4-hydrogen`), com opções para Gemini 4 Neon, Gemini 4 Carbon e Gemini 3.8 Flash.
 
 A chave fica só no `localStorage` deste navegador. Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA.
 
@@ -80,7 +80,7 @@ css/app.css            tema claro/escuro, layout de celular, impressão
 fonts/                 Quicksand (OFL)
 icons/logo.svg
 js/main.js             barra superior, menu lateral, rotas, atalhos, configurações
-js/ai.js               chamadas à IA (SDK oficial da Anthropic), sempre com plano B local
+js/ai.js               chamadas à IA (API REST do Google Gemini), sempre com plano B local
 js/core/               regras e textos (sem DOM, testáveis no Node)
 js/ui/                 telas
 scripts/               servidor local e verificação de sintaxe

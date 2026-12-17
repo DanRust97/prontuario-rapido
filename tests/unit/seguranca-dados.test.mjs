@@ -85,10 +85,18 @@ test('persistência: ida e volta pelo storage e migração tolerante sem perder 
   assert.equal(s2.estado.pacientes[0].alergias, 'Dipirona');
   assert.equal(s2.estado.config.zoom, 130);
 
-  const m = migrar({ pacientes: [{ id: 'a', nome: 'X', status: '???' }, { semId: true }], historico: [{ id: 'h' }] });
+  const m = migrar({
+    pacientes: [{ id: 'a', nome: 'X', status: '???' }, { semId: true }],
+    historico: [{ id: 'h' }],
+    config: { iaModelo: 'claude-opus-5-5' },
+  });
   assert.equal(m.pacientes.length, 1);
   assert.equal(m.pacientes[0].status, 'ativo');
   assert.deepEqual(m.pacientes[0].pendencias, []);
   assert.equal(m.historico.length, 0);
   assert.equal(m.config.local, 'HP');
+  assert.equal(m.config.iaModelo, 'gemini-4-hydrogen');
+
+  const mGemini = migrar({ config: { iaModelo: 'gemini-4-neon' } });
+  assert.equal(mGemini.config.iaModelo, 'gemini-4-neon');
 });

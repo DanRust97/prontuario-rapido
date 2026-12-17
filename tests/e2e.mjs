@@ -465,6 +465,28 @@ async function principal() {
     });
     verificar('Alt+N cria paciente que começa no pré-operatório', novo.modelo === 'pre' && novo.total === 3 && novo.hash.endsWith('/resumo'), JSON.stringify(novo));
 
+    /* ---------------- 11b. Configurações (Gemini) ---------------- */
+    const cfgModal = await js(async () => {
+      $('[aria-label="Configurações"]').click();
+      await new Promise((r) => setTimeout(r, 80));
+      const dlg = $('dialog[open]');
+      const texto = dlg?.textContent || '';
+      const placeholder = dlg?.querySelector('input[type="password"]')?.getAttribute('placeholder') || '';
+      const modelos = [...(dlg?.querySelectorAll('#cfg-modelo-ia option') || [])].map((o) => o.value);
+      const selecionado = dlg?.querySelector('#cfg-modelo-ia')?.value || '';
+      botaoComTexto('Cancelar', dlg).click();
+      await new Promise((r) => setTimeout(r, 80));
+      return { texto, placeholder, modelos, selecionado };
+    });
+    verificar(
+      'Configurações usa Google Gemini (AIza… e modelos gemini-*)',
+      cfgModal.texto.includes('Google Gemini') &&
+        cfgModal.placeholder === 'AIza…' &&
+        cfgModal.selecionado === 'gemini-4-hydrogen' &&
+        cfgModal.modelos.every((m) => m.startsWith('gemini-')),
+      JSON.stringify(cfgModal),
+    );
+
     /* ---------------- 12. Persistência ---------------- */
     await js(() => $$('.zoom button')[2].click());
     await espera(400);
