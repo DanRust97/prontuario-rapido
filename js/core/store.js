@@ -1,0 +1,279 @@
+import { LIXEIRA_DIAS, ZOOM } from './config.js';
+import { calcDPO, compararLeito, diasEntre, hojeISO, temAlergia, uid } from './util.js';
+
+export const CHAVE_STORAGE = 'prontuario-rapido:v1';
+export const VERSAO = 1;
+
+export function configPadrao() {
+  return {
+    local: 'HP',
+    zoom: ZOOM.padrao,
+    tema: 'claro',
+    iaChave: '',
+    iaModelo: 'claude-opus-5-5',
+    ultimoPaciente: null,
+  };
+}
+
+export function estadoVazio() {
+  return { versao: VERSAO, pacientes: [], historico: [], config: configPadrao(), semeadoEm: null };
+}
+
+export function novoPaciente(dados = {}, agora = new Date()) {
+  const iso = agora.toISOString();
+  return {
+    id: uid(),
+    nome: '',
+    leito: '',
+    idade: '',
+    sexo: '',
+    peso: '',
+    diagnostico: '',
+    cirurgia: '',
+    dataCirurgia: '',
+    alergias: '',
+    comorbidades: '',
+    pendencias: [],
+    altaPrevista: '',
+    status: 'ativo',
+    statusAnterior: null,
+    lixeiraEm: null,
+    altaEm: null,
+    criadoEm: iso,
+    atualizadoEm: iso,
+    resumo: { texto: '', organizado: '' },
+    evolucao: null,
+    prescricao: null,
+    encaminhamento: null,
+    ...dados,
+  };
+}
+
+const STATUS_VALIDOS = new Set(['ativo', 'alta', 'lixeira']);
+
+/** Normaliza dados vindos do localStorage/backup sem descartar nada que seja válido. */
+export function migrar(bruto) {
+  const base = estadoVazio();
+  if (!bruto || typeof bruto !== 'object') return base;
+  const pacientes = Array.isArray(bruto.pacientes) ? bruto.pacientes : [];
+  const historico = Array.isArray(bruto.historico) ? bruto.historico : [];
+  return {
+    versao: VERSAO,
+    semeadoEm: bruto.semeadoEm ?? null,
+    config: { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) },
+    pacientes: pacientes
+      .filter((p) => p && typeof p === 'object' && p.id)
+      .map((p) => {
+        const n = novoPaciente({}, new Date(p.criadoEm || Date.now()));
+        const out = { ...n, ...p };
+        if (!STATUS_VALIDOS.has(out.status)) out.status = 'ativo';
+        if (!Array.isArray(out.pendencias)) out.pendencias = [];
+        if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
+        return out;
+      }),
+    historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
+  };
+}
+
+/** Dias desde que foi para a lixeira (data local). */
+export function diasNaLixeira(p, hoje = hojeISO()) {
+  if (!p.lixeiraEm) return 0;
+  return diasEntre(hojeISO(new Date(p.lixeiraEm)), hoje) ?? 0;
+}
+
+export function diasParaApagar(p, hoje = hojeISO()) {
+  return Math.max(0, LIXEIRA_DIAS - diasNaLixeira(p, hoje));
+}
+
+/** Remove da lixeira o que está lá há LIXEIRA_DIAS dias ou mais (com o histórico do paciente). */
+export function purgarLixeira(estado, hoje = hojeISO()) {
+  const remover = new Set(
+    estado.pacientes
+      .filter((p) => p.status === 'lixeira' && diasNaLixeira(p, hoje) >= LIXEIRA_DIAS)
+      .map((p) => p.id),
+  );
+  if (!remover.size) return 0;
+  estado.pacientes = estado.pacientes.filter((p) => !remover.has(p.id));
+  estado.historico = estado.historico.filter((h) => !remover.has(h.pacienteId));
+  return remover.size;
+}
+
+export function temResumo(p) {
+  return Boolean((p.resumo?.texto || '').trim() || (p.resumo?.organizado || '').trim());
+}
+
+export function evoluidoHoje(estado, pacienteId, hoje = hojeISO()) {
+  return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'evolucao' && h.dia === hoje);
+}
+
+export const FILTROS = [
+  { id: 'todos', rotulo: 'Todos' },
+  { id: 'posop', rotulo: 'Pós-operatório' },
+  { id: 'alergia', rotulo: 'Com alergia' },
+  { id: 'semResumo', rotulo: 'Sem resumo' },
+  { id: 'plantao', rotulo: 'Lista do plantão' },
+  { id: 'altas', rotulo: 'Históricos (altas)' },
+  { id: 'lixeira', rotulo: 'Lixeira' },
+];
+
+const porNome = (a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' });
+
+export function filtrarPacientes(pacientes, filtro, hoje = hojeISO()) {
+  const ativos = pacientes.filter((p) => p.status === 'ativo');
+  switch (filtro) {
+    case 'posop':
+      return ativos.filter((p) => calcDPO(p.dataCirurgia, hoje) !== null).sort(porNome);
+    case 'alergia':
+      return ativos.filter((p) => temAlergia(p.alergias)).sort(porNome);
+    case 'semResumo':
+      return ativos.filter((p) => !temResumo(p)).sort(porNome);
+    case 'plantao':
+      return [...ativos].sort((a, b) => compararLeito(a.leito, b.leito) || porNome(a, b));
+    case 'altas':
+      return pacientes
+        .filter((p) => p.status === 'alta')
+        .sort((a, b) => String(b.altaEm).localeCompare(String(a.altaEm)));
+    case 'lixeira':
+      return pacientes
+        .filter((p) => p.status === 'lixeira')
+        .sort((a, b) => String(b.lixeiraEm).localeCompare(String(a.lixeiraEm)));
+    default:
+      return [...ativos].sort(porNome);
+  }
+}
+
+export function contagens(pacientes, hoje = hojeISO()) {
+  return Object.fromEntries(FILTROS.map((f) => [f.id, filtrarPacientes(pacientes, f.id, hoje).length]));
+}
+
+export function historicoDe(estado, pacienteId) {
+  return estado.historico
+    .filter((h) => h.pacienteId === pacienteId)
+    .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+}
+
+export function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia } = {}) {
+  return (
+    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia)) || null
+  );
+}
+
+/** Acrescenta uma entrada ao histórico (nunca expira). */
+export function adicionarHistorico(estado, entrada, agora = new Date()) {
+  const iso = agora.toISOString();
+  const item = {
+    id: uid(),
+    dia: hojeISO(agora),
+    criadoEm: iso,
+    atualizadoEm: iso,
+    meta: {},
+    ...entrada,
+  };
+  estado.historico.push(item);
+  return item;
+}
+
+/** Salvar de novo no mesmo dia atualiza a mesma entrada (usado na evolução). */
+export function salvarDiario(estado, entrada, agora = new Date()) {
+  const dia = entrada.dia || hojeISO(agora);
+  const existente = estado.historico.find(
+    (h) => h.pacienteId === entrada.pacienteId && h.tipo === entrada.tipo && h.dia === dia,
+  );
+  if (existente) {
+    Object.assign(existente, entrada, { dia, atualizadoEm: agora.toISOString() });
+    return { item: existente, atualizado: true };
+  }
+  return { item: adicionarHistorico(estado, { ...entrada, dia }, agora), atualizado: false };
+}
+
+export function removerHistorico(estado, id) {
+  const antes = estado.historico.length;
+  estado.historico = estado.historico.filter((h) => h.id !== id);
+  return antes !== estado.historico.length;
+}
+
+export function moverParaLixeira(p, agora = new Date()) {
+  if (p.status === 'lixeira') return;
+  p.statusAnterior = p.status;
+  p.status = 'lixeira';
+  p.lixeiraEm = agora.toISOString();
+}
+
+export function restaurarDaLixeira(p) {
+  p.status = p.statusAnterior === 'alta' ? 'alta' : 'ativo';
+  p.statusAnterior = null;
+  p.lixeiraEm = null;
+}
+
+export function excluirDefinitivo(estado, id) {
+  estado.pacientes = estado.pacientes.filter((p) => p.id !== id);
+  estado.historico = estado.historico.filter((h) => h.pacienteId !== id);
+}
+
+/**
+ * Persistência em localStorage com gravação adiada (debounce) e eventos de status
+ * para a barra superior ("Salvando…", "Salvo às HH:MM", erro de armazenamento).
+ */
+export class Store {
+  constructor({ storage = globalThis.localStorage, chave = CHAVE_STORAGE, atraso = 250 } = {}) {
+    this.storage = storage;
+    this.chave = chave;
+    this.atraso = atraso;
+    this.estado = estadoVazio();
+    this.ouvintes = new Set();
+    this.timer = null;
+  }
+
+  carregar() {
+    let bruto = null;
+    try {
+      const txt = this.storage.getItem(this.chave);
+      bruto = txt ? JSON.parse(txt) : null;
+    } catch {
+      bruto = null;
+    }
+    this.estado = migrar(bruto);
+    const removidos = purgarLixeira(this.estado);
+    return { novo: bruto === null, removidos };
+  }
+
+  on(fn) {
+    this.ouvintes.add(fn);
+    return () => this.ouvintes.delete(fn);
+  }
+
+  emitir(status, detalhe) {
+    for (const fn of this.ouvintes) fn(status, detalhe);
+  }
+
+  salvarAgora() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      this.storage.setItem(this.chave, JSON.stringify(this.estado));
+      this.emitir('salvo', new Date());
+      return true;
+    } catch (e) {
+      this.emitir('erro', e);
+      return false;
+    }
+  }
+
+  salvar() {
+    this.emitir('salvando');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.salvarAgora(), this.atraso);
+  }
+
+  paciente(id) {
+    return this.estado.pacientes.find((p) => p.id === id) || null;
+  }
+
+  atualizarPaciente(id, patch) {
+    const p = this.paciente(id);
+    if (!p) return null;
+    Object.assign(p, patch, { atualizadoEm: new Date().toISOString() });
+    this.salvar();
+    return p;
+  }
+}

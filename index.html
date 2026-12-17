@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Prontuário rápido</title>
+    <meta name="description" content="Evolução e prescrição para Cirurgia Geral, com textos prontos para colar no Tasy." />
+    <meta name="theme-color" content="#0b5c6b" />
+    <link rel="icon" href="icons/logo.svg" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="preload" href="fonts/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="css/app.css" />
+    <script>
+      // Aplica tema e zoom salvos antes da primeira pintura (evita piscar).
+      try {
+        var c = (JSON.parse(localStorage.getItem('prontuario-rapido:v1')) || {}).config || {};
+        document.documentElement.dataset.tema = c.tema === 'escuro' ? 'escuro' : 'claro';
+        document.documentElement.style.setProperty('--zoom', String((c.zoom || 100) / 100));
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app" class="app">
+      <noscript>
+        <p class="sem-js">O Prontuário rápido precisa de JavaScript habilitado.</p>
+      </noscript>
+    </div>
+    <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

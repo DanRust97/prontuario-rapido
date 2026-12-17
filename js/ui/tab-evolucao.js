@@ -1,0 +1,439 @@
+import { checarEvolucao, ErroIA, iaConfigurada, imagemParaBloco, transcreverEvolucao } from '../ai.js';
+import {
+  CAMPOS_EVOLUCAO,
+  EXAME_FISICO_PADRAO,
+  UTI_OPCOES,
+  calcGlasgow,
+  calcPAM,
+  checarLocal,
+  escolhasPadrao,
+  montarEvolucao,
+  opcaoValida,
+  rascunhoEvolucao,
+  utiPadrao,
+} from '../core/evolucao.js';
+import { salvarDiario, ultimoDoTipo } from '../core/store.js';
+import { fmtData } from '../core/util.js';
+import { app } from './app.js';
+import { anexar, autoAltura, botao, campo, copiar, h, icone, ocupado, toast } from './dom.js';
+import { botaoDitado } from './voz.js';
+
+/** Rascunho do dia (novo dia = rascunho novo; "Repetir" traz as escolhas anteriores). */
+function rascunho(p) {
+  const hoje = app.hoje();
+  const base = rascunhoEvolucao(hoje);
+  const atual = p.evolucao && p.evolucao.dia === hoje ? p.evolucao : null;
+  p.evolucao = atual
+    ? {
+        ...base,
+        ...atual,
+        escolhas: { ...base.escolhas, ...atual.escolhas },
+        sinais: { ...base.sinais, ...atual.sinais },
+        uti: { ...utiPadrao(), ...atual.uti },
+      }
+    : base;
+  return p.evolucao;
+}
+
+/** Botões de um toque que atualizam aria-pressed no lugar (sem redesenhar a tela). */
+function grupoEscolha(rotulo, opcoes, obter, definir) {
+  const grupo = h('div', { class: 'opcoes', role: 'group', 'aria-label': rotulo });
+  const desenhar = () => {
+    for (const b of grupo.children) b.setAttribute('aria-pressed', String(b.dataset.valor === String(obter())));
+  };
+  for (const o of opcoes) {
+    const valor = typeof o === 'object' ? o.id : o;
+    grupo.append(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'opcao',
+          'data-valor': String(valor),
+          onclick: () => {
+            definir(valor);
+            desenhar();
+          },
+        },
+        typeof o === 'object' ? o.rotulo : String(o),
+      ),
+    );
+  }
+  desenhar();
+  return grupo;
+}
+
+function botaoCopiarValor(obter, rotulo) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn fantasma icone pequeno',
+      title: `Copiar ${rotulo}`,
+      'aria-label': `Copiar ${rotulo}`,
+      onclick: () => {
+        const v = String(obter() ?? '').trim();
+        if (!v) toast(`${rotulo}: sem valor`, 'erro');
+        else copiar(v, { aviso: `${rotulo} copiado` });
+      },
+    },
+    icone('copiar'),
+  );
+}
+
+export function renderEvolucao(alvo, p) {
+  const hoje = app.hoje();
+  const ev = rascunho(p);
+  const ativo = p.status === 'ativo';
+
+  const saida = h('textarea', { class: 'saida', id: 'saida-evolucao', 'aria-label': 'Texto da evolução para o Tasy', spellcheck: 'false' });
+  const aviso = h('div', { class: 'pilha' });
+
+  const gerar = () => montarEvolucao(p, ev, { hoje, uti: ev.incluirUti ? ev.uti : null });
+  const atualizarAviso = () => {
+    aviso.replaceChildren();
+    if (ev.origem === 'foto') aviso.append(h('div', { class: 'alerta ambar' }, icone('camera'), 'Montada a partir da foto. Revise e complete o que estiver em FALTANDO.'));
+    if (ev.checar?.length) aviso.append(h('div', { class: 'alerta info' }, icone('ia'), 'CHECAR é sugestão: revise antes de salvar.'));
+  };
+  const atualizarSaida = ({ manterManual = false } = {}) => {
+    if (!manterManual) ev.texto = '';
+    saida.value = ev.texto || gerar();
+    atualizarAviso();
+    app.salvar();
+  };
+  const mudou = () => atualizarSaida();
+  saida.addEventListener('input', () => {
+    ev.texto = saida.value;
+    app.salvar();
+  });
+
+  /* ---------- escolhas rápidas ---------- */
+  const detalhesUti = h('details', { class: 'card secao', id: 'uti', open: ev.incluirUti || ev.escolhas.leito === 'cti' ? true : null });
+  const cardEscolhas = h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Escolha rápida'),
+    CAMPOS_EVOLUCAO.map((c) =>
+      h(
+        'div',
+        { class: 'grupo-opcao', 'data-campo': c.chave },
+        h('span', { class: 'rotulo' }, c.titulo),
+        grupoEscolha(c.titulo, c.opcoes, () => ev.escolhas[c.chave], (v) => {
+          ev.escolhas[c.chave] = v;
+          if (c.chave === 'leito' && v === 'cti') detalhesUti.open = true;
+          mudou();
+        }),
+      ),
+    ),
+  );
+
+  /* ---------- obs e conduta ---------- */
+  const obs = autoAltura(h('textarea', { rows: 2, value: ev.obs, id: 'ev-obs', placeholder: 'Observações livres (opcional)' }));
+  obs.addEventListener('input', () => {
+    ev.obs = obs.value;
+    mudou();
+  });
+  const conduta = autoAltura(h('textarea', { rows: 2, value: ev.conduta, id: 'ev-conduta', placeholder: 'Conduta' }));
+  conduta.addEventListener('input', () => {
+    ev.conduta = conduta.value;
+    mudou();
+  });
+  const cardTexto = h(
+    'section',
+    { class: 'card pilha' },
+    h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, 'Obs.'), botaoDitado(obs, (v) => ((ev.obs = v), mudou()))), obs),
+    campo('Conduta', conduta),
+  );
+
+  /* ---------- mais campos ---------- */
+  const sinal = (chave, rotulo, unidade) => {
+    const inp = h('input', { type: 'text', value: ev.sinais[chave], inputmode: chave === 'pa' ? 'text' : 'decimal', placeholder: unidade, 'data-sinal': chave });
+    inp.addEventListener('input', () => {
+      ev.sinais[chave] = inp.value;
+      mudou();
+    });
+    return campo(rotulo, inp);
+  };
+  const incluirExame = h('input', { type: 'checkbox', checked: ev.incluirExame, id: 'incluir-exame' });
+  const exame = autoAltura(h('textarea', { rows: 4, value: ev.exameFisico || EXAME_FISICO_PADRAO }));
+  incluirExame.addEventListener('change', () => {
+    ev.incluirExame = incluirExame.checked;
+    mudou();
+  });
+  exame.addEventListener('input', () => {
+    ev.exameFisico = exame.value;
+    mudou();
+  });
+  const drenos = h('input', { type: 'text', value: ev.drenos, placeholder: 'ex.: dreno de Blake com 50 mL serossanguinolento' });
+  drenos.addEventListener('input', () => {
+    ev.drenos = drenos.value;
+    mudou();
+  });
+  const exames = autoAltura(h('textarea', { rows: 2, value: ev.exames, placeholder: 'ex.: Hb 12,1; leucócitos 9.800' }));
+  exames.addEventListener('input', () => {
+    ev.exames = exames.value;
+    mudou();
+  });
+  const maisCampos = h(
+    'details',
+    { class: 'card secao', open: ev.incluirExame || Object.values(ev.sinais).some(Boolean) || ev.drenos || ev.exames ? true : null },
+    h('summary', null, 'Mais campos (opcional)'),
+    h('div', { class: 'campos' }, sinal('pa', 'PA', 'mmHg'), sinal('fc', 'FC', 'bpm'), sinal('fr', 'FR', 'irpm'), sinal('tax', 'Tax', '°C'), sinal('sat', 'SatO2', '%')),
+    h('div', { class: 'pilha', style: { marginTop: '0.8rem' } },
+      h('label', { class: 'check' }, incluirExame, 'Incluir o exame físico na evolução'),
+      campo('Exame físico (padrão; só entra se marcado acima)', exame),
+      campo('Drenos/sondas', drenos),
+      campo('Exames do dia', exames),
+    ),
+  );
+
+  /* ---------- foto da evolução escrita à mão ---------- */
+  const previa = h('div');
+  const arquivo = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'foto-evolucao' });
+  const btnFoto = botao('Enviar foto da evolução', { icone: 'camera', onClick: () => arquivo.click() });
+  arquivo.addEventListener('change', async () => {
+    const f = arquivo.files?.[0];
+    arquivo.value = '';
+    if (!f) return;
+    previa.replaceChildren(h('img', { src: URL.createObjectURL(f), alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } }));
+    if (!iaConfigurada(app.config)) {
+      toast('Transcrição automática precisa da IA (Configurações). Preencha os campos olhando a foto.', 'erro', 5000);
+      return;
+    }
+    await ocupado(btnFoto, async () => {
+      try {
+        const r = await transcreverEvolucao(app.config, await imagemParaBloco(f));
+        const faltando = [...(r.faltando || [])];
+        const escolhas = escolhasPadrao();
+        for (const c of CAMPOS_EVOLUCAO) {
+          if (opcaoValida(c.chave, r[c.chave])) escolhas[c.chave] = r[c.chave];
+          else {
+            escolhas[c.chave] = '';
+            if (!faltando.some((x) => x.toLowerCase().startsWith(c.titulo.toLowerCase()))) faltando.push(`${c.titulo}: não identificado na foto`);
+          }
+        }
+        Object.assign(ev, {
+          escolhas,
+          obs: r.obs || '',
+          conduta: r.conduta || '',
+          sinais: { pa: r.pa || '', fc: r.fc || '', fr: r.fr || '', tax: r.tax || '', sat: r.sat || '' },
+          drenos: r.drenos || '',
+          exames: r.exames || '',
+          faltando,
+          checar: [],
+          origem: 'foto',
+          texto: '',
+        });
+        salvar({ silencioso: true });
+        toast('Evolução transcrita e salva. Revise os itens FALTANDO.', 'ok', 4500);
+        app.render();
+      } catch (e) {
+        toast(e instanceof ErroIA ? e.message : 'Falha ao transcrever a foto.', 'erro', 5000);
+      }
+    });
+  });
+  const cardFoto = h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Foto da evolução escrita à mão'),
+    h('p', { class: 'dica' }, 'Fotografe a evolução sem o nome do paciente. A IA transcreve, preenche os campos, monta e já salva; o que faltar ou estiver ilegível vai para FALTANDO (completar).'),
+    h('div', { class: 'acoes' }, btnFoto, arquivo),
+    previa,
+  );
+
+  /* ---------- UTI ---------- */
+  const u = ev.uti;
+  const pamEl = h('span', { class: 'calculado', 'data-calc': 'pam' });
+  const gcsEl = h('span', { class: 'calculado', 'data-calc': 'glasgow' });
+  const recalcular = () => {
+    pamEl.textContent = calcPAM(u.pas, u.pad) ?? '—';
+    gcsEl.textContent = calcGlasgow(u.ocular, u.motora, u.verbal) ?? '—';
+  };
+  const mudouUti = () => {
+    recalcular();
+    if (ev.incluirUti) mudou();
+    else app.salvar();
+  };
+  const numUti = (chave, rotulo, unidade) => {
+    const inp = h('input', { class: 'entrada', type: 'text', inputmode: 'decimal', value: u[chave], placeholder: unidade, 'data-uti': chave, 'aria-label': rotulo });
+    inp.addEventListener('input', () => {
+      u[chave] = inp.value.trim();
+      mudouUti();
+    });
+    return h('div', { class: 'uti-campo' }, campo(`${rotulo}${unidade ? ` (${unidade})` : ''}`, inp), botaoCopiarValor(() => u[chave], rotulo));
+  };
+  const escUti = (chave, rotulo) =>
+    h(
+      'div',
+      { class: 'uti-campo' },
+      h('div', { class: 'campo' }, h('span', null, rotulo), grupoEscolha(rotulo, UTI_OPCOES[chave], () => u[chave], (v) => ((u[chave] = v), mudouUti()))),
+      botaoCopiarValor(() => u[chave], rotulo),
+    );
+  const calc = (rotulo, el, obter) => h('div', { class: 'uti-campo' }, h('div', { class: 'campo' }, h('span', null, rotulo), el), botaoCopiarValor(obter, rotulo));
+  recalcular();
+  anexar(detalhesUti, [
+    h('summary', null, 'Evolução de UTI (campos na ordem do Tasy)'),
+    h(
+      'div',
+      { class: 'uti-grade' },
+      h('div', { class: 'uti-bloco' }, h('h3', null, 'TURNO'), escUti('turno', 'Turno')),
+      h('div', { class: 'uti-bloco' }, h('h3', null, 'SISTEMA RESPIRATÓRIO'), numUti('fr', 'FR', 'irpm'), escUti('musculatura', 'Uso de musculatura acessória'), escUti('expansibilidade', 'Expansibilidade torácica'), escUti('padrao', 'Padrão respiratório')),
+      h('div', { class: 'uti-bloco' }, h('h3', null, 'VENTILAÇÃO'), escUti('ventilacao', 'Ventilação')),
+      h('div', { class: 'uti-bloco' }, h('h3', null, 'GASOMETRIA'), numUti('sat', 'Sat', '%'), numUti('fio2', 'FiO2', '%')),
+      h(
+        'div',
+        { class: 'uti-bloco' },
+        h('h3', null, 'SISTEMA CARDIOVASCULAR'),
+        numUti('fc', 'FC', 'BPM'),
+        escUti('ritmo', 'Ritmo'),
+        numUti('pas', 'PAS', 'mmHg'),
+        numUti('pad', 'PAD', 'mmHg'),
+        calc('PAM calculada = (PAS + 2×PAD)/3', pamEl, () => calcPAM(u.pas, u.pad)),
+        escUti('pulso', 'Pulso'),
+        escUti('aminas', 'Aminas'),
+      ),
+      h(
+        'div',
+        { class: 'uti-bloco' },
+        h('h3', null, 'GLASGOW'),
+        escUti('ocular', 'Abertura ocular (4-1)'),
+        escUti('motora', 'Resposta motora (6-1)'),
+        escUti('verbal', 'Resposta verbal (5-1)'),
+        calc('Total', gcsEl, () => calcGlasgow(u.ocular, u.motora, u.verbal)),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'acoes', style: { marginTop: '0.8rem' } },
+      botao('Montar evolução de UTI', {
+        icone: 'evolucao',
+        classe: 'primario',
+        id: 'montar-uti',
+        onClick: () => {
+          ev.incluirUti = true;
+          mudou();
+          toast('Evolução de UTI juntada à evolução curta.');
+        },
+      }),
+      botao('Tirar UTI do texto', {
+        classe: 'pequeno',
+        onClick: () => {
+          ev.incluirUti = false;
+          mudou();
+        },
+      }),
+    ),
+  ]);
+
+  /* ---------- ações ---------- */
+  function salvar({ silencioso = false } = {}) {
+    const texto = (ev.texto || gerar()).trim();
+    const { atualizado } = salvarDiario(app.estado, {
+      pacienteId: p.id,
+      pacienteNome: p.nome,
+      tipo: 'evolucao',
+      titulo: ev.incluirUti ? 'Evolução (com UTI)' : 'Evolução',
+      texto,
+      dia: hoje,
+      meta: {
+        escolhas: { ...ev.escolhas },
+        incluirExame: ev.incluirExame,
+        exameFisico: ev.exameFisico,
+        drenos: ev.drenos,
+        origem: ev.origem,
+      },
+    });
+    app.salvar();
+    if (!silencioso) toast(atualizado ? 'Evolução de hoje atualizada no histórico.' : 'Evolução salva no histórico.');
+  }
+
+  const btnIA = botao('Redigir com IA', {
+    icone: 'ia',
+    titulo: 'Mantém o formato curto e acrescenta CHECAR (até 5 itens)',
+    onClick: () =>
+      ocupado(btnIA, async () => {
+        ev.checar = [];
+        const base = montarEvolucao(p, ev, { hoje, uti: ev.incluirUti ? ev.uti : null });
+        let itens;
+        if (iaConfigurada(app.config)) {
+          try {
+            itens = await checarEvolucao(app.config, p, base, hoje);
+          } catch (e) {
+            toast(`${e instanceof ErroIA ? e.message : 'Falha na IA.'} Usando regras locais.`, 'erro', 4500);
+          }
+        } else {
+          toast('IA não configurada: CHECAR gerado por regras locais.');
+        }
+        ev.checar = (itens ?? checarLocal(p, ev, hoje)).slice(0, 5);
+        if (!ev.checar.length) toast('Nada para checar.');
+        mudou();
+      }),
+  });
+
+  const acoes = h(
+    'div',
+    { class: 'acoes' },
+    botao('Repetir evolução anterior', {
+      icone: 'repetir',
+      titulo: 'Mesmas escolhas; data e DPO de hoje',
+      onClick: () => {
+        const ant = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
+        if (!ant?.meta?.escolhas) {
+          toast('Nenhuma evolução anterior salva.', 'erro');
+          return;
+        }
+        Object.assign(ev, {
+          escolhas: { ...escolhasPadrao(), ...ant.meta.escolhas },
+          incluirExame: Boolean(ant.meta.incluirExame),
+          exameFisico: ant.meta.exameFisico || EXAME_FISICO_PADRAO,
+          drenos: ant.meta.drenos || '',
+          checar: [],
+          faltando: [],
+          origem: 'repetida',
+          texto: '',
+        });
+        app.salvar();
+        toast(`Escolhas de ${fmtData(ant.dia)} repetidas com a data de hoje.`);
+        app.render();
+      },
+    }),
+    botao('Montar sem IA', {
+      icone: 'evolucao',
+      onClick: () => {
+        ev.checar = [];
+        mudou();
+        toast('Evolução montada.');
+      },
+    }),
+    btnIA,
+    botao('Copiar', { icone: 'copiar', classe: 'primario', onClick: () => copiar(saida.value, { aviso: 'Evolução copiada' }) }),
+    botao('Salvar no histórico', {
+      icone: 'salvar',
+      onClick: () => {
+        salvar();
+        app.render();
+      },
+      disabled: !ativo,
+    }),
+  );
+
+  atualizarSaida({ manterManual: true });
+
+  anexar(alvo, [
+    h(
+      'div',
+      { class: 'grade-2' },
+      h('div', { class: 'pilha' }, cardEscolhas, cardTexto, maisCampos, cardFoto, detalhesUti),
+      h(
+        'section',
+        { class: 'card', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
+        h('header', null, h('h2', null, `Evolução - ${fmtData(hoje)}`)),
+        acoes,
+        h('div', { style: { marginTop: '0.7rem' } }, aviso),
+        h('div', { style: { marginTop: '0.7rem' } }, saida),
+        h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto.'),
+      ),
+    ),
+  ]);
+  autoAltura(saida);
+}

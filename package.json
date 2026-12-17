@@ -1,0 +1,17 @@
+{
+  "name": "prontuario-rapido",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Prontuário rápido: evolução e prescrição para Cirurgia Geral (textos prontos para o Tasy).",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/unit/",
+    "check:syntax": "node scripts/check-syntax.mjs",
+    "e2e": "node tests/e2e.mjs",
+    "verify": "node scripts/check-syntax.mjs && node --test tests/unit/ && node tests/e2e.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

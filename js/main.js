@@ -1,0 +1,467 @@
+import { LOCAIS, MEDICO, MODELOS_IA, ZOOM } from './core/config.js';
+import { semear } from './core/seed.js';
+import { Store, migrar } from './core/store.js';
+import { fmtHora, hojeISO, normalizar } from './core/util.js';
+import { ABAS, app } from './ui/app.js';
+import { abrirEdicaoPaciente } from './ui/cabecalho.js';
+import { anexar, botao, campo, confirmar, h, icone, limpar, modal, toast } from './ui/dom.js';
+import { renderLista } from './ui/lista.js';
+import { renderPaciente } from './ui/paciente.js';
+
+const store = new Store();
+app.store = store;
+const { removidos } = (() => {
+  const r = store.carregar();
+  if (r.novo) {
+    semear(store.estado);
+    store.salvarAgora();
+  }
+  return r;
+})();
+
+const raiz = document.getElementById('app');
+const principal = h('main', { class: 'principal', id: 'principal', tabindex: '-1' });
+const lateral = h('nav', { class: 'lateral', 'aria-label': 'Menu principal' });
+const topo = h('header', { class: 'topbar' });
+limpar(raiz);
+anexar(raiz, [topo, lateral, principal]);
+
+/* ------------------------------- Rotas ------------------------------- */
+
+function lerRota() {
+  const partes = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (partes[0] === 'p' && partes[1]) {
+    const aba = ABAS.some((a) => a.id === partes[2]) ? partes[2] : 'evolucao';
+    return { tela: 'paciente', id: partes[1], aba };
+  }
+  if (partes[0] === 'lista') return { tela: 'lista', filtro: partes[1] || 'todos' };
+  return { tela: 'lista', filtro: 'todos' };
+}
+
+function irParaAba(aba) {
+  const id = app.rota.tela === 'paciente' ? app.rota.id : app.config.ultimoPaciente;
+  const p = id ? app.paciente(id) : null;
+  if (!p || p.status === 'lixeira') {
+    toast('Escolha um paciente na lista.');
+    app.navegar('#/lista/todos');
+    return;
+  }
+  app.abrirPaciente(p.id, aba);
+}
+
+async function novoPaciente() {
+  const p = await abrirEdicaoPaciente(null);
+  if (p) {
+    toast('Paciente criado (prescrição pré-operatória carregada).');
+    app.abrirPaciente(p.id, 'resumo');
+  }
+}
+
+const ITENS_MENU = [
+  { id: 'lista', rotulo: 'Pacientes', titulo: 'Lista de pacientes', icone: 'lista', tecla: '0', ir: () => app.navegar('#/lista/todos') },
+  { id: 'plantao', rotulo: 'Plantão', titulo: 'Lista do plantão', icone: 'plantao', tecla: '7', ir: () => app.navegar('#/lista/plantao') },
+  { sep: true },
+  ...ABAS.map((a) => ({ id: a.id, rotulo: a.rotulo, icone: a.icone, tecla: a.tecla, ir: () => irParaAba(a.id) })),
+  { sep: true },
+  { id: 'altas', rotulo: 'Históricos (altas)', icone: 'altas', tecla: '6', ir: () => app.navegar('#/lista/altas') },
+];
+
+function itemAtivo() {
+  const r = app.rota;
+  if (r.tela === 'paciente') return r.aba;
+  if (r.filtro === 'plantao') return 'plantao';
+  if (r.filtro === 'altas') return 'altas';
+  return 'lista';
+}
+
+function renderLateral() {
+  const ativo = itemAtivo();
+  limpar(lateral);
+  lateral.append(
+    h(
+      'a',
+      { href: '#/novo', class: 'novo', title: 'Novo paciente (Alt+N)', onclick: (e) => (e.preventDefault(), novoPaciente()) },
+      icone('mais'),
+      'Novo',
+    ),
+  );
+  for (const it of ITENS_MENU) {
+    if (it.sep) {
+      lateral.append(h('div', { class: 'sep', role: 'presentation' }));
+      continue;
+    }
+    lateral.append(
+      h(
+        'a',
+        {
+          href: '#',
+          title: `${it.titulo || it.rotulo} (Alt+${it.tecla})`,
+          'aria-current': ativo === it.id ? 'page' : null,
+          'data-menu': it.id,
+          onclick: (e) => {
+            e.preventDefault();
+            it.ir();
+          },
+        },
+        icone(it.icone),
+        it.rotulo,
+      ),
+    );
+  }
+}
+
+/* ------------------------------- Barra superior ------------------------------- */
+
+const statusSalvo = h('span', { class: 'status-salvo', 'data-estado': 'salvo', role: 'status' }, icone('check'), h('span', null, 'Salvo'));
+
+store.on((status, detalhe) => {
+  statusSalvo.dataset.estado = status;
+  const txt = statusSalvo.querySelector('span:last-child');
+  if (status === 'salvando') txt.textContent = 'Salvando…';
+  else if (status === 'salvo') txt.textContent = `Salvo ${fmtHora(detalhe)}`;
+  else txt.textContent = 'Erro ao salvar';
+  if (status === 'erro') toast('Não foi possível salvar no navegador (armazenamento cheio?). Exporte um backup.', 'erro', 6000);
+});
+
+function aplicarAparencia() {
+  const c = app.config;
+  c.zoom = Math.min(ZOOM.max, Math.max(ZOOM.min, Number(c.zoom) || ZOOM.padrao));
+  document.documentElement.style.setProperty('--zoom', String(c.zoom / 100));
+  document.documentElement.dataset.tema = c.tema === 'escuro' ? 'escuro' : 'claro';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', c.tema === 'escuro' ? '#0b1416' : '#0b5c6b');
+}
+
+function mudarZoom(delta) {
+  const c = app.config;
+  c.zoom = delta === 0 ? ZOOM.padrao : Math.min(ZOOM.max, Math.max(ZOOM.min, c.zoom + delta));
+  aplicarAparencia();
+  app.salvar();
+  renderTopo();
+}
+
+function alternarTema() {
+  app.config.tema = app.config.tema === 'escuro' ? 'claro' : 'escuro';
+  aplicarAparencia();
+  app.salvar();
+  renderTopo();
+}
+
+const busca = h('input', {
+  type: 'search',
+  id: 'busca',
+  placeholder: 'Buscar paciente, leito, diagnóstico…',
+  autocomplete: 'off',
+  'aria-label': 'Buscar paciente (atalho /)',
+});
+const listaBusca = h('ul', { class: 'resultados ocultar', role: 'listbox' });
+let selecionado = 0;
+
+function resultadosBusca() {
+  const q = normalizar(busca.value);
+  if (!q) return [];
+  return app.estado.pacientes
+    .filter((p) => p.status !== 'lixeira')
+    .filter((p) => normalizar([p.nome, p.leito, p.diagnostico, p.cirurgia].join(' ')).includes(q))
+    .slice(0, 8);
+}
+
+function renderBusca() {
+  const rs = resultadosBusca();
+  limpar(listaBusca);
+  listaBusca.classList.toggle('ocultar', !busca.value.trim());
+  if (!busca.value.trim()) return;
+  if (!rs.length) {
+    listaBusca.append(h('li', { class: 'dica', style: { padding: '0.5rem' } }, 'Nenhum paciente encontrado.'));
+    return;
+  }
+  selecionado = Math.min(selecionado, rs.length - 1);
+  rs.forEach((p, i) =>
+    listaBusca.append(
+      h(
+        'li',
+        { role: 'option', 'aria-selected': String(i === selecionado) },
+        h(
+          'button',
+          { type: 'button', class: i === selecionado ? 'ativo' : '', onmousedown: (e) => e.preventDefault(), onclick: () => escolherBusca(p) },
+          p.nome || '(sem nome)',
+          h('small', null, [`Leito ${p.leito || '-'}`, p.diagnostico, p.status === 'alta' ? 'ALTA' : ''].filter(Boolean).join(' · ')),
+        ),
+      ),
+    ),
+  );
+}
+
+function escolherBusca(p) {
+  busca.value = '';
+  renderBusca();
+  busca.blur();
+  app.abrirPaciente(p.id, p.status === 'alta' ? 'historico' : 'evolucao');
+}
+
+busca.addEventListener('input', () => {
+  selecionado = 0;
+  renderBusca();
+});
+busca.addEventListener('keydown', (e) => {
+  const rs = resultadosBusca();
+  if (e.key === 'ArrowDown') selecionado = Math.min(rs.length - 1, selecionado + 1);
+  else if (e.key === 'ArrowUp') selecionado = Math.max(0, selecionado - 1);
+  else if (e.key === 'Enter' && rs[selecionado]) escolherBusca(rs[selecionado]);
+  else if (e.key === 'Escape') {
+    busca.value = '';
+    busca.blur();
+  } else return;
+  e.preventDefault();
+  renderBusca();
+});
+busca.addEventListener('blur', () => setTimeout(() => listaBusca.classList.add('ocultar'), 150));
+busca.addEventListener('focus', renderBusca);
+
+function renderTopo() {
+  const c = app.config;
+  limpar(topo);
+  const local = LOCAIS[c.local] ? c.local : 'HP';
+  anexar(topo, [
+    h(
+      'a',
+      { class: 'marca', href: '#/lista/todos', title: 'Lista de pacientes' },
+      h('img', { src: 'icons/logo.svg', alt: '' }),
+      h('span', { class: 'texto-marca' }, 'Prontuário ', h('span', { class: 'rapido' }, 'rápido')),
+    ),
+    h(
+      'div',
+      { class: 'locais', role: 'group', 'aria-label': 'Local de atendimento' },
+      Object.values(LOCAIS).map((l) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            'aria-pressed': String(local === l.sigla),
+            title: `${l.linhas.join(' - ')}`,
+            onclick: () => {
+              c.local = l.sigla;
+              app.salvar();
+              renderTopo();
+              app.render();
+              toast(`Local: ${l.curto}`);
+            },
+          },
+          l.sigla,
+        ),
+      ),
+    ),
+    h('div', { class: 'busca', role: 'search' }, icone('busca'), busca, h('kbd', null, '/'), listaBusca),
+    h('div', { class: 'medico' }, h('strong', null, MEDICO.nome), h('span', null, `${MEDICO.crm} · ${MEDICO.especialidade}`)),
+    statusSalvo,
+    h(
+      'div',
+      { class: 'ferramentas' },
+      h(
+        'div',
+        { class: 'zoom', role: 'group', 'aria-label': 'Tamanho do texto' },
+        h('button', { type: 'button', title: 'Diminuir (Alt+-)', onclick: () => mudarZoom(-ZOOM.passo) }, 'A−'),
+        h('button', { type: 'button', title: 'Voltar a 100%', onclick: () => mudarZoom(0) }, `${c.zoom}%`),
+        h('button', { type: 'button', title: 'Aumentar (Alt+=)', onclick: () => mudarZoom(ZOOM.passo) }, 'A+'),
+      ),
+      botao(c.tema === 'escuro' ? 'Tema claro' : 'Tema escuro', {
+        icone: c.tema === 'escuro' ? 'sol' : 'lua',
+        classe: 'fantasma pequeno',
+        onClick: alternarTema,
+        id: 'btn-tema',
+        'aria-label': c.tema === 'escuro' ? 'Tema claro' : 'Tema escuro',
+      }),
+      botao('', { icone: 'config', classe: 'fantasma icone', titulo: 'Configurações (IA, backup, atalhos)', onClick: abrirConfiguracoes, 'aria-label': 'Configurações' }),
+    ),
+  ]);
+}
+
+/* ------------------------------- Configurações ------------------------------- */
+
+const ATALHOS_TECLADO = [
+  ['Alt+N', 'Novo paciente'],
+  ['Alt+0', 'Lista de pacientes'],
+  ['Alt+1', 'Resumo'],
+  ['Alt+2', 'Evolução'],
+  ['Alt+3', 'Prescrição'],
+  ['Alt+4', 'Modelos'],
+  ['Alt+5', 'Histórico'],
+  ['Alt+6', 'Históricos (altas)'],
+  ['Alt+7', 'Lista do plantão'],
+  ['Alt+8', 'Encaminhamento'],
+  ['/', 'Buscar'],
+  ['Alt+- / Alt+=', 'Diminuir / aumentar o zoom'],
+];
+
+function baixarBackup() {
+  const blob = new Blob([JSON.stringify(app.estado, null, 2)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.json` });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 500);
+}
+
+async function importarBackup(arquivo) {
+  let dados;
+  try {
+    dados = JSON.parse(await arquivo.text());
+  } catch {
+    toast('Arquivo inválido.', 'erro');
+    return;
+  }
+  const novo = migrar(dados);
+  const ok = await confirmar({
+    titulo: 'Importar backup',
+    texto: `Substituir os dados deste navegador por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
+    ok: 'Substituir',
+    perigo: true,
+  });
+  if (!ok) return;
+  store.estado = novo;
+  store.salvarAgora();
+  aplicarAparencia();
+  renderTopo();
+  app.navegar('#/lista/todos');
+  toast('Backup importado.');
+}
+
+async function abrirConfiguracoes() {
+  const c = app.config;
+  const chave = h('input', { type: 'password', value: c.iaChave || '', autocomplete: 'off', placeholder: 'sk-ant-…' });
+  const modeloIA = h(
+    'select',
+    { value: c.iaModelo },
+    MODELOS_IA.map((m) => h('option', { value: m.id }, m.rotulo)),
+  );
+  const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
+  arquivo.addEventListener('change', () => arquivo.files[0] && importarBackup(arquivo.files[0]));
+  const corpo = h(
+    'div',
+    { class: 'pilha' },
+    h('h3', null, 'Inteligência artificial (opcional)'),
+    h(
+      'p',
+      { class: 'dica' },
+      'Sem chave, tudo funciona com as opções "sem IA". Com chave da API da Anthropic (Claude), os botões de IA enviam o texto/foto para a API e mostram sugestões para você revisar. O nome do paciente não é enviado nos pedidos de texto; nas fotos, não fotografe identificação. A chave fica só neste navegador.',
+    ),
+    h('div', { class: 'campos' }, campo('Chave da API', chave), campo('Modelo', modeloIA)),
+    h('h3', null, 'Backup dos dados'),
+    h('p', { class: 'dica' }, 'Os dados ficam só neste navegador (localStorage). Exporte um backup de vez em quando.'),
+    h(
+      'div',
+      { class: 'acoes' },
+      botao('Exportar backup', { icone: 'baixar', onClick: baixarBackup }),
+      botao('Importar backup', { icone: 'subir', onClick: () => arquivo.click() }),
+      botao('Adicionar pacientes de teste', {
+        icone: 'mais',
+        onClick: () => {
+          semear(app.estado);
+          app.salvar();
+          app.navegar('#/lista/todos');
+          toast('Pacientes de teste fictícios adicionados.');
+        },
+      }),
+      arquivo,
+    ),
+    h('h3', null, 'Atalhos de teclado'),
+    h(
+      'ul',
+      { class: 'achados' },
+      ATALHOS_TECLADO.map(([k, d]) => h('li', null, h('kbd', null, k), d)),
+    ),
+  );
+  const r = await modal({
+    titulo: 'Configurações',
+    corpo,
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Salvar', valor: true, classe: 'primario', submit: true },
+    ],
+  });
+  if (r) {
+    c.iaChave = chave.value.trim();
+    c.iaModelo = modeloIA.value;
+    app.salvar();
+    toast(c.iaChave ? 'IA configurada.' : 'IA desativada (sem chave).');
+  }
+}
+
+/* ------------------------------- Atalhos ------------------------------- */
+
+const editavel = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+document.addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === '/' && !e.altKey && !e.ctrlKey && !e.metaKey && !editavel(document.activeElement)) {
+    e.preventDefault();
+    busca.focus();
+    return;
+  }
+  if (!e.altKey || e.ctrlKey || e.metaKey) return;
+  const porDigito = {
+    Digit0: () => app.navegar('#/lista/todos'),
+    Digit6: () => app.navegar('#/lista/altas'),
+    Digit7: () => app.navegar('#/lista/plantao'),
+  };
+  for (const a of ABAS) porDigito[`Digit${a.tecla}`] = () => irParaAba(a.id);
+  const acoes = {
+    KeyN: novoPaciente,
+    Minus: () => mudarZoom(-ZOOM.passo),
+    NumpadSubtract: () => mudarZoom(-ZOOM.passo),
+    Equal: () => mudarZoom(ZOOM.passo),
+    NumpadAdd: () => mudarZoom(ZOOM.passo),
+    ...porDigito,
+    ...Object.fromEntries(Object.entries(porDigito).map(([k, f]) => [k.replace('Digit', 'Numpad'), f])),
+  };
+  const fn = acoes[e.code];
+  if (fn) {
+    e.preventDefault();
+    fn();
+  }
+});
+
+/* ------------------------------- Render ------------------------------- */
+
+function render() {
+  app.rota = lerRota();
+  renderLateral();
+  limpar(principal);
+  if (app.rota.tela === 'paciente') {
+    const p = app.paciente(app.rota.id);
+    if (!p) {
+      toast('Paciente não encontrado.', 'erro');
+      app.navegar('#/lista/todos');
+      return;
+    }
+    if (app.config.ultimoPaciente !== p.id && p.status !== 'lixeira') {
+      app.config.ultimoPaciente = p.id;
+      app.salvar();
+    }
+    renderPaciente(principal, p, app.rota.aba);
+  } else {
+    renderLista(principal, app.rota.filtro);
+  }
+}
+
+app.render = render;
+
+// Grava na hora o que estiver pendente no debounce antes de fechar/ocultar a aba.
+const gravarPendente = () => store.timer && store.salvarAgora();
+window.addEventListener('pagehide', gravarPendente);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && gravarPendente());
+window.addEventListener('hashchange', () => {
+  render();
+  window.scrollTo(0, 0);
+});
+
+aplicarAparencia();
+renderTopo();
+if (location.hash === '#/novo') history.replaceState(null, '', '#/lista/todos');
+render();
+if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
+
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

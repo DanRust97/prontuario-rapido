@@ -1,0 +1,263 @@
+import { ASSINATURA, MEDICO, enderecoLocal } from './config.js';
+import { fmtData, fmtHora, hojeISO, idadeSexo, linhas, num, paraTasy, ph, textoAlergias, textoDPO } from './util.js';
+
+const LINHA_ASSINATURA = '__________________________________';
+
+function cefazolinaPeloPeso(p) {
+  const peso = num(String(p.peso ?? '').replace(/\s*kg$/i, ''));
+  if (!Number.isFinite(peso)) return 'Cefazolina <2 g EV na indução se < 120 kg; 3 g se ≥ 120 kg (peso não informado)>; repique 4/4h.';
+  return `Cefazolina ${peso >= 120 ? '3 g' : '2 g'} EV na indução anestésica (peso ${peso} kg); repique 4/4h.`;
+}
+
+function usoContinuo(p) {
+  const l = linhas(p.prescricao?.usoContinuo);
+  return l.length ? l.join('; ') : '<medicações em uso>';
+}
+
+function cabecalhoPaciente(p) {
+  const partes = [`Paciente: ${ph(p.nome, 'nome')}`];
+  const is = idadeSexo(p);
+  partes.push(is || '<idade, sexo>');
+  partes.push(`Leito ${ph(p.leito, 'x')}`);
+  return partes.join(' - ');
+}
+
+function admissao(p, { hoje }) {
+  return [
+    `ADMISSÃO E PRÉ-OPERATÓRIO - CIRURGIA GERAL - ${fmtData(hoje)}`,
+    cabecalhoPaciente(p),
+    `Peso: ${p.peso ? `${String(p.peso).replace(/\s*kg$/i, '')} kg` : '<peso> kg'}`,
+    '',
+    'QP: <queixa principal>',
+    'HDA: <história da doença atual>',
+    `HPP: ${ph(p.comorbidades, 'comorbidades')}`,
+    `MEDICAÇÕES EM USO: ${usoContinuo(p)}`,
+    `ALERGIAS: ${textoAlergias(p.alergias)}`,
+    '',
+    'EXAME FÍSICO: <exame físico>',
+    '',
+    `HD: ${ph(p.diagnostico, 'diagnóstico')}`,
+    `CIRURGIA PROPOSTA: ${ph(p.cirurgia, 'cirurgia')}`,
+    '',
+    'RISCO CIRÚRGICO',
+    'ASA: <ASA>',
+    'CAPRINI: <pontuação Caprini>',
+    'APFEL: <pontuação Apfel>',
+    '',
+    'PREPARO',
+    'Jejum: <jejum desde>',
+    'Termo de consentimento: <assinado / pendente>',
+    `Profilaxia antibiótica: ${cefazolinaPeloPeso(p)}`,
+    'Profilaxia de TEV: conforme Caprini.',
+    '',
+    'CONDUTA: <conduta>',
+    '',
+    ASSINATURA,
+  ].join('\n');
+}
+
+function descricaoCirurgica(p, { hoje }) {
+  return [
+    `DESCRIÇÃO CIRÚRGICA - ${fmtData(p.dataCirurgia || hoje)}`,
+    cabecalhoPaciente(p),
+    '',
+    'EQUIPE',
+    `Cirurgião: ${ASSINATURA}`,
+    'Auxiliar(es): <auxiliar>',
+    'Anestesista: <anestesista>',
+    'Instrumentador(a): <instrumentador>',
+    '',
+    'ANESTESIA: <tipo de anestesia>',
+    `DIAGNÓSTICO PRÉ-OPERATÓRIO: ${ph(p.diagnostico, 'diagnóstico pré-operatório')}`,
+    'DIAGNÓSTICO PÓS-OPERATÓRIO: <diagnóstico pós-operatório>',
+    `CIRURGIA REALIZADA: ${ph(p.cirurgia, 'cirurgia realizada')}`,
+    '',
+    'HORÁRIOS',
+    'Início da anestesia: <hh:mm>',
+    'Início da cirurgia: <hh:mm>',
+    'Término da cirurgia: <hh:mm>',
+    '',
+    `PROFILAXIA ANTIBIÓTICA: ${cefazolinaPeloPeso(p)}`,
+    '',
+    'DESCRIÇÃO',
+    '1. Paciente em decúbito dorsal, sob <tipo de anestesia>.',
+    '2. Antissepsia e assepsia; colocação de campos estéreis.',
+    '3. <incisão / acesso>.',
+    '4. <inventário da cavidade>.',
+    '5. <tempo principal da cirurgia>.',
+    '6. <revisão da hemostasia>.',
+    '7. <lavagem / drenagem, se houver>.',
+    '8. <fechamento por planos>.',
+    '9. Curativo oclusivo.',
+    '',
+    'ACHADOS: <achados intraoperatórios>',
+    'PEÇA: <enviada para anatomopatológico / sem peça>',
+    'SANGRAMENTO: <estimado> mL',
+    'CONTAGEM DE COMPRESSAS E INSTRUMENTAIS: <conferida e correta>',
+    'INTERCORRÊNCIAS: <intercorrências>',
+    'DESTINO: <RPA / enfermaria / CTI>',
+    '',
+    ASSINATURA,
+  ].join('\n');
+}
+
+function plantao(p, { hoje, agora }) {
+  const dpo = textoDPO(p, hoje);
+  return [
+    `EVOLUÇÃO DE PLANTÃO / INTERCORRÊNCIA - CIRURGIA GERAL - ${fmtData(hoje)} ${fmtHora(agora)}`,
+    [ph(p.nome, 'nome'), `Leito ${ph(p.leito, 'x')}`, dpo || ph(p.diagnostico, 'diagnóstico')].join(' - '),
+    `ALERGIAS: ${textoAlergias(p.alergias)}`,
+    '',
+    'Chamado por: <quem chamou>',
+    'Motivo: <motivo do chamado>',
+    'Avaliação: <achados>',
+    'SSVV: PA <PA> mmHg, FC <FC> bpm, FR <FR> irpm, Tax <Tax> °C, SatO2 <SatO2>%.',
+    'Conduta: <conduta>',
+    'Reavaliação: <horário / plano>',
+    '',
+    ASSINATURA,
+  ].join('\n');
+}
+
+function resumoAlta(p, { hoje }) {
+  const rx = p.prescricao;
+  return [
+    'RESUMO DE ALTA - CIRURGIA GERAL',
+    cabecalhoPaciente(p),
+    'Data da internação: <data da internação>',
+    `Data da alta: ${fmtData(hoje)}`,
+    '',
+    `DIAGNÓSTICO: ${ph(p.diagnostico, 'diagnóstico')}`,
+    `CIRURGIA REALIZADA: ${ph(p.cirurgia, 'cirurgia')}${p.dataCirurgia ? ` em ${fmtData(p.dataCirurgia)}` : ''}`,
+    `COMORBIDADES: ${ph(p.comorbidades, 'comorbidades')}`,
+    `ALERGIAS: ${textoAlergias(p.alergias)}`,
+    `MEDICAÇÕES DE USO CONTÍNUO: ${linhas(rx?.usoContinuo).join('; ') || '<medicações de uso contínuo>'}`,
+    '',
+    'EVOLUÇÃO: <resumo da evolução na internação>',
+    'CONDIÇÕES NA ALTA: <condições na alta>',
+    'PRESCRIÇÃO DE ALTA: <medicações da receita>',
+    '',
+    'ORIENTAÇÕES',
+    '- Dieta: <orientação de dieta>',
+    '- Atividade: evitar esforço físico por <n> dias',
+    '- Curativo: manter a ferida limpa e seca; lavar com água e sabão no banho',
+    '- Retirada dos pontos: <data / dia de pós-operatório>',
+    `- Retorno: com ${MEDICO.nome} em <n> dias`,
+    '',
+    'SINAIS DE ALARME (procurar a emergência do HPJM)',
+    '- Febre (Tax ≥ 38 °C)',
+    '- Dor abdominal forte ou que piora',
+    '- Vômitos persistentes ou barriga muito distendida',
+    '- Vermelhidão, calor, secreção ou abertura da ferida operatória',
+    '- Falta de ar, dor ou inchaço nas pernas',
+    '- Sangramento',
+    '',
+    ASSINATURA,
+  ].join('\n');
+}
+
+function receitaSimples(p, { hoje, local }) {
+  return [
+    'RECEITUÁRIO',
+    '',
+    `Paciente: ${ph(p.nome, 'nome')}`,
+    `Alergias: ${textoAlergias(p.alergias)}`,
+    '',
+    'USO <ORAL>:',
+    '',
+    '1- <medicamento e concentração> ------------------ <quantidade>',
+    '<posologia>',
+    '',
+    `${MEDICO.cidade}, ${fmtData(hoje)}`,
+    '',
+    LINHA_ASSINATURA,
+    ASSINATURA,
+    '',
+    enderecoLocal(local),
+  ].join('\n');
+}
+
+/** Texto exato pedido pelo médico; só os campos entre < > são preenchidos. */
+function altaApendicectomia(p, { hoje, local }) {
+  return [
+    'RECEITUARIO',
+    '',
+    `Paciente: ${ph(p.nome, 'nome')}`,
+    `Alergias: ${textoAlergias(p.alergias)}`,
+    '',
+    'USO ORAL:',
+    '',
+    '1- Dipirona 1 g ------------------------- 1 cx',
+    'Tomar 01 cp de 6/6h, se dor.',
+    '',
+    '2- Ondansetrona 8 mg -------------------- 1 cx',
+    'Tomar 01 cp de 8/8h, se náuseas ou vômitos.',
+    '',
+    '3- Clavulin 875/125 mg ------------------ 1 cx',
+    'Tomar 01 cp de 12/12h, por 10 dias.',
+    '',
+    '# Orientações:',
+    '-- Retirar os pontos a partir do 10º dia de pós-operatório;',
+    `-- Retorno com ${MEDICO.nome} em 30 dias ou antes, em caso de complicações;`,
+    '-- Retornar à emergência do HPJM em caso de alterações do quadro geral.',
+    '',
+    `Manhumirim, ${fmtData(hoje)}`,
+    '',
+    LINHA_ASSINATURA,
+    'Dr. Daniel Rust Elias - CRM 93656/MG',
+    '',
+    enderecoLocal(local),
+  ].join('\n');
+}
+
+function controleEspecial(p, { hoje, local }) {
+  const via = (n, destino) => [
+    `RECEITUÁRIO DE CONTROLE ESPECIAL - ${n}ª VIA (${destino})`,
+    '',
+    'IDENTIFICAÇÃO DO EMITENTE',
+    `Nome: ${MEDICO.nome}`,
+    `CRM: 93656/MG`,
+    `Endereço: ${enderecoLocal(local).split('\n').slice(1).join(' - ') || '<endereço>'}`,
+    'Cidade: Manhumirim - UF: MG',
+    '',
+    `Paciente: ${ph(p.nome, 'nome')}`,
+    'Endereço do paciente: <endereço do paciente>',
+    '',
+    'PRESCRIÇÃO',
+    '1- <medicamento e concentração> ------------------ <quantidade por extenso>',
+    '<posologia>',
+    '',
+    `${MEDICO.cidade}, ${fmtData(hoje)}`,
+    '',
+    LINHA_ASSINATURA,
+    ASSINATURA,
+    '',
+    'IDENTIFICAÇÃO DO COMPRADOR',
+    'Nome: ______________________________',
+    'RG: _______________ Órgão emissor: ______',
+    'Endereço: ___________________________',
+    'Cidade: ______________ UF: ____',
+    'Telefone: ___________________',
+    '',
+    'IDENTIFICAÇÃO DO FORNECEDOR',
+    'Assinatura do farmacêutico: ______________________',
+    'Data: ____/____/______',
+  ];
+  return [...via(1, 'RETENÇÃO DA FARMÁCIA'), '', '------------------------------------------------------------', '', ...via(2, 'ORIENTAÇÃO AO PACIENTE')].join('\n');
+}
+
+export const MODELOS = [
+  { id: 'admissao', titulo: 'Admissão e pré-operatório', gerar: admissao },
+  { id: 'descricao', titulo: 'Descrição cirúrgica', gerar: descricaoCirurgica },
+  { id: 'plantao', titulo: 'Evolução de plantão / intercorrência', gerar: plantao },
+  { id: 'resumoAlta', titulo: 'Resumo de alta', gerar: resumoAlta },
+  { id: 'receita', titulo: 'Receita simples do HPJM', gerar: receitaSimples },
+  { id: 'altaApendicectomia', titulo: 'Alta - Apendicectomia convencional', gerar: altaApendicectomia },
+  { id: 'controleEspecial', titulo: 'Receita de controle especial (2 vias)', gerar: controleEspecial },
+];
+
+export function gerarModelo(id, p, { hoje = hojeISO(), agora = new Date(), local = 'HP' } = {}) {
+  const m = MODELOS.find((x) => x.id === id);
+  if (!m) return '';
+  return paraTasy(m.gerar(p, { hoje, agora, local }), { markdown: false });
+}
