@@ -1,6 +1,6 @@
 import { ABAS } from './app.js';
 import { renderCabecalho } from './cabecalho.js';
-import { h } from './dom.js';
+import { h, icone } from './dom.js';
 import { renderEncaminhamento } from './tab-encaminhamento.js';
 import { renderEvolucao } from './tab-evolucao.js';
 import { renderHistorico } from './tab-historico.js';
@@ -25,7 +25,12 @@ export function renderPaciente(alvo, p, aba) {
       'nav',
       { class: 'abas', 'aria-label': 'Abas do paciente' },
       ABAS.map((a) =>
-        h('a', { href: `#/p/${p.id}/${a.id}`, 'aria-current': a.id === aba ? 'page' : null, title: `Alt+${a.tecla}` }, a.rotulo),
+        h(
+          'a',
+          { href: `#/p/${p.id}/${a.id}`, 'aria-current': a.id === aba ? 'page' : null, title: `Alt+${a.tecla}` },
+          icone(a.icone),
+          h('span', null, a.rotulo),
+        ),
       ),
     ),
     conteudo,

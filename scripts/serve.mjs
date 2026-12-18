@@ -1,6 +1,7 @@
 // Servidor estático mínimo (sem dependências). Uso: node scripts/serve.mjs [porta] [--host 0.0.0.0]
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,6 +62,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const porta = Number(args.find((a) => /^\d+$/.test(a))) || 8080;
   criarServidor().listen(porta, host, () => {
     console.log(`Prontuário rápido em http://${host === '0.0.0.0' ? 'localhost' : host}:${porta}/`);
+    if (host === '0.0.0.0') {
+      for (const ifs of Object.values(networkInterfaces())) {
+        for (const i of ifs || []) {
+          if (i.family === 'IPv4' && !i.internal) console.log(`No celular (mesmo Wi-Fi): http://${i.address}:${porta}/`);
+        }
+      }
+    }
     console.log('Ctrl+C para parar.');
   });
 }

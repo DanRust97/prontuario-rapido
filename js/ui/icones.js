@@ -32,6 +32,7 @@ const P = {
   proximo: '<path d="M5 12h13M13 6l6 6-6 6"/>',
   baixar: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   subir: '<path d="M12 20V9M7 13.5l5-5 5 5M5 4h14"/>',
+  voltar: '<path d="m15 6-6 6 6 6"/>',
 };
 
 export function svgIcone(nome) {

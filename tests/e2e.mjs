@@ -571,10 +571,33 @@ async function principal() {
     await prep();
     const celular = await js(() => {
       const nav = getComputedStyle($('.lateral'));
-      return { pos: nav.position, bottom: nav.bottom, largura: document.documentElement.scrollWidth };
+      const visiveis = $$('.lateral a').filter((a) => getComputedStyle(a).display !== 'none');
+      const abasDisplay = getComputedStyle($('.abas')).display;
+      const voltarVisivel = getComputedStyle($('#btn-voltar-lista')).display !== 'none';
+      return {
+        pos: nav.position,
+        bottom: nav.bottom,
+        largura: document.documentElement.scrollWidth,
+        navOverflow: $('.lateral').scrollWidth,
+        itensVisiveis: visiveis.length,
+        abasDisplay,
+        voltarVisivel,
+      };
     });
-    verificar('celular: menu vira barra inferior e sem rolagem lateral', celular.pos === 'fixed' && celular.bottom === '0px' && celular.largura <= 390, JSON.stringify(celular));
+    verificar(
+      'celular: barra inferior de 5 itens sem corte, grade de abas 3 colunas e botão voltar',
+      celular.pos === 'fixed' &&
+        celular.bottom === '0px' &&
+        celular.largura <= 390 &&
+        celular.navOverflow <= 390 &&
+        celular.itensVisiveis === 5 &&
+        celular.abasDisplay === 'grid' &&
+        celular.voltarVisivel,
+      JSON.stringify(celular),
+    );
     await captura('10-celular-evolucao');
+    await irPara(`${base}#/p/${idAlfa}/prescricao`);
+    await captura('12-celular-prescricao');
     await irPara(`${base}#/lista/todos`);
     await captura('11-celular-lista');
 

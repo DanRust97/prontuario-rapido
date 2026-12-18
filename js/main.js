@@ -71,7 +71,7 @@ const ITENS_MENU = [
   { sep: true },
   ...ABAS.map((a) => ({ id: a.id, rotulo: a.rotulo, icone: a.icone, tecla: a.tecla, ir: () => irParaAba(a.id) })),
   { sep: true },
-  { id: 'altas', rotulo: 'Históricos (altas)', icone: 'altas', tecla: '6', ir: () => app.navegar('#/lista/altas') },
+  { id: 'altas', rotulo: 'Históricos (altas)', rotuloCelular: 'Altas', icone: 'altas', tecla: '6', ir: () => app.navegar('#/lista/altas') },
 ];
 
 function itemAtivo() {
@@ -112,7 +112,7 @@ function renderLateral() {
           },
         },
         icone(it.icone),
-        it.rotulo,
+        it.rotuloCelular ? h('span', { 'data-celular': it.rotuloCelular }, it.rotulo) : it.rotulo,
       ),
     );
   }
@@ -225,11 +225,24 @@ busca.addEventListener('keydown', (e) => {
 busca.addEventListener('blur', () => setTimeout(() => listaBusca.classList.add('ocultar'), 150));
 busca.addEventListener('focus', renderBusca);
 
+let buscaAbertaMobile = false;
+
 function renderTopo() {
   const c = app.config;
   limpar(topo);
   const local = LOCAIS[c.local] ? c.local : 'HP';
+  const emPaciente = app.rota?.tela === 'paciente';
   anexar(topo, [
+    emPaciente
+      ? botao('', {
+          icone: 'voltar',
+          classe: 'fantasma icone so-celular btn-voltar',
+          id: 'btn-voltar-lista',
+          titulo: 'Voltar para lista de pacientes',
+          'aria-label': 'Voltar para lista',
+          onClick: () => app.navegar('#/lista/todos'),
+        })
+      : null,
     h(
       'a',
       { class: 'marca', href: '#/lista/todos', title: 'Lista de pacientes' },
@@ -258,12 +271,26 @@ function renderTopo() {
         ),
       ),
     ),
-    h('div', { class: 'busca', role: 'search' }, icone('busca'), busca, h('kbd', null, '/'), listaBusca),
+    h('div', { class: `busca${buscaAbertaMobile ? ' aberta' : ''}`, role: 'search' }, icone('busca'), busca, h('kbd', null, '/'), listaBusca),
     h('div', { class: 'medico' }, h('strong', null, MEDICO.nome), h('span', null, `${MEDICO.crm} · ${MEDICO.especialidade}`)),
     statusSalvo,
     h(
       'div',
       { class: 'ferramentas' },
+      emPaciente
+        ? botao('', {
+            icone: 'busca',
+            classe: 'fantasma icone so-celular',
+            id: 'btn-busca-mobile',
+            titulo: 'Buscar paciente',
+            'aria-label': 'Buscar paciente',
+            onClick: () => {
+              buscaAbertaMobile = !buscaAbertaMobile;
+              renderTopo();
+              if (buscaAbertaMobile) setTimeout(() => busca.focus(), 20);
+            },
+          })
+        : null,
       h(
         'div',
         { class: 'zoom', role: 'group', 'aria-label': 'Tamanho do texto' },
@@ -464,6 +491,9 @@ document.addEventListener('keydown', (e) => {
 
 function render() {
   app.rota = lerRota();
+  buscaAbertaMobile = false;
+  document.documentElement.dataset.rota = app.rota.tela;
+  renderTopo();
   renderLateral();
   limpar(principal);
   if (app.rota.tela === 'paciente') {
