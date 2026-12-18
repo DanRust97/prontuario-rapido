@@ -668,11 +668,17 @@ async function exigirPin() {
 
 aplicarAparencia();
 renderTopo();
-if (location.hash === '#/novo') history.replaceState(null, '', '#/lista/todos');
+if (location.hash === '#/novo') {
+  try {
+    history.replaceState(null, '', '#/lista/todos');
+  } catch {
+    location.hash = '#/lista/todos';
+  }
+}
 render();
 if (app.config.pinHash) exigirPin();
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

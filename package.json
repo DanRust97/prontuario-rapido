@@ -8,6 +8,7 @@
     "start": "node scripts/serve.mjs",
     "test": "node --test tests/unit/",
     "check:syntax": "node scripts/check-syntax.mjs",
+    "build:claude": "node scripts/build-claude.mjs",
     "e2e": "node tests/e2e.mjs",
     "verify": "node scripts/check-syntax.mjs && node --test tests/unit/ && node tests/e2e.mjs"
   },
