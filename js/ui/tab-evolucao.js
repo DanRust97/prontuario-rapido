@@ -98,7 +98,7 @@ export function renderEvolucao(alvo, p) {
   const hoje = app.hoje();
   const ev = rascunho(p);
   const ativo = p.status === 'ativo';
-  const antEvolucao = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
+  const antEvolucao = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
 
   const saida = h('textarea', { class: 'saida', id: 'saida-evolucao', 'aria-label': 'Texto da evolução para o Tasy', spellcheck: 'false' });
   const aviso = h('div', { class: 'pilha' });
@@ -420,10 +420,17 @@ export function renderEvolucao(alvo, p) {
         exameFisico: ev.exameFisico,
         drenos: ev.drenos,
         origem: ev.origem,
+        obs: ev.obs,
+        conduta: ev.conduta,
+        condutaAlta: [...(ev.condutaAlta || [])],
+        sinais: { ...ev.sinais },
+        exames: ev.exames,
+        incluirUti: ev.incluirUti,
+        uti: structuredClone(ev.uti),
       },
     });
     app.salvar();
-    if (!silencioso) toast(atualizado ? 'Evolução de hoje atualizada no histórico.' : 'Evolução salva no histórico.');
+    if (!silencioso) toast(atualizado ? `Evolução de ${app.rotuloHoje()} atualizada no histórico.` : 'Evolução salva no histórico.');
   }
 
   const btnIA = botao('Redigir com IA', {
@@ -493,9 +500,9 @@ export function renderEvolucao(alvo, p) {
     botao('Repetir evolução anterior', {
       icone: 'repetir',
       classe: 'pequeno',
-      titulo: 'Mesmas escolhas; data e DPO de hoje',
+      titulo: `Mesmas escolhas; data e DPO de ${app.rotuloHoje()}`,
       onClick: () => {
-        const ant = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
+        const ant = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
         if (!ant?.meta?.escolhas) {
           toast('Nenhuma evolução anterior salva.', 'erro');
           return;
@@ -511,7 +518,7 @@ export function renderEvolucao(alvo, p) {
           texto: '',
         });
         app.salvar();
-        toast(`Escolhas de ${fmtData(ant.dia)} repetidas com a data de hoje.`);
+        toast(`Escolhas de ${fmtData(ant.dia)} repetidas com a data de ${app.rotuloHoje()}.`);
         app.render();
       },
     }),

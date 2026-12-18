@@ -30,7 +30,7 @@ let categoriaMed = 'todas';
 let buscaMedTexto = '';
 
 function prescricao(p) {
-  if (!p.prescricao) p.prescricao = prescricaoPre();
+  if (!p.prescricao) p.prescricao = { ...prescricaoPre(), dia: app.hoje() };
   const rx = { ...prescricaoVazia(), ...p.prescricao };
   if (!rx.lancados || rx.lancados.dia !== app.hoje()) rx.lancados = { dia: app.hoje(), itens: {} };
   p.prescricao = rx;
@@ -54,7 +54,7 @@ export function renderPrescricao(alvo, p) {
   const linhasTabela = [];
 
   const diffHost = h('div');
-  const ultimaRxSalva = ultimoDoTipo(app.estado, p.id, 'prescricao');
+  const ultimaRxSalva = ultimoDoTipo(app.estado, p.id, 'prescricao', { ateODia: hoje });
 
   function atualizarDerivados() {
     const alertas = alertasAlergia(p, rx);
@@ -613,6 +613,7 @@ export function renderPrescricao(alvo, p) {
       pacienteId: p.id,
       pacienteNome: p.nome,
       tipo: 'prescricao',
+      dia: hoje,
       titulo: rx.modelo === 'pos' ? 'Prescrição (pós-operatório)' : rx.modelo === 'pre' ? 'Prescrição (pré-operatório)' : 'Prescrição',
       texto: saida.value,
       meta: { rx: structuredClone({ ...rx, lancados: { dia: '', itens: {} } }) },

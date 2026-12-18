@@ -1,3 +1,4 @@
+import { dataTrabalhoValida, rotuloDia } from '../core/dias.js';
 import { hojeISO } from '../core/util.js';
 
 /** Contexto compartilhado entre as telas (preenchido em main.js). */
@@ -13,7 +14,20 @@ export const app = {
     return this.store.estado.config;
   },
   hoje() {
+    return dataTrabalhoValida(this.store?.estado.config, hojeISO()) ?? hojeISO();
+  },
+  hojeReal() {
     return hojeISO();
+  },
+  /** 'hoje', 'amanhã', 'depois de amanhã' ou DD/MM do dia aberto. */
+  rotuloHoje() {
+    return rotuloDia(this.hoje(), hojeISO());
+  },
+  definirDataTrabalho(iso) {
+    const real = hojeISO();
+    this.config.dataTrabalho = iso && iso > real ? { data: iso, definidaEm: real } : null;
+    this.salvar();
+    this.render();
   },
   salvar() {
     this.store.salvar();

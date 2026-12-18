@@ -432,10 +432,10 @@ export function renderCabecalho(p) {
         p.status === 'alta' ? h('span', { class: 'etiqueta verde' }, `ALTA em ${fmtData(p.altaEm)}`) : null,
         ativo
           ? evoluidoHoje(app.estado, p.id, hoje)
-            ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje')
-            : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')
+            ? h('span', { class: 'etiqueta verde' }, `evoluído ${app.rotuloHoje()}`)
+            : h('span', { class: 'etiqueta vermelho' }, `sem evolução ${app.rotuloHoje()}`)
           : null,
-        ativo && prescritoHoje(app.estado, p.id, hoje) ? h('span', { class: 'etiqueta verde' }, 'prescrito hoje') : null,
+        ativo && prescritoHoje(app.estado, p.id, hoje) ? h('span', { class: 'etiqueta verde' }, `prescrito ${app.rotuloHoje()}`) : null,
         alergico ? h('span', { class: 'etiqueta alergia' }, icone('alerta'), `ALERGIA: ${textoAlergias(p.alergias)}`) : null,
       ),
       botoes,

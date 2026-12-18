@@ -195,7 +195,7 @@ export function renderModelos(alvo, p) {
       onClick: async () => {
         if (contarPlaceholders(texto.value)) toast('Atenção: ainda há campos < > a completar.', 'erro', 3500);
         await copiar(texto.value, { aviso: `${modelo.titulo} copiado e salvo` });
-        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value });
+        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value, dia: app.hoje() });
         app.salvar();
       },
     }),
@@ -212,7 +212,7 @@ export function renderModelos(alvo, p) {
       classe: 'pequeno',
       onClick: () => {
         if (contarPlaceholders(texto.value)) toast('Atenção: ainda há campos < > a completar.', 'erro', 3500);
-        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value });
+        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value, dia: app.hoje() });
         app.salvar();
         toast('Salvo no histórico.');
       },

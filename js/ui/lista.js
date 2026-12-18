@@ -178,8 +178,8 @@ function tabelaPlantao(lista) {
               'td',
               null,
               evoluido
-                ? h('span', { class: 'etiqueta verde', 'data-evolucao': 'sim' }, 'evoluído hoje')
-                : h('span', { class: 'etiqueta vermelho', 'data-evolucao': 'nao' }, 'sem evolução hoje'),
+                ? h('span', { class: 'etiqueta verde', 'data-evolucao': 'sim' }, `evoluído ${app.rotuloHoje()}`)
+                : h('span', { class: 'etiqueta vermelho', 'data-evolucao': 'nao' }, `sem evolução ${app.rotuloHoje()}`),
             ),
             h(
               'td',
@@ -220,7 +220,7 @@ function listaAltas(lista) {
 }
 
 function listaLixeira(lista) {
-  const hoje = app.hoje();
+  const hoje = app.hojeReal();
   return h(
     'div',
     { class: 'cartoes' },
@@ -314,7 +314,7 @@ export function renderLista(alvo, filtro) {
                 app.render();
               },
             }),
-            'Mostrar apenas pendentes de evolução ou prescrição hoje',
+            `Mostrar apenas pendentes de evolução ou prescrição ${app.rotuloHoje()}`,
           ),
         )
       : null,

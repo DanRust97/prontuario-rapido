@@ -1,4 +1,5 @@
-import { ABAS } from './app.js';
+import { abrirDia } from '../core/dias.js';
+import { ABAS, app } from './app.js';
 import { renderCabecalho } from './cabecalho.js';
 import { h, icone } from './dom.js';
 import { renderEncaminhamento } from './tab-encaminhamento.js';
@@ -20,6 +21,7 @@ const TELAS = {
 const PRINCIPAIS = new Set(['resumo', 'evolucao', 'prescricao', 'historico']);
 
 export function renderPaciente(alvo, p, aba) {
+  if (abrirDia(app.estado, p, app.hoje(), app.hojeReal())) app.salvar();
   const conteudo = h('div', { class: 'conteudo-aba', 'data-aba': aba });
   const ordenadas = [
     ...ABAS.filter((a) => PRINCIPAIS.has(a.id)),
