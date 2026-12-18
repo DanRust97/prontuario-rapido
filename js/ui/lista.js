@@ -1,7 +1,7 @@
-import { FILTROS, contagens, diasParaApagar, evoluidoHoje, excluirDefinitivo, filtrarPacientes, restaurarDaLixeira } from '../core/store.js';
+import { FILTROS, alertasClinicos, contagens, diasParaApagar, evoluidoHoje, excluirDefinitivo, filtrarPacientes, restaurarDaLixeira } from '../core/store.js';
 import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, temAlergia, textoAlergias } from '../core/util.js';
 import { app } from './app.js';
-import { reinternar, textoTudo } from './cabecalho.js';
+import { abrirImportacaoTasy, reinternar, textoTudo } from './cabecalho.js';
 import { anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
 
 const TITULOS = {
@@ -133,11 +133,18 @@ function tabelaPlantao(lista) {
           const dpo = calcDPO(p.dataCirurgia, hoje);
           const pend = (p.pendencias || []).filter((x) => !x.feita);
           const evoluido = evoluidoHoje(app.estado, p.id, hoje);
+          const clinicos = alertasClinicos(p, hoje);
           return h(
             'tr',
             { onclick: () => app.abrirPaciente(p.id, 'evolucao'), 'data-paciente': p.id },
             h('td', { class: 'leito' }, p.leito || '-'),
-            h('td', null, h('strong', null, p.nome || '(sem nome)'), h('div', { class: 'dica' }, [p.diagnostico, p.cirurgia].filter(Boolean).join(' + '))),
+            h(
+              'td',
+              null,
+              h('strong', null, p.nome || '(sem nome)'),
+              h('div', { class: 'dica' }, [p.diagnostico, p.cirurgia].filter(Boolean).join(' + ')),
+              clinicos.length ? h('div', { class: 'acoes', style: { marginTop: '0.25rem' } }, clinicos.map((a) => h('span', { class: `etiqueta ${a.nivel}` }, a.texto))) : null,
+            ),
             h('td', null, dpo !== null ? h('span', { class: 'etiqueta petroleo' }, rotuloDPO(dpo)) : '-'),
             h('td', null, p.altaPrevista ? fmtData(p.altaPrevista) : '-'),
             h('td', null, pend.length ? h('ul', null, pend.map((x) => h('li', null, x.texto))) : h('span', { class: 'dica' }, 'nenhuma')),
@@ -239,7 +246,12 @@ export function renderLista(alvo, filtro) {
   const lista = filtrarPacientes(app.estado.pacientes, f, app.hoje());
   const acoes = h('div', { class: 'acoes' });
   if (f === 'plantao' && lista.length) acoes.append(botao('Copiar lista do plantão', { icone: 'copiar', onClick: () => copiar(textoPlantao(lista)) }));
-  if (f === 'todos') acoes.append(botao('Novo paciente', { icone: 'mais', classe: 'vermelho', onClick: () => document.querySelector('.lateral .novo')?.click() }));
+  if (f === 'todos') {
+    acoes.append(
+      botao('Colar do Tasy', { icone: 'resumo', onClick: abrirImportacaoTasy, id: 'btn-colar-tasy' }),
+      botao('Novo paciente', { icone: 'mais', classe: 'vermelho', onClick: () => document.querySelector('.lateral .novo')?.click() }),
+    );
+  }
 
   anexar(alvo, [
     h('div', { class: 'titulo-pagina' }, h('h1', null, TITULOS[f]), h('span', { class: 'dica' }, `${lista.length} paciente(s)`), acoes),

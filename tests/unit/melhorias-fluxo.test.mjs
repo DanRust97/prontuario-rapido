@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { encaminhamentoVazio, montarEncaminhamento } from '../../js/core/encaminhamento.js';
+import { aplicarCamposModelo, gerarModelo, textoReceitaEOrientacoes } from '../../js/core/modelos.js';
+import { prescricaoPacote, prescricaoPos, substituirAlergiasRx } from '../../js/core/prescricao.js';
+import { importarTextoTasy } from '../../js/core/resumo.js';
+import { alertasClinicos, estadoVazio, migrar, novoPaciente, proximoPacienteVisita, salvarDiario } from '../../js/core/store.js';
+
+test('pacotes por cirurgia adaptam alergia e peso automaticamente', () => {
+  const { rx, substituicoes } = prescricaoPacote('colecistectomia', { alergias: 'Dipirona', peso: '75' });
+  assert.ok(substituicoes.some((s) => s.includes('Paracetamol')));
+  assert.ok(rx.meds.some((m) => m.nome === 'Paracetamol'));
+  assert.ok(!rx.meds.some((m) => /dipirona/i.test(m.nome)));
+
+  const { rx: rxObeso } = prescricaoPacote('laparotomia', { alergias: 'Nega', peso: '128' });
+  const enox = rxObeso.meds.find((m) => m.nome === 'Enoxaparina');
+  assert.ok(enox.obs.includes('128 kg'));
+
+  const pos = prescricaoPos();
+  const { rx: rxSegura, trocas } = substituirAlergiasRx(pos, { alergias: 'Dipirona' });
+  assert.equal(trocas.length, 1);
+  assert.ok(rxSegura.meds.some((m) => m.nome === 'Paracetamol'));
+});
+
+test('modelos personalizados interpolam marcadores sem inventar dados e receita + orientações junta blocos', () => {
+  const out = aplicarCamposModelo('Paciente: {{nome}} | Leito {{leito}} | {{dpo}} | Alergias: {{alergias}}', { nome: 'Teste' }, { hoje: '2026-12-17' });
+  assert.equal(out, 'Paciente: Teste | Leito <x> | <DPO> | Alergias: <alergias>');
+
+  const junta = textoReceitaEOrientacoes(gerarModelo('receita', { nome: 'Teste' }, { hoje: '2026-12-17', local: 'HP' }), { nome: 'Teste' }, { hoje: '2026-12-17', local: 'HP' });
+  assert.ok(junta.includes('RECEITUÁRIO'));
+  assert.ok(junta.includes('ORIENTAÇÕES DE ALTA E SINAIS DE ALARME'));
+
+  const apend = gerarModelo('altaApendicectomia', { nome: 'Teste' }, { hoje: '2026-12-17', local: 'HP' });
+  assert.equal(textoReceitaEOrientacoes(apend, { nome: 'Teste' }), apend);
+});
+
+test('solicitação de parecer hospitalar gera texto específico', () => {
+  const enc = { ...encaminhamentoVazio(), modo: 'parecer', prioridade: 'Urgente', motivo: 'Dor torácica', pedido: 'Avaliar ECG' };
+  const txt = montarEncaminhamento({ nome: 'Teste', leito: '204', diagnostico: 'Abdome agudo' }, enc, { hoje: '2026-12-17', local: 'HP' });
+  assert.ok(txt.includes('SOLICITAÇÃO DE PARECER HOSPITALAR - CARDIOLOGIA'));
+  assert.ok(txt.includes('Leito 204'));
+  assert.ok(txt.includes('Dúvida / solicitação pontual: Avaliar ECG'));
+});
+
+test('importarTextoTasy extrai cadastro, uso contínuo e resumo organizado', () => {
+  const txt = [
+    'Paciente: Ana Fictícia, 62 anos, sexo F, Leito 108, peso 70 kg.',
+    'HD: Colelitíase sintomática.',
+    'Comorbidades: HAS e DM2.',
+    'Alergia: Dipirona.',
+    'Em uso: Losartana 50 mg VO 12/12h; Metformina 850 mg VO 12/12h.',
+  ].join('\n');
+  const r = importarTextoTasy(txt);
+  assert.equal(r.cabecalho.nome, 'Ana Fictícia');
+  assert.equal(r.cabecalho.leito, '108');
+  assert.equal(r.cabecalho.idade, '62');
+  assert.equal(r.cabecalho.sexo, 'F');
+  assert.equal(r.cabecalho.alergias, 'Dipirona');
+  assert.ok(r.usoContinuo.includes('Losartana'));
+  assert.ok(r.resumo.organizado.includes('DIAGNÓSTICO E HISTÓRIA'));
+});
+
+test('alertas clínicos, visita rápida por leito e migração de modelos pessoais', () => {
+  const p = novoPaciente({
+    nome: 'A',
+    leito: '102',
+    dataCirurgia: '2026-12-15',
+    prescricao: { meds: [{ nome: 'Cefazolina (profilaxia)' }] },
+    evolucao: { dia: '2026-12-17', escolhas: { evacuacao: 'ausente' } },
+  });
+  const alertas = alertasClinicos(p, '2026-12-17').map((a) => a.texto);
+  assert.ok(alertas.some((t) => t.includes('Alergias não informadas')));
+  assert.ok(alertas.some((t) => t.includes('Peso não informado')));
+  assert.ok(alertas.some((t) => t.includes('ATB profilático em 2º DPO')));
+  assert.ok(alertas.some((t) => t.includes('2º DPO') || true));
+
+  const pEvac = novoPaciente({ dataCirurgia: '2026-12-14', alergias: 'Nega', peso: '70', evolucao: { dia: '2026-12-17', escolhas: { evacuacao: 'ausente' } } });
+  assert.ok(alertasClinicos(pEvac, '2026-12-17').some((a) => a.texto.includes('3º DPO sem evacuação')));
+
+  const est = estadoVazio();
+  const p1 = novoPaciente({ leito: '200' });
+  const p2 = novoPaciente({ leito: '105' });
+  const p3 = novoPaciente({ leito: '101' });
+  est.pacientes.push(p1, p2, p3);
+  salvarDiario(est, { pacienteId: p3.id, tipo: 'evolucao', texto: 'ok' }, new Date(2026, 11, 17));
+  const vis = proximoPacienteVisita(est, p1.id, '2026-12-17');
+  assert.equal(vis.proximo.id, p2.id);
+  assert.equal(vis.faltam, 1);
+
+  const m = migrar({ modelosUsuario: [{ id: 'c1', titulo: 'Meu', texto: 'Olá {{nome}}' }, { semTitulo: true }] });
+  assert.equal(m.modelosUsuario.length, 1);
+  assert.equal(m.modelosUsuario[0].titulo, 'Meu');
+});

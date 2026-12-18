@@ -69,7 +69,36 @@ export function renderEncaminhamento(alvo, p) {
     el.addEventListener('input', () => ((enc[chave] = el.value), mudou()));
     return el;
   };
-  const motivo = texto('motivo', 'Motivo', { placeholder: 'Motivo do encaminhamento' });
+  const modoHost = h('div', { id: 'enc-modo' });
+  const desenharModo = () => {
+    modoHost.replaceChildren(
+      escolhas(
+        [
+          { id: 'ambulatorial', rotulo: 'Encaminhamento ambulatorial' },
+          { id: 'parecer', rotulo: 'Solicitação de parecer (hospitalar)' },
+        ],
+        enc.modo || 'ambulatorial',
+        (v) => {
+          enc.modo = v;
+          if (v === 'parecer') {
+            enc.tipo = 'Interconsulta hospitalar';
+            enc.objetivo = 'Parecer';
+            if (enc.prioridade === 'Eletivo') enc.prioridade = 'Prioritário';
+          } else {
+            enc.tipo = 'Ambulatorial';
+            enc.objetivo = objetivoPadrao(enc.especialidade);
+          }
+          app.salvar();
+          app.render();
+        },
+        { rotulo: 'Formato' },
+      ),
+    );
+  };
+  desenharModo();
+
+  const ehParecer = enc.modo === 'parecer';
+  const motivo = texto('motivo', 'Motivo', { placeholder: ehParecer ? 'Quadro resumido e motivo do parecer' : 'Motivo do encaminhamento' });
   const cid = h('input', { type: 'text', value: enc.cid, placeholder: 'ex.: K35.8', id: 'enc-cid' });
   cid.addEventListener('input', () => ((enc.cid = cid.value), mudou()));
 
@@ -100,15 +129,16 @@ export function renderEncaminhamento(alvo, p) {
       h(
         'section',
         { class: 'card pilha' },
-        h('h2', null, 'Encaminhamento'),
+        h('h2', null, ehParecer ? 'Solicitação de parecer' : 'Encaminhamento'),
+        campo('Modo', modoHost),
         campo('Especialidade', h('div', { class: 'pilha' }, especialidade, outra), { dica: '55 especialidades do CFM + outros serviços' }),
-        grupo('Tipo', TIPOS, 'tipo'),
+        ehParecer ? null : grupo('Tipo', TIPOS, 'tipo'),
         grupo('Prioridade', PRIORIDADES, 'prioridade'),
-        campo('Objetivo', objetivo, { dica: 'Cardiologia: risco cirúrgico pré-operatório por padrão.' }),
-        h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, 'Motivo'), botaoDitado(motivo, (v) => ((enc.motivo = v), mudou()))), motivo),
+        ehParecer ? null : campo('Objetivo', objetivo, { dica: 'Cardiologia: risco cirúrgico pré-operatório por padrão.' }),
+        h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, ehParecer ? 'Quadro resumido / motivo' : 'Motivo'), botaoDitado(motivo, (v) => ((enc.motivo = v), mudou()))), motivo),
         campo('CID-10', cid),
         campo('Exames relevantes', texto('exames', 'Exames relevantes', { placeholder: 'Exames relevantes' })),
-        campo('Pedido ao colega', texto('pedido', 'Pedido ao colega', { placeholder: 'O que você pede ao colega' })),
+        campo(ehParecer ? 'Dúvida / solicitação pontual' : 'Pedido ao colega', texto('pedido', 'Pedido ao colega', { placeholder: ehParecer ? 'O que você pergunta ou solicita ao especialista' : 'O que você pede ao colega' })),
       ),
       h(
         'section',
@@ -128,7 +158,7 @@ export function renderEncaminhamento(alvo, p) {
                 pacienteId: p.id,
                 pacienteNome: p.nome,
                 tipo: 'encaminhamento',
-                titulo: `Encaminhamento - ${nomeEspecialidade(enc)}`,
+                titulo: `${ehParecer ? 'Parecer' : 'Encaminhamento'} - ${nomeEspecialidade(enc)}`,
                 texto: saida.value,
               });
               app.salvar();
@@ -144,7 +174,7 @@ export function renderEncaminhamento(alvo, p) {
                 pacienteId: p.id,
                 pacienteNome: p.nome,
                 tipo: 'encaminhamento',
-                titulo: `Encaminhamento - ${nomeEspecialidade(enc)}`,
+                titulo: `${ehParecer ? 'Parecer' : 'Encaminhamento'} - ${nomeEspecialidade(enc)}`,
                 texto: saida.value,
               });
               app.salvar();

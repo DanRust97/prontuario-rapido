@@ -261,3 +261,63 @@ export function gerarModelo(id, p, { hoje = hojeISO(), agora = new Date(), local
   if (!m) return '';
   return paraTasy(m.gerar(p, { hoje, agora, local }), { markdown: false });
 }
+
+/** Preenche marcadores {{campo}} em modelos personalizados do médico, sem inventar dados. */
+export function aplicarCamposModelo(template, p = {}, { hoje = hojeISO(), agora = new Date(), local = 'HP' } = {}) {
+  const dpo = textoDPO(p, hoje);
+  const mapa = {
+    nome: ph(p.nome, 'nome'),
+    leito: ph(p.leito, 'x'),
+    idade: ph(p.idade, 'idade'),
+    sexo: ph(p.sexo, 'sexo'),
+    peso: p.peso ? `${String(p.peso).replace(/\s*kg$/i, '')} kg` : '<peso> kg',
+    diagnostico: ph(p.diagnostico, 'diagnóstico'),
+    cirurgia: ph(p.cirurgia, 'cirurgia'),
+    dpo: dpo || '<DPO>',
+    alergias: textoAlergias(p.alergias),
+    comorbidades: ph(p.comorbidades, 'comorbidades'),
+    uso_continuo: usoContinuo(p),
+    data: fmtData(hoje),
+    hora: fmtHora(agora),
+    local: enderecoLocal(local),
+    medico: MEDICO.nome,
+    crm: MEDICO.crm,
+    assinatura: ASSINATURA,
+  };
+  const preenchido = String(template || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (orig, chave) => {
+    const k = chave.toLowerCase();
+    return k in mapa ? mapa[k] : orig;
+  });
+  return paraTasy(preenchido, { markdown: false });
+}
+
+/** Junta receita + orientações gerais e sinais de alarme para impressão em 1 clique na alta. */
+export function textoReceitaEOrientacoes(textoReceita, p = {}, { hoje = hojeISO(), local = 'HP' } = {}) {
+  const base = String(textoReceita || '').trim() || gerarModelo('receita', p, { hoje, local });
+  if (/# Orientações:|SINAIS DE ALARME/i.test(base)) return paraTasy(base, { markdown: false });
+  const orientacoes = [
+    '',
+    '============================================================',
+    '',
+    'ORIENTAÇÕES DE ALTA E SINAIS DE ALARME - CIRURGIA GERAL',
+    `Paciente: ${ph(p.nome, 'nome')}`,
+    `Cirurgia: ${ph(p.cirurgia, 'cirurgia')}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}`,
+    '',
+    '- Manter a ferida operatória limpa e seca; lavar com água e sabão durante o banho.',
+    '- Evitar esforço físico intenso e carregar peso por <n> dias.',
+    '- Retirada dos pontos: <data / dia de pós-operatório>.',
+    `- Retorno com ${MEDICO.nome} em <n> dias.`,
+    '',
+    'PROCURAR A EMERGÊNCIA DO HPJM SE:',
+    '- Febre (Tax >= 38 °C) ou calafrios;',
+    '- Dor abdominal intensa ou progressiva;',
+    '- Vômitos persistentes ou distensão abdominal;',
+    '- Vermelhidão, calor, secreção purulenta ou abertura da ferida;',
+    '- Falta de ar, dor torácica ou inchaço/dor assimétrica nas pernas.',
+    '',
+    `${MEDICO.cidade}, ${fmtData(hoje)}`,
+    ASSINATURA,
+    enderecoLocal(local),
+  ].join('\n');
+  return paraTasy(`${base}\n${orientacoes}`, { markdown: false });
+}

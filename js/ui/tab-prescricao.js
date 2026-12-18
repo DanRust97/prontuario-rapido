@@ -3,15 +3,18 @@ import {
   ATALHOS,
   CUIDADOS,
   DIETAS,
+  PACOTES_CIRURGIA,
   ROTULO_REVISAO,
   alertasAlergia,
   checarAlergia,
   itensTasy,
   med,
+  prescricaoPacote,
   prescricaoPos,
   prescricaoPre,
   prescricaoVazia,
   revisarPrescricao,
+  substituirAlergiasRx,
   textoPrescricao,
 } from '../core/prescricao.js';
 import { adicionarHistorico, ultimoDoTipo } from '../core/store.js';
@@ -47,9 +50,37 @@ export function renderPrescricao(alvo, p) {
 
   function atualizarDerivados() {
     const alertas = alertasAlergia(p, rx);
+    const { trocas } = alertas.length ? substituirAlergiasRx(rx, p) : { trocas: [] };
     alertaHost.replaceChildren(
       alertas.length
-        ? h('div', { class: 'alerta', role: 'alert', id: 'alerta-alergia' }, icone('alerta'), h('div', null, 'ALERTA DE ALERGIA', h('ul', null, alertas.map((a) => h('li', null, a)))))
+        ? h(
+            'div',
+            { class: 'alerta', role: 'alert', id: 'alerta-alergia' },
+            icone('alerta'),
+            h(
+              'div',
+              { style: { flex: '1' } },
+              'ALERTA DE ALERGIA',
+              h('ul', null, alertas.map((a) => h('li', null, a))),
+              trocas.length
+                ? h(
+                    'div',
+                    { style: { marginTop: '0.45rem' } },
+                    botao('Substituir por alternativa segura', {
+                      classe: 'pequeno vermelho',
+                      id: 'btn-substituir-alergia',
+                      onClick: () => {
+                        const res = substituirAlergiasRx(rx, p);
+                        p.prescricao = res.rx;
+                        app.salvar();
+                        toast(`Substituído: ${res.trocas.join('; ')}`);
+                        redesenhar();
+                      },
+                    }),
+                  )
+                : null,
+            ),
+          )
         : '',
     );
     for (const { tr, m } of linhasTabela) tr.classList.toggle('alergico', checarAlergia(m.nome, p.alergias).length > 0);
@@ -72,6 +103,22 @@ export function renderPrescricao(alvo, p) {
     p.prescricao = tipo === 'pre' ? prescricaoPre(rx) : prescricaoPos(rx);
     toast(tipo === 'pre' ? 'Padrão pré-operatório aplicado.' : 'Padrão pós-operatório (rascunho) aplicado. Confira.');
     app.salvar();
+    redesenhar();
+  };
+
+  const aplicarPacote = async (pkg) => {
+    if ((rx.meds || []).length) {
+      const ok = await confirmar({
+        titulo: `Pacote pós-op: ${pkg.rotulo}`,
+        texto: 'Aplicar prescrição padrão deste procedimento (ajustada por peso/alergia)? O uso contínuo do paciente é mantido.',
+        ok: 'Aplicar pacote',
+      });
+      if (!ok) return;
+    }
+    const { rx: novoRx, substituicoes } = prescricaoPacote(pkg.id, p, rx);
+    p.prescricao = novoRx;
+    app.salvar();
+    toast(substituicoes.length ? `Pacote aplicado (${substituicoes.join('; ')}).` : `Pacote ${pkg.rotulo} aplicado. Confira.`);
     redesenhar();
   };
 
@@ -121,6 +168,14 @@ export function renderPrescricao(alvo, p) {
       }),
       btnRevisar,
       h('label', { class: 'check', style: { marginLeft: 'auto' } }, h('input', { type: 'checkbox', checked: modoTasy, id: 'modo-tasy', onchange: (e) => ((modoTasy = e.target.checked), desenharTasy()) }), 'Modo Tasy (item por item)'),
+    ),
+    h(
+      'div',
+      { class: 'atalhos', style: { marginTop: '0.5rem' } },
+      h('span', { class: 'rotulo', style: { alignSelf: 'center', marginRight: '0.2rem' } }, 'Pacotes por cirurgia:'),
+      PACOTES_CIRURGIA.map((pkg) =>
+        h('button', { type: 'button', class: 'opcao', 'data-pacote': pkg.id, onclick: () => aplicarPacote(pkg) }, pkg.rotulo),
+      ),
     ),
     h('div', { style: { marginTop: '0.7rem' } }, alertaHost),
   );

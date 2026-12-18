@@ -1,5 +1,5 @@
 import { LIXEIRA_DIAS, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, ZOOM } from './config.js';
-import { calcDPO, compararLeito, diasEntre, hojeISO, temAlergia, uid } from './util.js';
+import { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid } from './util.js';
 
 export const CHAVE_STORAGE = 'prontuario-rapido:v1';
 export const VERSAO = 1;
@@ -19,7 +19,7 @@ export function configPadrao() {
 }
 
 export function estadoVazio() {
-  return { versao: VERSAO, pacientes: [], historico: [], config: configPadrao(), semeadoEm: null };
+  return { versao: VERSAO, pacientes: [], historico: [], modelosUsuario: [], config: configPadrao(), semeadoEm: null };
 }
 
 export function novoPaciente(dados = {}, agora = new Date()) {
@@ -64,10 +64,14 @@ export function migrar(bruto) {
   if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
   if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
   if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
+  const modelosUsuario = Array.isArray(bruto.modelosUsuario) ? bruto.modelosUsuario : [];
   return {
     versao: VERSAO,
     semeadoEm: bruto.semeadoEm ?? null,
     config,
+    modelosUsuario: modelosUsuario
+      .filter((m) => m && typeof m === 'object' && m.id && String(m.titulo || '').trim())
+      .map((m) => ({ id: String(m.id), titulo: String(m.titulo).trim(), texto: String(m.texto || '') })),
     pacientes: pacientes
       .filter((p) => p && typeof p === 'object' && p.id)
       .map((p) => {
@@ -215,6 +219,30 @@ export function restaurarDaLixeira(p) {
 export function excluirDefinitivo(estado, id) {
   estado.pacientes = estado.pacientes.filter((p) => p.id !== id);
   estado.historico = estado.historico.filter((h) => h.pacienteId !== id);
+}
+
+/** Alertas clínicos objetivos calculados apenas com dados existentes do paciente. */
+export function alertasClinicos(p, hoje = hojeISO()) {
+  const out = [];
+  if (!String(p.alergias || '').trim()) out.push({ nivel: 'ambar', texto: 'Alergias não informadas' });
+  if (!String(p.peso || '').trim()) out.push({ nivel: 'ambar', texto: 'Peso não informado' });
+  const dpo = calcDPO(p.dataCirurgia, hoje);
+  const meds = p.prescricao?.meds || [];
+  if (dpo !== null && dpo >= 2 && meds.some((m) => /cefazolina.*profilax/i.test(normalizar(m.nome)))) {
+    out.push({ nivel: 'vermelho', texto: `ATB profilático em ${dpo}º DPO (> 24h): avaliar suspensão` });
+  }
+  if (dpo !== null && dpo >= 3 && p.evolucao?.dia === hoje && p.evolucao?.escolhas?.evacuacao === 'ausente') {
+    out.push({ nivel: 'ambar', texto: `${dpo}º DPO sem evacuação` });
+  }
+  return out;
+}
+
+/** Próximo paciente ativo ordenado por leito, priorizando quem ainda não tem evolução hoje. */
+export function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
+  const ativos = (estado?.pacientes || []).filter((p) => p.status === 'ativo' && p.id !== atualId).sort(compararLeito);
+  if (!ativos.length) return { proximo: null, faltam: 0 };
+  const semEvolucao = ativos.filter((p) => !evoluidoHoje(estado, p.id, hoje));
+  return { proximo: semEvolucao[0] || ativos[0], faltam: semEvolucao.length };
 }
 
 /**

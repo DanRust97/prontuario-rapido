@@ -89,6 +89,7 @@ export function objetivoPadrao(especialidade) {
 
 export function encaminhamentoVazio() {
   return {
+    modo: 'ambulatorial',
     especialidade: 'Cardiologia',
     outra: '',
     tipo: TIPOS[0],
@@ -107,7 +108,44 @@ export function nomeEspecialidade(enc) {
   return enc.especialidade || '<especialidade>';
 }
 
+export function montarParecer(p, enc, { hoje = hojeISO(), local = 'HP' } = {}) {
+  const dpo = textoDPO(p, hoje);
+  const uso = linhas(p.prescricao?.usoContinuo);
+  const out = [
+    enderecoLocal(local),
+    '',
+    `SOLICITAÇÃO DE PARECER HOSPITALAR - ${nomeEspecialidade(enc).toUpperCase()}`,
+    `Data: ${fmtData(hoje)} - Prioridade: ${String(enc.prioridade || 'Prioritário').toUpperCase()}`,
+    '',
+    `Paciente: ${ph(p.nome, 'nome')} | ${idadeSexo(p) || '<idade, sexo>'} | Leito ${ph(p.leito, 'x')}`,
+    `Diagnóstico: ${ph(p.diagnostico, 'diagnóstico')}`,
+  ];
+  if (dpo) out.push(`Cirurgia / DPO: ${dpo}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}`);
+  out.push(
+    `Comorbidades: ${ph(p.comorbidades, 'comorbidades')}`,
+    `Alergias: ${textoAlergias(p.alergias)}`,
+    `Em uso: ${uso.length ? uso.join('; ') : '<medicações em uso>'}`,
+    '',
+    `Quadro resumido / motivo do parecer: ${ph(enc.motivo, 'motivo')}`,
+  );
+  if ((enc.cid || '').trim()) out.push(`CID-10: ${enc.cid.trim().toUpperCase()}`);
+  out.push(
+    `Exames relevantes: ${ph(enc.exames, 'exames relevantes')}`,
+    `Dúvida / solicitação pontual: ${ph(enc.pedido, 'pedido ao colega')}`,
+    '',
+    'Agradeço a avaliação conjunta e coloco-me à disposição.',
+    '',
+    `${MEDICO.cidade}, ${fmtData(hoje)}`,
+    '',
+    '__________________________________',
+    ASSINATURA,
+    MEDICO.especialidade,
+  );
+  return paraTasy(out.join('\n'), { markdown: false });
+}
+
 export function montarEncaminhamento(p, enc, { hoje = hojeISO(), local = 'HP' } = {}) {
+  if (enc?.modo === 'parecer') return montarParecer(p, enc, { hoje, local });
   const dpo = textoDPO(p, hoje);
   const uso = linhas(p.prescricao?.usoContinuo);
   const ident = [ph(p.nome, 'nome'), idadeSexo(p) || '<idade, sexo>'];

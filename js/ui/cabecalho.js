@@ -1,6 +1,15 @@
 import { montarEvolucao, rascunhoEvolucao } from '../core/evolucao.js';
 import { prescricaoPre, textoPrescricao } from '../core/prescricao.js';
-import { adicionarHistorico, evoluidoHoje, moverParaLixeira, novoPaciente, restaurarDaLixeira, ultimoDoTipo } from '../core/store.js';
+import { importarTextoTasy } from '../core/resumo.js';
+import {
+  adicionarHistorico,
+  alertasClinicos,
+  evoluidoHoje,
+  moverParaLixeira,
+  novoPaciente,
+  restaurarDaLixeira,
+  ultimoDoTipo,
+} from '../core/store.js';
 import { calcDPO, fmtData, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } from '../core/util.js';
 import { app } from './app.js';
 import { botao, campo, confirmar, copiar, h, icone, modal, toast } from './dom.js';
@@ -19,11 +28,11 @@ const CAMPOS = [
 ];
 
 /** Cadastro/edição dos dados do cabeçalho. Retorna o paciente salvo ou null. */
-export async function abrirEdicaoPaciente(p) {
+export async function abrirEdicaoPaciente(p, iniciais = null) {
   const entradas = {};
   const grade = h('div', { class: 'campos' });
   for (const [id, rotulo, tipo, { classe, ...attrs }] of CAMPOS) {
-    const valor = p ? p[id] ?? '' : '';
+    const valor = p ? p[id] ?? '' : iniciais?.[id] ?? '';
     const el =
       tipo === 'select'
         ? h('select', { name: id, value: valor }, ['', 'F', 'M'].map((v) => h('option', { value: v }, v || '—')))
@@ -47,11 +56,54 @@ export async function abrirEdicaoPaciente(p) {
     toast('Dados atualizados.');
     return p;
   }
-  const novo = novoPaciente(dados);
-  novo.prescricao = prescricaoPre();
+  const novo = novoPaciente({
+    ...dados,
+    ...(iniciais?.resumo ? { resumo: iniciais.resumo } : {}),
+  });
+  novo.prescricao = prescricaoPre(iniciais?.usoContinuo ? { usoContinuo: iniciais.usoContinuo } : undefined);
   app.estado.pacientes.push(novo);
   app.salvar();
   return novo;
+}
+
+/** Cola evolução/prescrição antiga do Tasy e preenche um novo paciente em 1 passo. */
+export async function abrirImportacaoTasy() {
+  const area = h('textarea', {
+    class: 'saida',
+    style: { fontFamily: 'var(--fonte)', minHeight: '11rem' },
+    placeholder: 'Cole aqui a evolução, admissão ou prescrição do Tasy…',
+    id: 'importar-tasy-texto',
+  });
+  const ok = await modal({
+    titulo: 'Colar do Tasy (novo paciente)',
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      h('p', { class: 'dica' }, 'Extrai automaticamente nome, leito, idade/sexo, peso, diagnóstico, cirurgia, alergias, comorbidades e uso contínuo para você revisar antes de criar.'),
+      area,
+    ),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Extrair e revisar', valor: true, classe: 'primario', submit: true },
+    ],
+    aoAbrir: () => area.focus(),
+  });
+  if (!ok) return null;
+  if (!area.value.trim()) {
+    toast('Cole algum texto do Tasy primeiro.', 'erro');
+    return null;
+  }
+  const extraido = importarTextoTasy(area.value);
+  const criado = await abrirEdicaoPaciente(null, {
+    ...extraido.cabecalho,
+    usoContinuo: extraido.usoContinuo,
+    resumo: extraido.resumo,
+  });
+  if (criado) {
+    toast('Paciente importado do Tasy.');
+    app.abrirPaciente(criado.id, 'evolucao');
+  }
+  return criado;
 }
 
 /** Evolução do dia: a salva hoje no histórico ou, se não houver, a do rascunho atual. */
@@ -69,10 +121,40 @@ export function textoTudo(p) {
 }
 
 export async function darAlta(p) {
-  const ok = await confirmar({
+  const itensCheck = [
+    'Receita de alta pronta / impressa',
+    'Orientações pós-operatórias e sinais de alarme entregues',
+    'Resumo de alta salvo',
+    'Retorno agendado',
+  ];
+  const marcados = new Set();
+  const ok = await modal({
     titulo: 'Dar alta',
-    texto: `Dar alta para "${p.nome || 'sem nome'}"? O prontuário vai para Históricos (altas) e fica guardado para sempre, com tudo dia a dia.`,
-    ok: 'Dar alta',
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      h('p', null, `Dar alta para "${p.nome || 'sem nome'}"? O prontuário vai para Históricos (altas) e fica guardado para sempre, com tudo dia a dia.`),
+      h(
+        'div',
+        { class: 'pilha' },
+        h('span', { class: 'rotulo' }, 'Checklist rápido de alta segura (conferência)'),
+        itensCheck.map((rot) =>
+          h(
+            'label',
+            { class: 'check' },
+            h('input', {
+              type: 'checkbox',
+              onchange: (e) => (e.target.checked ? marcados.add(rot) : marcados.delete(rot)),
+            }),
+            rot,
+          ),
+        ),
+      ),
+    ),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Dar alta', valor: true, classe: 'primario' },
+    ],
   });
   if (!ok) return;
   const hoje = app.hoje();
@@ -264,6 +346,8 @@ export function renderCabecalho(p) {
     );
   }
 
+  const clinicos = ativo ? alertasClinicos(p, hoje) : [];
+
   const extras = h(
     'details',
     {
@@ -278,6 +362,7 @@ export function renderCabecalho(p) {
         ? h('span', { class: 'etiqueta ambar' }, `${abertas} pendência(s) aberta(s)`)
         : h('span', { class: 'etiqueta' }, 'Sem pendências abertas'),
       p.altaPrevista ? h('span', { class: 'etiqueta petroleo' }, `Alta prevista: ${fmtData(p.altaPrevista)}`) : h('span', null, 'Definir alta prevista / pendências'),
+      clinicos.map((a) => h('span', { class: `etiqueta ${a.nivel}` }, a.texto)),
     ),
     h('div', { class: 'base' }, pendencias(p, atualizar), campo('Alta prevista', altaPrevista)),
   );

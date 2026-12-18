@@ -134,6 +134,144 @@ export function prescricaoPos(atual = prescricaoVazia()) {
   };
 }
 
+const paracetamol = () => med('Paracetamol', '750 mg', 'VO', '6/6h');
+const ondansetronaSN = () => med('Ondansetrona', '4 mg', 'EV', '8/8h', { sn: true, snMotivo: 'náuseas/vômitos' });
+
+/** Substitui medicações que batem com alergia cadastrada por alternativa segura conhecida. */
+export function substituirAlergiasRx(rx, p = {}) {
+  const alergias = p.alergias || '';
+  if (!alergias.trim()) return { rx, trocas: [] };
+  const trocas = [];
+  const novas = [];
+  for (const m of rx.meds || []) {
+    const ach = checarAlergia(m.nome, alergias);
+    if (!ach.length) {
+      novas.push(m);
+      continue;
+    }
+    const n = normalizar(m.nome);
+    if (contemPalavra(n, 'dipirona') || contemPalavra(n, 'metamizol')) {
+      if (!checarAlergia('Paracetamol', alergias).length) {
+        novas.push({ ...paracetamol(), sn: m.sn, snMotivo: m.snMotivo });
+        trocas.push(`${m.nome} -> Paracetamol 750 mg VO 6/6h`);
+        continue;
+      }
+    }
+    if (contemPalavra(n, 'cetoprofeno') || contemPalavra(n, 'ibuprofeno') || contemPalavra(n, 'diclofenaco')) {
+      if (!checarAlergia('Dipirona', alergias).length) {
+        novas.push(dipirona());
+        trocas.push(`${m.nome} -> Dipirona 1 g EV 6/6h`);
+        continue;
+      }
+      if (!checarAlergia('Paracetamol', alergias).length) {
+        novas.push(paracetamol());
+        trocas.push(`${m.nome} -> Paracetamol 750 mg VO 6/6h`);
+        continue;
+      }
+    }
+    novas.push(m);
+  }
+  return { rx: { ...rx, meds: novas }, trocas };
+}
+
+export const PACOTES_CIRURGIA = [
+  {
+    id: 'apendicectomia',
+    rotulo: 'Apendicectomia',
+    criar: () => ({
+      dieta: 'Dieta líquida, progredir conforme aceitação',
+      hidratacao: 'SF 0,9% 1000 mL EV 12/12h',
+      meds: [
+        dipirona(),
+        tramadol(),
+        ondansetronaSN(),
+        med('Ceftriaxona', '1 g', 'EV', '12/12h', { obs: 'manter só se complicada; suspender se não complicada' }),
+        med('Metronidazol', '500 mg', 'EV', '8/8h', { obs: 'se complicada / perfurada' }),
+      ],
+      cuidados: ['SSVV 12/12h', 'Deambulação precoce', 'Curativo diário'],
+    }),
+  },
+  {
+    id: 'colecistectomia',
+    rotulo: 'Colecistectomia VLP',
+    criar: () => ({
+      dieta: 'Dieta líquida, progredir conforme aceitação',
+      hidratacao: 'SF 0,9% 1000 mL EV 12/12h',
+      meds: [
+        dipirona(),
+        tramadol(),
+        ondansetronaSN(),
+        med('Simeticona', '40 gotas', 'VO', '8/8h'),
+        med('Omeprazol', '40 mg', 'EV', '1x/dia'),
+      ],
+      cuidados: ['SSVV 12/12h', 'Deambulação precoce', 'Curativo diário'],
+    }),
+  },
+  {
+    id: 'hernioplastia',
+    rotulo: 'Hernioplastia',
+    criar: () => ({
+      dieta: 'Dieta branda',
+      hidratacao: '',
+      meds: [
+        dipirona(),
+        med('Cetoprofeno', '100 mg', 'EV', '12/12h', { obs: 'avaliar função renal / gastrite' }),
+        tramadol(),
+        ondansetronaSN(),
+      ],
+      cuidados: ['SSVV 12/12h', 'Deambulação precoce', 'Curativo diário'],
+    }),
+  },
+  {
+    id: 'laparotomia',
+    rotulo: 'Laparotomia / Abdome agudo',
+    criar: () => ({
+      dieta: 'Dieta zero',
+      hidratacao: 'SF 0,9% 1000 mL EV 8/8h',
+      meds: [
+        dipirona(),
+        tramadol(),
+        med('Ondansetrona', '4 mg', 'EV', '8/8h'),
+        med('Omeprazol', '40 mg', 'EV', '1x/dia'),
+        med('Enoxaparina', '40 mg', 'SC', '1x/dia', { obs: 'profilaxia TEV conforme Caprini' }),
+      ],
+      cuidados: ['SSVV 6/6h', 'Cabeceira 30°', 'Controle de diurese', 'Balanço hídrico', 'Anotar débito de drenos'],
+    }),
+  },
+  {
+    id: 'peDiabetico',
+    rotulo: 'Pé diabético / Abscesso',
+    criar: () => ({
+      dieta: 'Dieta para diabético',
+      hidratacao: 'SF 0,9% 1000 mL EV 12/12h',
+      meds: [
+        dipirona(),
+        tramadol(),
+        med('Ciprofloxacino', '400 mg', 'EV', '12/12h'),
+        med('Metronidazol', '500 mg', 'EV', '8/8h'),
+        med('Enoxaparina', '40 mg', 'SC', '1x/dia', { obs: 'profilaxia TEV conforme Caprini' }),
+        med('Insulina regular', 'conforme glicemia capilar', 'SC', 'conforme glicemia'),
+      ],
+      cuidados: ['SSVV 12/12h', 'Glicemia capilar 6/6h', 'Curativo diário', 'Comunicar Tax ≥ 38 °C'],
+    }),
+  },
+];
+
+/** Aplica pacote pós-op por procedimento, ajustando observação por peso e substituindo alérgenos quando possível. */
+export function prescricaoPacote(idPacote, p = {}, atual = prescricaoVazia()) {
+  const pkg = PACOTES_CIRURGIA.find((x) => x.id === idPacote);
+  if (!pkg) return { rx: prescricaoPos(atual), substituicoes: [] };
+  const base = { ...prescricaoVazia(), usoContinuo: atual.usoContinuo || '', modelo: 'pos', ...pkg.criar() };
+  const peso = pesoKg(p);
+  if (Number.isFinite(peso) && peso >= 120) {
+    base.meds = base.meds.map((m) =>
+      contemPalavra(normalizar(m.nome), 'enoxaparina') ? { ...m, obs: `peso ${peso} kg (≥ 120 kg): avaliar ajuste 40 mg 12/12h` } : m,
+    );
+  }
+  const { rx, trocas } = substituirAlergiasRx(base, p);
+  return { rx, substituicoes: trocas };
+}
+
 export function linhaMed(m) {
   const base = [m.nome, m.dose, m.diluicao, m.via, m.freq]
     .map((x) => String(x ?? '').trim())

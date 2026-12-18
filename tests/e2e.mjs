@@ -331,6 +331,12 @@ async function principal() {
       return $('#saida-prescricao').value;
     });
     verificar('atalho de medicação adiciona item', atalho.includes('Cefazolina (profilaxia) 2 g EV na indução - 3 g se ≥ 120 kg; repique 4/4h'), atalho);
+    const troca = await js(async () => {
+      $('#btn-substituir-alergia')?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      return { texto: $('#saida-prescricao').value, alerta: $('#alerta-alergia')?.textContent || '' };
+    });
+    verificar('substituir alergênico troca Dipirona por Paracetamol', troca.texto.includes('Paracetamol 750 mg VO 6/6h') && !troca.alerta, JSON.stringify(troca));
     await captura('04-prescricao');
 
     /* ---------------- 5. Modelos ---------------- */
@@ -347,6 +353,17 @@ async function principal() {
       modelo.texto.startsWith('RECEITUARIO\n\nPaciente: Paciente Teste Alfa (fictício)\nAlergias: Dipirona') && modelo.texto.endsWith('HOSPITAL PADRE JÚLIO MARIA (HPJM)\nRua Maria Olinda, nº 132, Centro, Manhumirim-MG\nTel (33) 3341-1569'),
       modelo.texto,
     );
+    const meuMod = await js(async () => {
+      $('#btn-novo-meu-modelo').click();
+      await new Promise((r) => setTimeout(r, 80));
+      const dlg = $('dialog[open]');
+      digitar(dlg.querySelector('#meu-modelo-titulo'), 'Termo rápido');
+      digitar(dlg.querySelector('#meu-modelo-texto'), 'Paciente: {{nome}} - Leito {{leito}}');
+      botaoComTexto('Salvar modelo', dlg).click();
+      await new Promise((r) => setTimeout(r, 150));
+      return { texto: $('#texto-modelo').value, qtd: $$('[data-meu-modelo]').length };
+    });
+    verificar('Meus modelos cria e preenche variáveis do paciente', meuMod.qtd === 1 && meuMod.texto === 'Paciente: Paciente Teste Alfa (fictício) - Leito 204', JSON.stringify(meuMod));
     await captura('05-modelos');
 
     /* ---------------- 6. Encaminhamento ---------------- */
@@ -363,6 +380,15 @@ async function principal() {
       enc.texto.includes('ENCAMINHAMENTO - AMBULATORIAL') && enc.texto.includes('Ao(À) colega de Cardiologia') && enc.texto.includes('Objetivo: Risco cirúrgico pré-operatório') && enc.texto.includes('Agradeço a atenção e coloco-me à disposição.'),
       enc.texto,
     );
+    const parecerTxt = await js(async () => {
+      botaoComTexto('Solicitação de parecer (hospitalar)').click();
+      await new Promise((r) => setTimeout(r, 120));
+      const txt = $('#saida-encaminhamento').value;
+      botaoComTexto('Encaminhamento ambulatorial').click();
+      await new Promise((r) => setTimeout(r, 120));
+      return txt;
+    });
+    verificar('modo Solicitação de parecer (hospitalar) gera parecer', parecerTxt.includes('SOLICITAÇÃO DE PARECER HOSPITALAR - CARDIOLOGIA'), parecerTxt);
     await captura('06-encaminhamento');
 
     /* ---------------- 7. Resumo ---------------- */
@@ -465,7 +491,24 @@ async function principal() {
     });
     verificar('Alt+N cria paciente que começa no pré-operatório', novo.modelo === 'pre' && novo.total === 3 && novo.hash.endsWith('/resumo'), JSON.stringify(novo));
 
-    /* ---------------- 11b. Configurações (Gemini + OpenAI / Codex) ---------------- */
+    /* ---------------- 11b. Colar do Tasy ---------------- */
+    await irPara(`${base}#/lista/todos`);
+    await prep();
+    const importado = await js(async () => {
+      $('#btn-colar-tasy').click();
+      await new Promise((r) => setTimeout(r, 80));
+      const d1 = $('dialog[open]');
+      digitar(d1.querySelector('#importar-tasy-texto'), 'Paciente: Teste Tasy (fictício), 45 anos, sexo M, Leito 305, peso 82 kg.\nHD: Hérnia inguinal.\nAlergia: Sulfa.');
+      botaoComTexto('Extrair e revisar', d1).click();
+      await new Promise((r) => setTimeout(r, 120));
+      const d2 = $('dialog[open]');
+      const pre = { nome: d2?.querySelector('[name="nome"]')?.value, leito: d2?.querySelector('[name="leito"]')?.value };
+      botaoComTexto('Cancelar', d2).click();
+      return pre;
+    });
+    verificar('Colar do Tasy extrai dados para novo paciente', importado.nome === 'Teste Tasy (fictício)' && importado.leito === '305', JSON.stringify(importado));
+
+    /* ---------------- 11c. Configurações (Gemini + OpenAI / Codex) ---------------- */
     const cfgModal = await js(async () => {
       $('[aria-label="Configurações"]').click();
       await new Promise((r) => setTimeout(r, 80));

@@ -64,7 +64,7 @@ const pega = (re, texto) => {
 export function extrairCabecalho(texto) {
   const t = String(texto ?? '');
   const out = {};
-  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([A-ZÀ-Úa-zà-ú' ]{3,60})(?:\n|,|;|$)/i, t);
+  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b\d{1,3}\s*anos\b|$))/i, t);
   out.leito = pega(/\bleito\s*(?:n[ºo°]\.?|:)?\s*([A-Za-z]?\d+[A-Za-z0-9-]*)/i, t);
   out.idade = pega(/\b(\d{1,3})\s*anos\b/i, t);
   const sexo = t.match(/\b(masculino|feminino|sexo\s*:?\s*[MF])\b/i);
@@ -106,4 +106,17 @@ export function propostasCabecalho(p, proposto) {
     const v = String(proposto?.[c.id] ?? '').trim();
     return v && v !== String(p[c.id] ?? '').trim();
   }).map((c) => ({ campo: c.id, rotulo: c.rotulo, atual: String(p[c.id] ?? ''), proposto: String(proposto[c.id]).trim() }));
+}
+
+/** Extrai dados cadastrais, uso contínuo e resumo organizado a partir de texto colado do Tasy. */
+export function importarTextoTasy(texto) {
+  const bruto = String(texto ?? '').trim();
+  const org = organizarLocal(bruto);
+  const cab = { ...org.cabecalho };
+  const usoContinuo = (org.secoes.medicacoes || []).join('\n');
+  return {
+    cabecalho: cab,
+    usoContinuo,
+    resumo: { texto: bruto, organizado: textoResumo(org) },
+  };
 }

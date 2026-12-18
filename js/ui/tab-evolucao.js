@@ -12,7 +12,7 @@ import {
   rascunhoEvolucao,
   utiPadrao,
 } from '../core/evolucao.js';
-import { salvarDiario, ultimoDoTipo } from '../core/store.js';
+import { proximoPacienteVisita, salvarDiario, ultimoDoTipo } from '../core/store.js';
 import { fmtData } from '../core/util.js';
 import { app } from './app.js';
 import { anexar, autoAltura, botao, campo, copiar, h, icone, ocupado, toast } from './dom.js';
@@ -370,6 +370,8 @@ export function renderEvolucao(alvo, p) {
       }),
   });
 
+  const { proximo, faltam } = proximoPacienteVisita(app.estado, p.id, hoje);
+
   const acoes = h(
     'div',
     { class: 'acoes' },
@@ -384,6 +386,20 @@ export function renderEvolucao(alvo, p) {
         app.render();
       },
     }),
+    proximo
+      ? botao(`Salvar e próximo (${proximo.leito || 'leito'})`, {
+          icone: 'proximo',
+          classe: 'pequeno',
+          id: 'btn-proximo-leito',
+          titulo: `Copia, salva e abre ${proximo.nome || 'próximo paciente'} na Evolução`,
+          disabled: !ativo,
+          onClick: async () => {
+            await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
+            salvar({ silencioso: true });
+            app.abrirPaciente(proximo.id, 'evolucao');
+          },
+        })
+      : null,
     botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Evolução copiada' }) }),
     botao('Salvar no histórico', {
       icone: 'salvar',
@@ -441,7 +457,7 @@ export function renderEvolucao(alvo, p) {
       h(
         'section',
         { class: 'card', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
-        h('header', null, h('h2', null, `Evolução - ${fmtData(hoje)}`)),
+        h('header', null, h('h2', null, `Evolução - ${fmtData(hoje)}`), ativo ? h('span', { class: `etiqueta ${faltam ? 'ambar' : 'verde'}` }, faltam ? `${faltam} outro(s) sem evolução` : 'Visita em dia') : null),
         acoes,
         h('div', { style: { marginTop: '0.7rem' } }, aviso),
         h('div', { style: { marginTop: '0.7rem' } }, saida),
