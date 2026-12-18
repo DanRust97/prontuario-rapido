@@ -1600,6 +1600,15 @@ dialog.modal footer {
 .faixa-preparo .btn {
   margin-left: auto;
 }
+.faixa-memoria {
+  order: 31;
+  background: var(--vermelho-suave);
+  color: var(--vermelho);
+  border-top-color: var(--vermelho);
+}
+.faixa-preparo:has(+ .faixa-memoria) {
+  margin-bottom: 0;
+}
 @media (max-width: 820px) {
   .btn-data span:not(.ico) {
     display: none;

@@ -279,22 +279,23 @@ export function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
  * Persistência em localStorage com gravação adiada (debounce) e eventos de status
  * para a barra superior ("Salvando…", "Salvo às HH:MM", erro de armazenamento).
  */
-function storageSeguro() {
+export function storageSeguro(fonte) {
   try {
-    const s = globalThis.localStorage;
+    const s = fonte ?? globalThis.localStorage;
     const k = '__pr_test';
     s.setItem(k, '1');
     s.removeItem(k);
     return s;
   } catch {
     const mem = new Map();
-    return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+    return { memoria: true, getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
   }
 }
 
 export class Store {
   constructor({ storage = storageSeguro(), chave = CHAVE_STORAGE, atraso = 250 } = {}) {
     this.storage = storage;
+    this.persistente = !storage.memoria;
     this.chave = chave;
     this.atraso = atraso;
     this.estado = estadoVazio();

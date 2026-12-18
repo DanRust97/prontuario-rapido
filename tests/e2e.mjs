@@ -742,6 +742,56 @@ async function principal() {
     );
     await cdp.enviar('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptAmanha });
 
+    /* ---------------- 15. Artefato do Claude (sem armazenamento): backup por texto ---------------- */
+    await cdp.enviar('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const { identifier: scriptClaude } = await cdp.enviar('Page.addScriptToEvaluateOnNewDocument', {
+      source: "Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('bloqueado', 'SecurityError'); } });",
+    });
+    const idsLista = () => js(() => $$('.cartao-paciente a[href$="/evolucao"]').map((a) => a.getAttribute('href')).sort().join(' '));
+    await irPara(`${base}?claude#/lista/todos`);
+    await prep();
+    const idsAntes = await idsLista();
+    const copiaBackup = await js(async () => {
+      $('#btn-backup-rapido').click();
+      await new Promise((r) => setTimeout(r, 200));
+      botaoComTexto('Copiar backup', $('dialog[open]')).click();
+      await new Promise((r) => setTimeout(r, 600));
+      return navigator.clipboard.readText().catch((e) => `ERRO ${e.message}`);
+    });
+    verificar(
+      'no Claude aparece o aviso (sem "Salvo") e "Copiar backup" copia o texto inteiro',
+      (await js(() => Boolean($('.faixa-memoria')) && !$('.status-salvo'))) && /^PRONTUARIO-BACKUP-1:[A-Za-z0-9+/=]+:FIM$/.test(copiaBackup),
+      copiaBackup.slice(0, 120),
+    );
+    await captura('14-celular-modo-claude');
+    await irPara(`${base}?claude-reaberto#/lista/todos`);
+    await prep();
+    const idsReaberto = await idsLista();
+    const restaurado = await js(async (texto) => {
+      $('#btn-backup-rapido').click();
+      await new Promise((r) => setTimeout(r, 200));
+      botaoComTexto('Colar backup', $('dialog[open]')).click();
+      await new Promise((r) => setTimeout(r, 200));
+      $('#backup-texto').value = texto;
+      botaoComTexto('Restaurar', $('dialog[open]')).click();
+      await new Promise((r) => setTimeout(r, 400));
+      const confirmacao = $('dialog[open]');
+      if (!confirmacao) return { abertos: 0, semConfirmacao: true };
+      botaoComTexto('Substituir', confirmacao).click();
+      await new Promise((r) => setTimeout(r, 400));
+      return { abertos: $$('dialog[open]').length };
+    }, `Backup de ontem:\n${copiaBackup.replace(/(.{50})/g, '$1\n')}\nenviado do celular`);
+    const idsDepois = await idsLista();
+    verificar(
+      '"Colar backup" devolve os pacientes depois de reabrir o Claude',
+      idsAntes && idsReaberto !== idsAntes && idsDepois === idsAntes && restaurado.abertos === 0,
+      JSON.stringify({ idsAntes, idsReaberto, idsDepois, ...restaurado }),
+    );
+    await cdp.enviar('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptClaude });
+    await irPara(`${base}?navegador#/lista/todos`);
+    await prep();
+    verificar('no navegador normal o aviso do Claude não aparece', !(await js(() => Boolean($('.faixa-memoria')))));
+
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
     cdp.ws.close();
   } finally {

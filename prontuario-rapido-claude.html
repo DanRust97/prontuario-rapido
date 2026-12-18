@@ -1615,6 +1615,15 @@ dialog.modal footer {
 .faixa-preparo .btn {
   margin-left: auto;
 }
+.faixa-memoria {
+  order: 31;
+  background: var(--vermelho-suave);
+  color: var(--vermelho);
+  border-top-color: var(--vermelho);
+}
+.faixa-preparo:has(+ .faixa-memoria) {
+  margin-bottom: 0;
+}
 @media (max-width: 820px) {
   .btn-data span:not(.ico) {
     display: none;
@@ -1915,6 +1924,416 @@ function compararLeito(a, b) {
 }
 
 __exp.uid = uid; __exp.hojeISO = hojeISO; __exp.validaISO = validaISO; __exp.fmtData = fmtData; __exp.fmtHora = fmtHora; __exp.somarDias = somarDias; __exp.diasEntre = diasEntre; __exp.calcDPO = calcDPO; __exp.rotuloDPO = rotuloDPO; __exp.textoDPO = textoDPO; __exp.normalizar = normalizar; __exp.ph = ph; __exp.listaAlergias = listaAlergias; __exp.temAlergia = temAlergia; __exp.textoAlergias = textoAlergias; __exp.idadeSexo = idadeSexo; __exp.paraTasy = paraTasy; __exp.contarPlaceholders = contarPlaceholders; __exp.proximoPlaceholder = proximoPlaceholder; __exp.num = num; __exp.linhas = linhas; __exp.compararLeito = compararLeito;
+});
+
+__def('js/core/store.js', (__exp, __req) => {
+const { LIXEIRA_DIAS, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, ZOOM } = __req('js/core/config.js');
+const { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid, validaISO } = __req('js/core/util.js');
+
+const CHAVE_STORAGE = __exp.CHAVE_STORAGE = 'prontuario-rapido:v1';
+const VERSAO = __exp.VERSAO = 1;
+
+function configPadrao() {
+  return {
+    local: 'HP',
+    zoom: ZOOM.padrao,
+    tema: 'claro',
+    iaProvedor: 'gemini',
+    iaChave: '',
+    iaChaveOpenAI: '',
+    iaModelo: MODELO_IA_PADRAO,
+    iaModeloOpenAI: MODELO_OPENAI_PADRAO,
+    pinHash: '',
+    ultimoPaciente: null,
+  };
+}
+
+function estadoVazio() {
+  return { versao: VERSAO, pacientes: [], historico: [], modelosUsuario: [], prescricoesFavoritas: [], config: configPadrao(), semeadoEm: null };
+}
+
+function novoPaciente(dados = {}, agora = new Date()) {
+  const iso = agora.toISOString();
+  return {
+    id: uid(),
+    nome: '',
+    leito: '',
+    idade: '',
+    sexo: '',
+    peso: '',
+    diagnostico: '',
+    cirurgia: '',
+    dataCirurgia: '',
+    dataInternacao: '',
+    alergias: '',
+    comorbidades: '',
+    pendencias: [],
+    altaPrevista: '',
+    labs: [],
+    status: 'ativo',
+    statusAnterior: null,
+    lixeiraEm: null,
+    altaEm: null,
+    criadoEm: iso,
+    atualizadoEm: iso,
+    resumo: { texto: '', organizado: '' },
+    evolucao: null,
+    prescricao: null,
+    encaminhamento: null,
+    rascunhos: { evolucao: {}, prescricao: {} },
+    ...dados,
+  };
+}
+
+const STATUS_VALIDOS = new Set(['ativo', 'alta', 'lixeira']);
+
+/** Normaliza dados vindos do localStorage/backup sem descartar nada que seja válido. */
+function migrar(bruto) {
+  const base = estadoVazio();
+  if (!bruto || typeof bruto !== 'object') return base;
+  const pacientes = Array.isArray(bruto.pacientes) ? bruto.pacientes : [];
+  const historico = Array.isArray(bruto.historico) ? bruto.historico : [];
+  const config = { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) };
+  if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
+  if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
+  if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
+  const modelosUsuario = Array.isArray(bruto.modelosUsuario) ? bruto.modelosUsuario : [];
+  const prescricoesFavoritas = Array.isArray(bruto.prescricoesFavoritas) ? bruto.prescricoesFavoritas : [];
+  return {
+    versao: VERSAO,
+    semeadoEm: bruto.semeadoEm ?? null,
+    config,
+    modelosUsuario: modelosUsuario
+      .filter((m) => m && typeof m === 'object' && m.id && String(m.titulo || '').trim())
+      .map((m) => ({ id: String(m.id), titulo: String(m.titulo).trim(), texto: String(m.texto || '') })),
+    prescricoesFavoritas: prescricoesFavoritas
+      .filter((f) => f && typeof f === 'object' && f.id && String(f.titulo || '').trim() && f.rx),
+    pacientes: pacientes
+      .filter((p) => p && typeof p === 'object' && p.id)
+      .map((p) => {
+        const n = novoPaciente({}, new Date(p.criadoEm || Date.now()));
+        const out = { ...n, ...p };
+        if (!STATUS_VALIDOS.has(out.status)) out.status = 'ativo';
+        if (!Array.isArray(out.pendencias)) out.pendencias = [];
+        if (!Array.isArray(out.labs)) out.labs = [];
+        if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
+        const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
+        out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
+        if (validaISO(r.aberto)) out.rascunhos.aberto = r.aberto;
+        return out;
+      }),
+    historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
+  };
+}
+
+/** Dias desde que foi para a lixeira (data local). */
+function diasNaLixeira(p, hoje = hojeISO()) {
+  if (!p.lixeiraEm) return 0;
+  return diasEntre(hojeISO(new Date(p.lixeiraEm)), hoje) ?? 0;
+}
+
+function diasParaApagar(p, hoje = hojeISO()) {
+  return Math.max(0, LIXEIRA_DIAS - diasNaLixeira(p, hoje));
+}
+
+/** Remove da lixeira o que está lá há LIXEIRA_DIAS dias ou mais (com o histórico do paciente). */
+function purgarLixeira(estado, hoje = hojeISO()) {
+  const remover = new Set(
+    estado.pacientes
+      .filter((p) => p.status === 'lixeira' && diasNaLixeira(p, hoje) >= LIXEIRA_DIAS)
+      .map((p) => p.id),
+  );
+  if (!remover.size) return 0;
+  estado.pacientes = estado.pacientes.filter((p) => !remover.has(p.id));
+  estado.historico = estado.historico.filter((h) => !remover.has(h.pacienteId));
+  return remover.size;
+}
+
+function temResumo(p) {
+  return Boolean((p.resumo?.texto || '').trim() || (p.resumo?.organizado || '').trim());
+}
+
+function evoluidoHoje(estado, pacienteId, hoje = hojeISO()) {
+  return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'evolucao' && h.dia === hoje);
+}
+
+function prescritoHoje(estado, pacienteId, hoje = hojeISO()) {
+  return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'prescricao' && h.dia === hoje);
+}
+
+/** Dia de internação (1º DIH no dia da internação). null se dataInternacao não informada. */
+function diasInternacao(p, hoje = hojeISO()) {
+  const n = diasEntre(p?.dataInternacao, hoje);
+  if (n === null || n < 0) return null;
+  return n + 1;
+}
+
+const FILTROS = __exp.FILTROS = [
+  { id: 'todos', rotulo: 'Todos' },
+  { id: 'posop', rotulo: 'Pós-operatório' },
+  { id: 'alergia', rotulo: 'Com alergia' },
+  { id: 'semResumo', rotulo: 'Sem resumo' },
+  { id: 'plantao', rotulo: 'Lista do plantão' },
+  { id: 'altas', rotulo: 'Históricos (altas)' },
+  { id: 'lixeira', rotulo: 'Lixeira' },
+];
+
+const porNome = (a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' });
+
+function filtrarPacientes(pacientes, filtro, hoje = hojeISO()) {
+  const ativos = pacientes.filter((p) => p.status === 'ativo');
+  switch (filtro) {
+    case 'posop':
+      return ativos.filter((p) => calcDPO(p.dataCirurgia, hoje) !== null).sort(porNome);
+    case 'alergia':
+      return ativos.filter((p) => temAlergia(p.alergias)).sort(porNome);
+    case 'semResumo':
+      return ativos.filter((p) => !temResumo(p)).sort(porNome);
+    case 'plantao':
+      return [...ativos].sort((a, b) => compararLeito(a.leito, b.leito) || porNome(a, b));
+    case 'altas':
+      return pacientes
+        .filter((p) => p.status === 'alta')
+        .sort((a, b) => String(b.altaEm).localeCompare(String(a.altaEm)));
+    case 'lixeira':
+      return pacientes
+        .filter((p) => p.status === 'lixeira')
+        .sort((a, b) => String(b.lixeiraEm).localeCompare(String(a.lixeiraEm)));
+    default:
+      return [...ativos].sort(porNome);
+  }
+}
+
+function contagens(pacientes, hoje = hojeISO()) {
+  return Object.fromEntries(FILTROS.map((f) => [f.id, filtrarPacientes(pacientes, f.id, hoje).length]));
+}
+
+function historicoDe(estado, pacienteId) {
+  return estado.historico
+    .filter((h) => h.pacienteId === pacienteId)
+    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
+}
+
+function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia, ateODia } = {}) {
+  return (
+    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia) && (!ateODia || h.dia <= ateODia)) || null
+  );
+}
+
+/** Acrescenta uma entrada ao histórico (nunca expira). */
+function adicionarHistorico(estado, entrada, agora = new Date()) {
+  const iso = agora.toISOString();
+  const item = {
+    id: uid(),
+    dia: hojeISO(agora),
+    criadoEm: iso,
+    atualizadoEm: iso,
+    meta: {},
+    ...entrada,
+  };
+  estado.historico.push(item);
+  return item;
+}
+
+/** Salvar de novo no mesmo dia atualiza a mesma entrada preservando a versão anterior (nunca sobrescreve silenciosamente). */
+function salvarDiario(estado, entrada, agora = new Date()) {
+  const dia = entrada.dia || hojeISO(agora);
+  const existente = estado.historico.find(
+    (h) => h.pacienteId === entrada.pacienteId && h.tipo === entrada.tipo && h.dia === dia,
+  );
+  if (existente) {
+    if (existente.texto && entrada.texto && existente.texto !== entrada.texto) {
+      existente.versoes ||= [];
+      existente.versoes.unshift({
+        salvoEm: existente.atualizadoEm || existente.criadoEm,
+        texto: existente.texto,
+      });
+      if (existente.versoes.length > 20) existente.versoes.length = 20;
+    }
+    Object.assign(existente, entrada, { dia, atualizadoEm: agora.toISOString() });
+    return { item: existente, atualizado: true };
+  }
+  return { item: adicionarHistorico(estado, { ...entrada, dia }, agora), atualizado: false };
+}
+
+function removerHistorico(estado, id) {
+  const antes = estado.historico.length;
+  estado.historico = estado.historico.filter((h) => h.id !== id);
+  return antes !== estado.historico.length;
+}
+
+function moverParaLixeira(p, agora = new Date()) {
+  if (p.status === 'lixeira') return;
+  p.statusAnterior = p.status;
+  p.status = 'lixeira';
+  p.lixeiraEm = agora.toISOString();
+}
+
+function restaurarDaLixeira(p) {
+  p.status = p.statusAnterior === 'alta' ? 'alta' : 'ativo';
+  p.statusAnterior = null;
+  p.lixeiraEm = null;
+}
+
+function excluirDefinitivo(estado, id) {
+  estado.pacientes = estado.pacientes.filter((p) => p.id !== id);
+  estado.historico = estado.historico.filter((h) => h.pacienteId !== id);
+}
+
+/** Alertas clínicos objetivos calculados apenas com dados existentes do paciente. */
+function alertasClinicos(p, hoje = hojeISO()) {
+  const out = [];
+  if (!String(p.alergias || '').trim()) out.push({ nivel: 'ambar', texto: 'Alergias não informadas' });
+  if (!String(p.peso || '').trim()) out.push({ nivel: 'ambar', texto: 'Peso não informado' });
+  const dpo = calcDPO(p.dataCirurgia, hoje);
+  const meds = p.prescricao?.meds || [];
+  if (dpo !== null && dpo >= 2 && meds.some((m) => /cefazolina.*profilax/i.test(normalizar(m.nome)))) {
+    out.push({ nivel: 'vermelho', texto: `ATB profilático em ${dpo}º DPO (> 24h): avaliar suspensão` });
+  }
+  if (dpo !== null && dpo >= 3 && p.evolucao?.dia === hoje && p.evolucao?.escolhas?.evacuacao === 'ausente') {
+    out.push({ nivel: 'ambar', texto: `${dpo}º DPO sem evacuação` });
+  }
+  return out;
+}
+
+/** Próximo paciente ativo ordenado por leito, priorizando quem ainda não tem evolução hoje. */
+function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
+  const ativos = (estado?.pacientes || []).filter((p) => p.status === 'ativo' && p.id !== atualId).sort(compararLeito);
+  if (!ativos.length) return { proximo: null, faltam: 0 };
+  const semEvolucao = ativos.filter((p) => !evoluidoHoje(estado, p.id, hoje));
+  return { proximo: semEvolucao[0] || ativos[0], faltam: semEvolucao.length };
+}
+
+/**
+ * Persistência em localStorage com gravação adiada (debounce) e eventos de status
+ * para a barra superior ("Salvando…", "Salvo às HH:MM", erro de armazenamento).
+ */
+function storageSeguro(fonte) {
+  try {
+    const s = fonte ?? globalThis.localStorage;
+    const k = '__pr_test';
+    s.setItem(k, '1');
+    s.removeItem(k);
+    return s;
+  } catch {
+    const mem = new Map();
+    return { memoria: true, getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  }
+}
+
+class Store {
+  constructor({ storage = storageSeguro(), chave = CHAVE_STORAGE, atraso = 250 } = {}) {
+    this.storage = storage;
+    this.persistente = !storage.memoria;
+    this.chave = chave;
+    this.atraso = atraso;
+    this.estado = estadoVazio();
+    this.ouvintes = new Set();
+    this.timer = null;
+  }
+
+  carregar() {
+    let bruto = null;
+    try {
+      const txt = this.storage.getItem(this.chave);
+      bruto = txt ? JSON.parse(txt) : null;
+    } catch {
+      bruto = null;
+    }
+    this.estado = migrar(bruto);
+    const removidos = purgarLixeira(this.estado);
+    return { novo: bruto === null, removidos };
+  }
+
+  on(fn) {
+    this.ouvintes.add(fn);
+    return () => this.ouvintes.delete(fn);
+  }
+
+  emitir(status, detalhe) {
+    for (const fn of this.ouvintes) fn(status, detalhe);
+  }
+
+  salvarAgora() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      this.storage.setItem(this.chave, JSON.stringify(this.estado));
+      this.emitir('salvo', new Date());
+      return true;
+    } catch (e) {
+      this.emitir('erro', e);
+      return false;
+    }
+  }
+
+  salvar() {
+    this.emitir('salvando');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.salvarAgora(), this.atraso);
+  }
+
+  paciente(id) {
+    return this.estado.pacientes.find((p) => p.id === id) || null;
+  }
+
+  atualizarPaciente(id, patch) {
+    const p = this.paciente(id);
+    if (!p) return null;
+    Object.assign(p, patch, { atualizadoEm: new Date().toISOString() });
+    this.salvar();
+    return p;
+  }
+}
+
+__exp.CHAVE_STORAGE = CHAVE_STORAGE; __exp.VERSAO = VERSAO; __exp.FILTROS = FILTROS; __exp.configPadrao = configPadrao; __exp.estadoVazio = estadoVazio; __exp.novoPaciente = novoPaciente; __exp.migrar = migrar; __exp.diasNaLixeira = diasNaLixeira; __exp.diasParaApagar = diasParaApagar; __exp.purgarLixeira = purgarLixeira; __exp.temResumo = temResumo; __exp.evoluidoHoje = evoluidoHoje; __exp.prescritoHoje = prescritoHoje; __exp.diasInternacao = diasInternacao; __exp.filtrarPacientes = filtrarPacientes; __exp.contagens = contagens; __exp.historicoDe = historicoDe; __exp.ultimoDoTipo = ultimoDoTipo; __exp.adicionarHistorico = adicionarHistorico; __exp.salvarDiario = salvarDiario; __exp.removerHistorico = removerHistorico; __exp.moverParaLixeira = moverParaLixeira; __exp.restaurarDaLixeira = restaurarDaLixeira; __exp.excluirDefinitivo = excluirDefinitivo; __exp.alertasClinicos = alertasClinicos; __exp.proximoPacienteVisita = proximoPacienteVisita; __exp.storageSeguro = storageSeguro; __exp.Store = Store;
+});
+
+__def('js/core/backup.js', (__exp, __req) => {
+const { migrar } = __req('js/core/store.js');
+
+const INICIO = 'PRONTUARIO-BACKUP-1:';
+const FIM = ':FIM';
+
+async function transformar(bytes, fluxo) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(fluxo)).arrayBuffer());
+}
+
+function paraBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Backup compactado em uma linha de texto, para copiar e colar onde arquivo não funciona (artefato do Claude). */
+async function backupEmTexto(estado) {
+  const json = new TextEncoder().encode(JSON.stringify(estado));
+  return `${INICIO}${paraBase64(await transformar(json, new CompressionStream('gzip')))}${FIM}`;
+}
+
+/** Lê o texto do backup (ou o JSON do arquivo). Retorna o estado migrado ou null se não for um backup inteiro. */
+async function lerBackupTexto(texto) {
+  const t = String(texto ?? '');
+  try {
+    let dados;
+    // Apps de mensagem quebram linhas longas: fora do JSON, espaço nunca faz parte do backup.
+    const corrido = t.replace(/\s+/g, '');
+    const i = corrido.indexOf(INICIO);
+    if (i >= 0) {
+      const f = corrido.indexOf(FIM, i + INICIO.length);
+      if (f < 0) return null;
+      const bytes = Uint8Array.from(atob(corrido.slice(i + INICIO.length, f)), (c) => c.charCodeAt(0));
+      dados = JSON.parse(new TextDecoder().decode(await transformar(bytes, new DecompressionStream('gzip'))));
+    } else {
+      dados = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+    }
+    return Array.isArray(dados?.pacientes) ? migrar(dados) : null;
+  } catch {
+    return null;
+  }
+}
+
+__exp.backupEmTexto = backupEmTexto; __exp.lerBackupTexto = lerBackupTexto;
 });
 
 __def('js/core/evolucao.js', (__exp, __req) => {
@@ -2910,368 +3329,6 @@ const ROTULO_REVISAO = __exp.ROTULO_REVISAO = {
 __exp.DIETAS = DIETAS; __exp.CUIDADOS = CUIDADOS; __exp.CATEGORIAS_MED = CATEGORIAS_MED; __exp.ATALHOS = ATALHOS; __exp.PACOTES_CIRURGIA = PACOTES_CIRURGIA; __exp.HORARIOS = HORARIOS; __exp.ROTULO_REVISAO = ROTULO_REVISAO; __exp.med = med; __exp.buscarAtalhos = buscarAtalhos; __exp.diaATB = diaATB; __exp.prescricaoVazia = prescricaoVazia; __exp.prescricaoPre = prescricaoPre; __exp.prescricaoPos = prescricaoPos; __exp.substituirAlergiasRx = substituirAlergiasRx; __exp.prescricaoPacote = prescricaoPacote; __exp.linhaMed = linhaMed; __exp.recomendacoes = recomendacoes; __exp.textoPrescricao = textoPrescricao; __exp.diferencasPrescricao = diferencasPrescricao; __exp.checarAlergia = checarAlergia; __exp.descreverAlergia = descreverAlergia; __exp.alertasAlergia = alertasAlergia; __exp.horariosSugeridos = horariosSugeridos; __exp.quebrarDose = quebrarDose; __exp.camposTasy = camposTasy; __exp.itensTasy = itensTasy; __exp.revisarPrescricao = revisarPrescricao;
 });
 
-__def('js/core/store.js', (__exp, __req) => {
-const { LIXEIRA_DIAS, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, ZOOM } = __req('js/core/config.js');
-const { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid, validaISO } = __req('js/core/util.js');
-
-const CHAVE_STORAGE = __exp.CHAVE_STORAGE = 'prontuario-rapido:v1';
-const VERSAO = __exp.VERSAO = 1;
-
-function configPadrao() {
-  return {
-    local: 'HP',
-    zoom: ZOOM.padrao,
-    tema: 'claro',
-    iaProvedor: 'gemini',
-    iaChave: '',
-    iaChaveOpenAI: '',
-    iaModelo: MODELO_IA_PADRAO,
-    iaModeloOpenAI: MODELO_OPENAI_PADRAO,
-    pinHash: '',
-    ultimoPaciente: null,
-  };
-}
-
-function estadoVazio() {
-  return { versao: VERSAO, pacientes: [], historico: [], modelosUsuario: [], prescricoesFavoritas: [], config: configPadrao(), semeadoEm: null };
-}
-
-function novoPaciente(dados = {}, agora = new Date()) {
-  const iso = agora.toISOString();
-  return {
-    id: uid(),
-    nome: '',
-    leito: '',
-    idade: '',
-    sexo: '',
-    peso: '',
-    diagnostico: '',
-    cirurgia: '',
-    dataCirurgia: '',
-    dataInternacao: '',
-    alergias: '',
-    comorbidades: '',
-    pendencias: [],
-    altaPrevista: '',
-    labs: [],
-    status: 'ativo',
-    statusAnterior: null,
-    lixeiraEm: null,
-    altaEm: null,
-    criadoEm: iso,
-    atualizadoEm: iso,
-    resumo: { texto: '', organizado: '' },
-    evolucao: null,
-    prescricao: null,
-    encaminhamento: null,
-    rascunhos: { evolucao: {}, prescricao: {} },
-    ...dados,
-  };
-}
-
-const STATUS_VALIDOS = new Set(['ativo', 'alta', 'lixeira']);
-
-/** Normaliza dados vindos do localStorage/backup sem descartar nada que seja válido. */
-function migrar(bruto) {
-  const base = estadoVazio();
-  if (!bruto || typeof bruto !== 'object') return base;
-  const pacientes = Array.isArray(bruto.pacientes) ? bruto.pacientes : [];
-  const historico = Array.isArray(bruto.historico) ? bruto.historico : [];
-  const config = { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) };
-  if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
-  if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
-  if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
-  const modelosUsuario = Array.isArray(bruto.modelosUsuario) ? bruto.modelosUsuario : [];
-  const prescricoesFavoritas = Array.isArray(bruto.prescricoesFavoritas) ? bruto.prescricoesFavoritas : [];
-  return {
-    versao: VERSAO,
-    semeadoEm: bruto.semeadoEm ?? null,
-    config,
-    modelosUsuario: modelosUsuario
-      .filter((m) => m && typeof m === 'object' && m.id && String(m.titulo || '').trim())
-      .map((m) => ({ id: String(m.id), titulo: String(m.titulo).trim(), texto: String(m.texto || '') })),
-    prescricoesFavoritas: prescricoesFavoritas
-      .filter((f) => f && typeof f === 'object' && f.id && String(f.titulo || '').trim() && f.rx),
-    pacientes: pacientes
-      .filter((p) => p && typeof p === 'object' && p.id)
-      .map((p) => {
-        const n = novoPaciente({}, new Date(p.criadoEm || Date.now()));
-        const out = { ...n, ...p };
-        if (!STATUS_VALIDOS.has(out.status)) out.status = 'ativo';
-        if (!Array.isArray(out.pendencias)) out.pendencias = [];
-        if (!Array.isArray(out.labs)) out.labs = [];
-        if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
-        const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
-        out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
-        if (validaISO(r.aberto)) out.rascunhos.aberto = r.aberto;
-        return out;
-      }),
-    historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
-  };
-}
-
-/** Dias desde que foi para a lixeira (data local). */
-function diasNaLixeira(p, hoje = hojeISO()) {
-  if (!p.lixeiraEm) return 0;
-  return diasEntre(hojeISO(new Date(p.lixeiraEm)), hoje) ?? 0;
-}
-
-function diasParaApagar(p, hoje = hojeISO()) {
-  return Math.max(0, LIXEIRA_DIAS - diasNaLixeira(p, hoje));
-}
-
-/** Remove da lixeira o que está lá há LIXEIRA_DIAS dias ou mais (com o histórico do paciente). */
-function purgarLixeira(estado, hoje = hojeISO()) {
-  const remover = new Set(
-    estado.pacientes
-      .filter((p) => p.status === 'lixeira' && diasNaLixeira(p, hoje) >= LIXEIRA_DIAS)
-      .map((p) => p.id),
-  );
-  if (!remover.size) return 0;
-  estado.pacientes = estado.pacientes.filter((p) => !remover.has(p.id));
-  estado.historico = estado.historico.filter((h) => !remover.has(h.pacienteId));
-  return remover.size;
-}
-
-function temResumo(p) {
-  return Boolean((p.resumo?.texto || '').trim() || (p.resumo?.organizado || '').trim());
-}
-
-function evoluidoHoje(estado, pacienteId, hoje = hojeISO()) {
-  return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'evolucao' && h.dia === hoje);
-}
-
-function prescritoHoje(estado, pacienteId, hoje = hojeISO()) {
-  return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'prescricao' && h.dia === hoje);
-}
-
-/** Dia de internação (1º DIH no dia da internação). null se dataInternacao não informada. */
-function diasInternacao(p, hoje = hojeISO()) {
-  const n = diasEntre(p?.dataInternacao, hoje);
-  if (n === null || n < 0) return null;
-  return n + 1;
-}
-
-const FILTROS = __exp.FILTROS = [
-  { id: 'todos', rotulo: 'Todos' },
-  { id: 'posop', rotulo: 'Pós-operatório' },
-  { id: 'alergia', rotulo: 'Com alergia' },
-  { id: 'semResumo', rotulo: 'Sem resumo' },
-  { id: 'plantao', rotulo: 'Lista do plantão' },
-  { id: 'altas', rotulo: 'Históricos (altas)' },
-  { id: 'lixeira', rotulo: 'Lixeira' },
-];
-
-const porNome = (a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' });
-
-function filtrarPacientes(pacientes, filtro, hoje = hojeISO()) {
-  const ativos = pacientes.filter((p) => p.status === 'ativo');
-  switch (filtro) {
-    case 'posop':
-      return ativos.filter((p) => calcDPO(p.dataCirurgia, hoje) !== null).sort(porNome);
-    case 'alergia':
-      return ativos.filter((p) => temAlergia(p.alergias)).sort(porNome);
-    case 'semResumo':
-      return ativos.filter((p) => !temResumo(p)).sort(porNome);
-    case 'plantao':
-      return [...ativos].sort((a, b) => compararLeito(a.leito, b.leito) || porNome(a, b));
-    case 'altas':
-      return pacientes
-        .filter((p) => p.status === 'alta')
-        .sort((a, b) => String(b.altaEm).localeCompare(String(a.altaEm)));
-    case 'lixeira':
-      return pacientes
-        .filter((p) => p.status === 'lixeira')
-        .sort((a, b) => String(b.lixeiraEm).localeCompare(String(a.lixeiraEm)));
-    default:
-      return [...ativos].sort(porNome);
-  }
-}
-
-function contagens(pacientes, hoje = hojeISO()) {
-  return Object.fromEntries(FILTROS.map((f) => [f.id, filtrarPacientes(pacientes, f.id, hoje).length]));
-}
-
-function historicoDe(estado, pacienteId) {
-  return estado.historico
-    .filter((h) => h.pacienteId === pacienteId)
-    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
-}
-
-function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia, ateODia } = {}) {
-  return (
-    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia) && (!ateODia || h.dia <= ateODia)) || null
-  );
-}
-
-/** Acrescenta uma entrada ao histórico (nunca expira). */
-function adicionarHistorico(estado, entrada, agora = new Date()) {
-  const iso = agora.toISOString();
-  const item = {
-    id: uid(),
-    dia: hojeISO(agora),
-    criadoEm: iso,
-    atualizadoEm: iso,
-    meta: {},
-    ...entrada,
-  };
-  estado.historico.push(item);
-  return item;
-}
-
-/** Salvar de novo no mesmo dia atualiza a mesma entrada preservando a versão anterior (nunca sobrescreve silenciosamente). */
-function salvarDiario(estado, entrada, agora = new Date()) {
-  const dia = entrada.dia || hojeISO(agora);
-  const existente = estado.historico.find(
-    (h) => h.pacienteId === entrada.pacienteId && h.tipo === entrada.tipo && h.dia === dia,
-  );
-  if (existente) {
-    if (existente.texto && entrada.texto && existente.texto !== entrada.texto) {
-      existente.versoes ||= [];
-      existente.versoes.unshift({
-        salvoEm: existente.atualizadoEm || existente.criadoEm,
-        texto: existente.texto,
-      });
-      if (existente.versoes.length > 20) existente.versoes.length = 20;
-    }
-    Object.assign(existente, entrada, { dia, atualizadoEm: agora.toISOString() });
-    return { item: existente, atualizado: true };
-  }
-  return { item: adicionarHistorico(estado, { ...entrada, dia }, agora), atualizado: false };
-}
-
-function removerHistorico(estado, id) {
-  const antes = estado.historico.length;
-  estado.historico = estado.historico.filter((h) => h.id !== id);
-  return antes !== estado.historico.length;
-}
-
-function moverParaLixeira(p, agora = new Date()) {
-  if (p.status === 'lixeira') return;
-  p.statusAnterior = p.status;
-  p.status = 'lixeira';
-  p.lixeiraEm = agora.toISOString();
-}
-
-function restaurarDaLixeira(p) {
-  p.status = p.statusAnterior === 'alta' ? 'alta' : 'ativo';
-  p.statusAnterior = null;
-  p.lixeiraEm = null;
-}
-
-function excluirDefinitivo(estado, id) {
-  estado.pacientes = estado.pacientes.filter((p) => p.id !== id);
-  estado.historico = estado.historico.filter((h) => h.pacienteId !== id);
-}
-
-/** Alertas clínicos objetivos calculados apenas com dados existentes do paciente. */
-function alertasClinicos(p, hoje = hojeISO()) {
-  const out = [];
-  if (!String(p.alergias || '').trim()) out.push({ nivel: 'ambar', texto: 'Alergias não informadas' });
-  if (!String(p.peso || '').trim()) out.push({ nivel: 'ambar', texto: 'Peso não informado' });
-  const dpo = calcDPO(p.dataCirurgia, hoje);
-  const meds = p.prescricao?.meds || [];
-  if (dpo !== null && dpo >= 2 && meds.some((m) => /cefazolina.*profilax/i.test(normalizar(m.nome)))) {
-    out.push({ nivel: 'vermelho', texto: `ATB profilático em ${dpo}º DPO (> 24h): avaliar suspensão` });
-  }
-  if (dpo !== null && dpo >= 3 && p.evolucao?.dia === hoje && p.evolucao?.escolhas?.evacuacao === 'ausente') {
-    out.push({ nivel: 'ambar', texto: `${dpo}º DPO sem evacuação` });
-  }
-  return out;
-}
-
-/** Próximo paciente ativo ordenado por leito, priorizando quem ainda não tem evolução hoje. */
-function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
-  const ativos = (estado?.pacientes || []).filter((p) => p.status === 'ativo' && p.id !== atualId).sort(compararLeito);
-  if (!ativos.length) return { proximo: null, faltam: 0 };
-  const semEvolucao = ativos.filter((p) => !evoluidoHoje(estado, p.id, hoje));
-  return { proximo: semEvolucao[0] || ativos[0], faltam: semEvolucao.length };
-}
-
-/**
- * Persistência em localStorage com gravação adiada (debounce) e eventos de status
- * para a barra superior ("Salvando…", "Salvo às HH:MM", erro de armazenamento).
- */
-function storageSeguro() {
-  try {
-    const s = globalThis.localStorage;
-    const k = '__pr_test';
-    s.setItem(k, '1');
-    s.removeItem(k);
-    return s;
-  } catch {
-    const mem = new Map();
-    return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
-  }
-}
-
-class Store {
-  constructor({ storage = storageSeguro(), chave = CHAVE_STORAGE, atraso = 250 } = {}) {
-    this.storage = storage;
-    this.chave = chave;
-    this.atraso = atraso;
-    this.estado = estadoVazio();
-    this.ouvintes = new Set();
-    this.timer = null;
-  }
-
-  carregar() {
-    let bruto = null;
-    try {
-      const txt = this.storage.getItem(this.chave);
-      bruto = txt ? JSON.parse(txt) : null;
-    } catch {
-      bruto = null;
-    }
-    this.estado = migrar(bruto);
-    const removidos = purgarLixeira(this.estado);
-    return { novo: bruto === null, removidos };
-  }
-
-  on(fn) {
-    this.ouvintes.add(fn);
-    return () => this.ouvintes.delete(fn);
-  }
-
-  emitir(status, detalhe) {
-    for (const fn of this.ouvintes) fn(status, detalhe);
-  }
-
-  salvarAgora() {
-    clearTimeout(this.timer);
-    this.timer = null;
-    try {
-      this.storage.setItem(this.chave, JSON.stringify(this.estado));
-      this.emitir('salvo', new Date());
-      return true;
-    } catch (e) {
-      this.emitir('erro', e);
-      return false;
-    }
-  }
-
-  salvar() {
-    this.emitir('salvando');
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.salvarAgora(), this.atraso);
-  }
-
-  paciente(id) {
-    return this.estado.pacientes.find((p) => p.id === id) || null;
-  }
-
-  atualizarPaciente(id, patch) {
-    const p = this.paciente(id);
-    if (!p) return null;
-    Object.assign(p, patch, { atualizadoEm: new Date().toISOString() });
-    this.salvar();
-    return p;
-  }
-}
-
-__exp.CHAVE_STORAGE = CHAVE_STORAGE; __exp.VERSAO = VERSAO; __exp.FILTROS = FILTROS; __exp.configPadrao = configPadrao; __exp.estadoVazio = estadoVazio; __exp.novoPaciente = novoPaciente; __exp.migrar = migrar; __exp.diasNaLixeira = diasNaLixeira; __exp.diasParaApagar = diasParaApagar; __exp.purgarLixeira = purgarLixeira; __exp.temResumo = temResumo; __exp.evoluidoHoje = evoluidoHoje; __exp.prescritoHoje = prescritoHoje; __exp.diasInternacao = diasInternacao; __exp.filtrarPacientes = filtrarPacientes; __exp.contagens = contagens; __exp.historicoDe = historicoDe; __exp.ultimoDoTipo = ultimoDoTipo; __exp.adicionarHistorico = adicionarHistorico; __exp.salvarDiario = salvarDiario; __exp.removerHistorico = removerHistorico; __exp.moverParaLixeira = moverParaLixeira; __exp.restaurarDaLixeira = restaurarDaLixeira; __exp.excluirDefinitivo = excluirDefinitivo; __exp.alertasClinicos = alertasClinicos; __exp.proximoPacienteVisita = proximoPacienteVisita; __exp.Store = Store;
-});
-
 __def('js/core/seed.js', (__exp, __req) => {
 const { escolhasPadrao, montarEvolucao, rascunhoEvolucao } = __req('js/core/evolucao.js');
 const { prescricaoPos, prescricaoPre } = __req('js/core/prescricao.js');
@@ -4200,8 +4257,8 @@ function toast(msg, tipo = 'ok', ms = 2600) {
 }
 
 /** Copia texto já limpo para o Tasy. Fallback para http em rede local (sem clipboard API). */
-async function copiar(texto, { aviso = 'Copiado' } = {}) {
-  const limpo = paraTasy(texto, { markdown: false });
+async function copiar(texto, { aviso = 'Copiado', bruto = false } = {}) {
+  const limpo = bruto ? texto : paraTasy(texto, { markdown: false });
   let ok = false;
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -8003,12 +8060,13 @@ __exp.renderPaciente = renderPaciente;
 
 __def('js/main.js', (__exp, __req) => {
 const { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, MODELOS_IA_POR_PROVEDOR, PROVEDORES_IA, ZOOM } = __req('js/core/config.js');
+const { backupEmTexto, lerBackupTexto } = __req('js/core/backup.js');
 const { semear } = __req('js/core/seed.js');
-const { Store, migrar } = __req('js/core/store.js');
+const { Store } = __req('js/core/store.js');
 const { fmtData, fmtHora, hojeISO, normalizar, somarDias } = __req('js/core/util.js');
 const { ABAS, app } = __req('js/ui/app.js');
 const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
-const { anexar, botao, campo, confirmar, escolhas, h, icone, limpar, modal, toast } = __req('js/ui/dom.js');
+const { anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, toast } = __req('js/ui/dom.js');
 const { renderLista } = __req('js/ui/lista.js');
 const { renderPaciente } = __req('js/ui/paciente.js');
 
@@ -8360,7 +8418,7 @@ function renderTopo() {
     ),
     h('div', { class: `busca${buscaAbertaMobile ? ' aberta' : ''}`, role: 'search' }, icone('busca'), busca, h('kbd', null, '/'), listaBusca),
     h('div', { class: 'medico' }, h('strong', null, MEDICO.nome), h('span', null, `${MEDICO.crm} · ${MEDICO.especialidade}`)),
-    statusSalvo,
+    store.persistente ? statusSalvo : null,
     h(
       'div',
       { class: 'ferramentas' },
@@ -8421,6 +8479,15 @@ function renderTopo() {
           botao('Voltar para hoje', { classe: 'pequeno', id: 'btn-voltar-hoje', onClick: () => app.definirDataTrabalho(null) }),
         )
       : null,
+    store.persistente
+      ? null
+      : h(
+          'div',
+          { class: 'faixa-preparo faixa-memoria', role: 'status' },
+          icone('alerta'),
+          h('strong', null, 'Nada fica salvo ao fechar'),
+          botao('Backup', { classe: 'pequeno', id: 'btn-backup-rapido', onClick: abrirBackupRapido }),
+        ),
   ]);
 }
 
@@ -8452,57 +8519,77 @@ function baixarBackup() {
   }, 500);
 }
 
-async function importarBackup(arquivo) {
-  let dados;
-  try {
-    dados = JSON.parse(await arquivo.text());
-  } catch {
-    toast('Arquivo inválido.', 'erro');
-    return;
-  }
-  const novo = migrar(dados);
+async function aplicarBackup(novo) {
   const ok = await confirmar({
-    titulo: 'Importar backup',
-    texto: `Substituir os dados deste navegador por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
+    titulo: 'Restaurar backup',
+    texto: `Substituir os dados atuais por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
     ok: 'Substituir',
     perigo: true,
   });
   if (!ok) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
   store.estado = novo;
   store.salvarAgora();
-  async function exigirPin() {
-  if (!app.config.pinHash) return;
-  const esperado = decodeURIComponent(escape(atob(app.config.pinHash)));
-  while (true) {
-    const inp = h('input', { type: 'password', inputmode: 'numeric', placeholder: 'Digite o PIN', id: 'pin-desbloqueio' });
-    let erroMsg = h('span', { class: 'alergia-texto' });
-    const ok = await modal({
-      titulo: 'Tela bloqueada (LGPD)',
-      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Informe seu PIN para acessar os dados dos pacientes.'), inp, erroMsg),
-      acoes: [
-        {
-          rotulo: 'Desbloquear',
-          valor: true,
-          classe: 'primario',
-          submit: true,
-          validar: () => {
-            if (inp.value === esperado) return true;
-            erroMsg.textContent = 'PIN incorreto.';
-            inp.select();
-            return false;
-          },
-        },
-      ],
-      aoAbrir: () => inp.focus(),
-    });
-    if (ok) break;
-  }
-}
-
-aplicarAparencia();
+  aplicarAparencia();
   renderTopo();
   app.navegar('#/lista/todos');
-  toast('Backup importado.');
+  toast('Backup restaurado.');
+}
+
+async function importarBackup(arquivo) {
+  const novo = await lerBackupTexto(await arquivo.text());
+  if (novo) await aplicarBackup(novo);
+  else toast('Arquivo inválido.', 'erro');
+}
+
+// O texto já vem pronto: no celular a cópia só é aceita colada ao toque no botão.
+async function copiarBackup(textoPronto) {
+  const texto = await textoPronto;
+  if (await copiar(texto, { bruto: true, aviso: 'Backup copiado. Cole no app de notas e guarde.' })) return;
+  const area = h('textarea', { readonly: true, rows: 6, id: 'backup-manual', spellcheck: 'false' });
+  area.value = texto;
+  await modal({
+    titulo: 'Copie o backup',
+    corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Toque e segure no texto, escolha Selecionar tudo e depois Copiar.'), area),
+    aoAbrir: () => area.select(),
+  });
+}
+
+async function colarBackup() {
+  const area = h('textarea', { rows: 6, id: 'backup-texto', spellcheck: 'false', autocomplete: 'off', placeholder: 'Toque e segure aqui e escolha Colar' });
+  const ok = await modal({
+    titulo: 'Colar backup',
+    corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Cole o texto inteiro do backup (começa com PRONTUARIO-BACKUP e termina com :FIM).'), area),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Restaurar', valor: true, classe: 'primario', submit: true },
+    ],
+    aoAbrir: () => area.focus(),
+  });
+  if (!ok) return;
+  const novo = await lerBackupTexto(area.value);
+  if (novo) await aplicarBackup(novo);
+  else toast('Esse texto não é um backup inteiro. Copie de novo, do começo ao :FIM.', 'erro', 6000);
+}
+
+async function abrirBackupRapido() {
+  const pronto = backupEmTexto(app.estado);
+  const r = await modal({
+    titulo: 'Backup',
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      h('p', null, 'Aqui no Claude nada fica salvo quando você fecha.'),
+      h('p', { class: 'dica' }, 'Antes de sair: Copiar backup e colar no app de notas. Ao voltar: copiar esse texto das notas e tocar em Colar backup.'),
+    ),
+    acoes: [
+      { rotulo: 'Fechar', valor: null },
+      { rotulo: 'Colar backup', valor: 'colar' },
+      { rotulo: 'Copiar backup', valor: 'copiar', classe: 'primario' },
+    ],
+  });
+  if (r === 'copiar') await copiarBackup(pronto);
+  else if (r === 'colar') await colarBackup();
 }
 
 async function abrirConfiguracoes() {
@@ -8547,6 +8634,7 @@ async function abrirConfiguracoes() {
   });
   const removerPin = c.pinHash ? h('input', { type: 'checkbox', id: 'cfg-remover-pin' }) : null;
 
+  const backupPronto = backupEmTexto(app.estado);
   const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
   arquivo.addEventListener('change', () => arquivo.files[0] && importarBackup(arquivo.files[0]));
   const corpo = h(
@@ -8562,12 +8650,20 @@ async function abrirConfiguracoes() {
     h('div', { class: 'campos' }, campo('Chave Google Gemini', chaveGemini), campo('Modelo Gemini', modeloGemini)),
     h('div', { class: 'campos' }, campo('Chave OpenAI / Codex', chaveOpenAI), campo('Modelo OpenAI / Codex', modeloOpenAI)),
     h('h3', null, 'Backup dos dados'),
-    h('p', { class: 'dica' }, 'Os dados ficam só neste navegador (localStorage). Exporte um backup de vez em quando.'),
+    h(
+      'p',
+      { class: 'dica' },
+      store.persistente
+        ? 'Os dados ficam só neste navegador. Faça um backup de vez em quando: copie o texto e guarde no app de notas, ou exporte um arquivo.'
+        : 'Aqui (artefato do Claude) nada fica salvo ao fechar. Antes de sair, copie o backup e cole no app de notas; ao voltar, cole o backup aqui.',
+    ),
     h(
       'div',
       { class: 'acoes' },
-      botao('Exportar backup', { icone: 'baixar', onClick: baixarBackup }),
-      botao('Importar backup', { icone: 'subir', onClick: () => arquivo.click() }),
+      botao('Copiar backup', { icone: 'copiar', id: 'btn-copiar-backup', onClick: () => copiarBackup(backupPronto) }),
+      botao('Colar backup', { icone: 'restaurar', id: 'btn-colar-backup', onClick: colarBackup }),
+      store.persistente ? botao('Exportar arquivo', { icone: 'baixar', onClick: baixarBackup }) : null,
+      store.persistente ? botao('Importar arquivo', { icone: 'subir', onClick: () => arquivo.click() }) : null,
       botao('Adicionar pacientes de teste', {
         icone: 'mais',
         onClick: () => {

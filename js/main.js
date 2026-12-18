@@ -7,12 +7,13 @@ import {
   PROVEDORES_IA,
   ZOOM,
 } from './core/config.js';
+import { backupEmTexto, lerBackupTexto } from './core/backup.js';
 import { semear } from './core/seed.js';
-import { Store, migrar } from './core/store.js';
+import { Store } from './core/store.js';
 import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
 import { ABAS, app } from './ui/app.js';
 import { abrirEdicaoPaciente } from './ui/cabecalho.js';
-import { anexar, botao, campo, confirmar, escolhas, h, icone, limpar, modal, toast } from './ui/dom.js';
+import { anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, toast } from './ui/dom.js';
 import { renderLista } from './ui/lista.js';
 import { renderPaciente } from './ui/paciente.js';
 
@@ -364,7 +365,7 @@ function renderTopo() {
     ),
     h('div', { class: `busca${buscaAbertaMobile ? ' aberta' : ''}`, role: 'search' }, icone('busca'), busca, h('kbd', null, '/'), listaBusca),
     h('div', { class: 'medico' }, h('strong', null, MEDICO.nome), h('span', null, `${MEDICO.crm} · ${MEDICO.especialidade}`)),
-    statusSalvo,
+    store.persistente ? statusSalvo : null,
     h(
       'div',
       { class: 'ferramentas' },
@@ -425,6 +426,15 @@ function renderTopo() {
           botao('Voltar para hoje', { classe: 'pequeno', id: 'btn-voltar-hoje', onClick: () => app.definirDataTrabalho(null) }),
         )
       : null,
+    store.persistente
+      ? null
+      : h(
+          'div',
+          { class: 'faixa-preparo faixa-memoria', role: 'status' },
+          icone('alerta'),
+          h('strong', null, 'Nada fica salvo ao fechar'),
+          botao('Backup', { classe: 'pequeno', id: 'btn-backup-rapido', onClick: abrirBackupRapido }),
+        ),
   ]);
 }
 
@@ -456,57 +466,77 @@ function baixarBackup() {
   }, 500);
 }
 
-async function importarBackup(arquivo) {
-  let dados;
-  try {
-    dados = JSON.parse(await arquivo.text());
-  } catch {
-    toast('Arquivo inválido.', 'erro');
-    return;
-  }
-  const novo = migrar(dados);
+async function aplicarBackup(novo) {
   const ok = await confirmar({
-    titulo: 'Importar backup',
-    texto: `Substituir os dados deste navegador por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
+    titulo: 'Restaurar backup',
+    texto: `Substituir os dados atuais por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
     ok: 'Substituir',
     perigo: true,
   });
   if (!ok) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
   store.estado = novo;
   store.salvarAgora();
-  async function exigirPin() {
-  if (!app.config.pinHash) return;
-  const esperado = decodeURIComponent(escape(atob(app.config.pinHash)));
-  while (true) {
-    const inp = h('input', { type: 'password', inputmode: 'numeric', placeholder: 'Digite o PIN', id: 'pin-desbloqueio' });
-    let erroMsg = h('span', { class: 'alergia-texto' });
-    const ok = await modal({
-      titulo: 'Tela bloqueada (LGPD)',
-      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Informe seu PIN para acessar os dados dos pacientes.'), inp, erroMsg),
-      acoes: [
-        {
-          rotulo: 'Desbloquear',
-          valor: true,
-          classe: 'primario',
-          submit: true,
-          validar: () => {
-            if (inp.value === esperado) return true;
-            erroMsg.textContent = 'PIN incorreto.';
-            inp.select();
-            return false;
-          },
-        },
-      ],
-      aoAbrir: () => inp.focus(),
-    });
-    if (ok) break;
-  }
-}
-
-aplicarAparencia();
+  aplicarAparencia();
   renderTopo();
   app.navegar('#/lista/todos');
-  toast('Backup importado.');
+  toast('Backup restaurado.');
+}
+
+async function importarBackup(arquivo) {
+  const novo = await lerBackupTexto(await arquivo.text());
+  if (novo) await aplicarBackup(novo);
+  else toast('Arquivo inválido.', 'erro');
+}
+
+// O texto já vem pronto: no celular a cópia só é aceita colada ao toque no botão.
+async function copiarBackup(textoPronto) {
+  const texto = await textoPronto;
+  if (await copiar(texto, { bruto: true, aviso: 'Backup copiado. Cole no app de notas e guarde.' })) return;
+  const area = h('textarea', { readonly: true, rows: 6, id: 'backup-manual', spellcheck: 'false' });
+  area.value = texto;
+  await modal({
+    titulo: 'Copie o backup',
+    corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Toque e segure no texto, escolha Selecionar tudo e depois Copiar.'), area),
+    aoAbrir: () => area.select(),
+  });
+}
+
+async function colarBackup() {
+  const area = h('textarea', { rows: 6, id: 'backup-texto', spellcheck: 'false', autocomplete: 'off', placeholder: 'Toque e segure aqui e escolha Colar' });
+  const ok = await modal({
+    titulo: 'Colar backup',
+    corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Cole o texto inteiro do backup (começa com PRONTUARIO-BACKUP e termina com :FIM).'), area),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Restaurar', valor: true, classe: 'primario', submit: true },
+    ],
+    aoAbrir: () => area.focus(),
+  });
+  if (!ok) return;
+  const novo = await lerBackupTexto(area.value);
+  if (novo) await aplicarBackup(novo);
+  else toast('Esse texto não é um backup inteiro. Copie de novo, do começo ao :FIM.', 'erro', 6000);
+}
+
+async function abrirBackupRapido() {
+  const pronto = backupEmTexto(app.estado);
+  const r = await modal({
+    titulo: 'Backup',
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      h('p', null, 'Aqui no Claude nada fica salvo quando você fecha.'),
+      h('p', { class: 'dica' }, 'Antes de sair: Copiar backup e colar no app de notas. Ao voltar: copiar esse texto das notas e tocar em Colar backup.'),
+    ),
+    acoes: [
+      { rotulo: 'Fechar', valor: null },
+      { rotulo: 'Colar backup', valor: 'colar' },
+      { rotulo: 'Copiar backup', valor: 'copiar', classe: 'primario' },
+    ],
+  });
+  if (r === 'copiar') await copiarBackup(pronto);
+  else if (r === 'colar') await colarBackup();
 }
 
 async function abrirConfiguracoes() {
@@ -551,6 +581,7 @@ async function abrirConfiguracoes() {
   });
   const removerPin = c.pinHash ? h('input', { type: 'checkbox', id: 'cfg-remover-pin' }) : null;
 
+  const backupPronto = backupEmTexto(app.estado);
   const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
   arquivo.addEventListener('change', () => arquivo.files[0] && importarBackup(arquivo.files[0]));
   const corpo = h(
@@ -566,12 +597,20 @@ async function abrirConfiguracoes() {
     h('div', { class: 'campos' }, campo('Chave Google Gemini', chaveGemini), campo('Modelo Gemini', modeloGemini)),
     h('div', { class: 'campos' }, campo('Chave OpenAI / Codex', chaveOpenAI), campo('Modelo OpenAI / Codex', modeloOpenAI)),
     h('h3', null, 'Backup dos dados'),
-    h('p', { class: 'dica' }, 'Os dados ficam só neste navegador (localStorage). Exporte um backup de vez em quando.'),
+    h(
+      'p',
+      { class: 'dica' },
+      store.persistente
+        ? 'Os dados ficam só neste navegador. Faça um backup de vez em quando: copie o texto e guarde no app de notas, ou exporte um arquivo.'
+        : 'Aqui (artefato do Claude) nada fica salvo ao fechar. Antes de sair, copie o backup e cole no app de notas; ao voltar, cole o backup aqui.',
+    ),
     h(
       'div',
       { class: 'acoes' },
-      botao('Exportar backup', { icone: 'baixar', onClick: baixarBackup }),
-      botao('Importar backup', { icone: 'subir', onClick: () => arquivo.click() }),
+      botao('Copiar backup', { icone: 'copiar', id: 'btn-copiar-backup', onClick: () => copiarBackup(backupPronto) }),
+      botao('Colar backup', { icone: 'restaurar', id: 'btn-colar-backup', onClick: colarBackup }),
+      store.persistente ? botao('Exportar arquivo', { icone: 'baixar', onClick: baixarBackup }) : null,
+      store.persistente ? botao('Importar arquivo', { icone: 'subir', onClick: () => arquivo.click() }) : null,
       botao('Adicionar pacientes de teste', {
         icone: 'mais',
         onClick: () => {

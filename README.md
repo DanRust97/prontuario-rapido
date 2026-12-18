@@ -61,7 +61,9 @@ Use apenas em computador de uso pessoal. O nome do paciente é retirado dos text
 
 ## Privacidade e dados
 
-Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há exportar e importar backup (JSON).
+Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há backup por texto (copiar e colar, compactado, começa com `PRONTUARIO-BACKUP-1:` e termina com `:FIM`) e por arquivo (JSON).
+
+No artefato do Claude não há `localStorage`: o app avisa com uma faixa vermelha e o botão Backup copia e cola os dados. Passo a passo em `COMO-USAR-NO-CLAUDE.txt`.
 
 ## Verificações
 

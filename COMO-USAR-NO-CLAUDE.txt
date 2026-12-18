@@ -1,0 +1,32 @@
+COMO USAR O PRONTUÁRIO RÁPIDO DENTRO DE UM PROJETO DO CLAUDE
+
+1) Coloque no "Conhecimento do projeto" o arquivo prontuario-rapido-claude.html
+   (se o Claude não aceitar .html, use o prontuario-rapido-claude.prompt.txt, que é igual).
+
+2) Cole o texto abaixo em "Instruções do projeto" (uma vez só):
+
+----------------------------------------------------------------------
+Este projeto é o meu app "Prontuário rápido" (Cirurgia Geral, textos para colar no Tasy).
+
+Quando eu escrever "abrir o app":
+- Abra como artefato HTML o arquivo prontuario-rapido-claude.html do conhecimento do projeto (ou o prontuario-rapido-claude.prompt.txt, que tem o mesmo conteúdo).
+- Use o arquivo exatamente como está: copie o arquivo inteiro com a ferramenta de arquivos, sem reescrever, resumir, traduzir, corrigir ou cortar nada.
+- Não explique nada; só abra o app.
+
+Os dados não ficam salvos dentro do artefato. Eu uso o botão "Backup" do próprio app para copiar e colar meus dados. Nunca peça para eu colar o backup na conversa: ele tem dados de pacientes.
+
+Quando eu pedir ajuda com o app, responda em português e em linguagem simples (não sou programador).
+----------------------------------------------------------------------
+
+3) Para abrir, escreva na conversa do projeto:  abrir o app
+
+4) Backup (dentro do Claude nada fica salvo ao fechar):
+   - Antes de fechar: toque em "Backup" (faixa vermelha no topo) > "Copiar backup"
+     e cole o texto no app de notas do celular.
+   - Ao abrir de novo: copie o texto das notas, toque em "Backup" > "Colar backup",
+     cole e toque em "Restaurar".
+   - O texto começa com PRONTUARIO-BACKUP e termina com :FIM. Copie sempre inteiro.
+
+No dia a dia, prefira o app instalado pelo navegador (os dados ficam salvos sozinhos):
+https://danrust97.github.io/prontuario-rapido/
+O mesmo backup funciona para levar os dados do Claude para o app do navegador e vice-versa.

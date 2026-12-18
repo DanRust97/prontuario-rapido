@@ -91,8 +91,8 @@ export function toast(msg, tipo = 'ok', ms = 2600) {
 }
 
 /** Copia texto já limpo para o Tasy. Fallback para http em rede local (sem clipboard API). */
-export async function copiar(texto, { aviso = 'Copiado' } = {}) {
-  const limpo = paraTasy(texto, { markdown: false });
+export async function copiar(texto, { aviso = 'Copiado', bruto = false } = {}) {
+  const limpo = bruto ? texto : paraTasy(texto, { markdown: false });
   let ok = false;
   try {
     if (navigator.clipboard && window.isSecureContext) {
