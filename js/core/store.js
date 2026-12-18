@@ -51,6 +51,7 @@ export function novoPaciente(dados = {}, agora = new Date()) {
     evolucao: null,
     prescricao: null,
     encaminhamento: null,
+    rascunhos: { evolucao: {}, prescricao: {} },
     ...dados,
   };
 }
@@ -87,6 +88,8 @@ export function migrar(bruto) {
         if (!Array.isArray(out.pendencias)) out.pendencias = [];
         if (!Array.isArray(out.labs)) out.labs = [];
         if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
+        const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
+        out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
         return out;
       }),
     historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
@@ -178,12 +181,12 @@ export function contagens(pacientes, hoje = hojeISO()) {
 export function historicoDe(estado, pacienteId) {
   return estado.historico
     .filter((h) => h.pacienteId === pacienteId)
-    .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
 }
 
-export function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia } = {}) {
+export function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia, ateODia } = {}) {
   return (
-    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia)) || null
+    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia) && (!ateODia || h.dia <= ateODia)) || null
   );
 }
 
