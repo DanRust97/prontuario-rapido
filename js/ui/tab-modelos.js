@@ -89,10 +89,21 @@ export function renderModelos(alvo, p) {
               toast('Modelo preenchido de novo com os dados atuais.');
             },
           }),
-          botao('Copiar', { icone: 'copiar', classe: 'primario', onClick: () => copiar(texto.value, { aviso: `${modelo.titulo} copiado` }) }),
-          botao('Imprimir', { icone: 'imprimir', onClick: () => imprimir(modelo.titulo, texto.value) }),
+          botao('Copiar e salvar', {
+            icone: 'copiar',
+            classe: 'pequeno primario',
+            onClick: async () => {
+              if (contarPlaceholders(texto.value)) toast('Atenção: ainda há campos < > a completar.', 'erro', 3500);
+              await copiar(texto.value, { aviso: `${modelo.titulo} copiado e salvo` });
+              adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value });
+              app.salvar();
+            },
+          }),
+          botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(texto.value, { aviso: `${modelo.titulo} copiado` }) }),
+          botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir(modelo.titulo, texto.value) }),
           botao('Salvar no histórico', {
             icone: 'salvar',
+            classe: 'pequeno',
             onClick: () => {
               if (contarPlaceholders(texto.value)) toast('Atenção: ainda há campos < > a completar.', 'erro', 3500);
               adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value });

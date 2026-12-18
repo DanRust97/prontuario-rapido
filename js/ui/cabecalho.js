@@ -203,6 +203,8 @@ function pendencias(p, atualizar) {
   );
 }
 
+let extrasAbertos = false;
+
 export function renderCabecalho(p) {
   const hoje = app.hoje();
   let el;
@@ -213,6 +215,7 @@ export function renderCabecalho(p) {
   const dpo = calcDPO(p.dataCirurgia, hoje);
   const alergico = temAlergia(p.alergias);
   const ativo = p.status === 'ativo';
+  const abertas = (p.pendencias || []).filter((x) => !x.feita).length;
 
   const altaPrevista = h('input', {
     type: 'date',
@@ -226,12 +229,12 @@ export function renderCabecalho(p) {
     },
   });
 
-  const botoes = h('div', { class: 'acoes' });
+  const botoes = h('div', { class: 'acoes acoes-cab' });
   if (p.status === 'lixeira') {
     botoes.append(
       botao('Restaurar da lixeira', {
         icone: 'restaurar',
-        classe: 'primario',
+        classe: 'pequeno primario',
         onClick: () => {
           restaurarDaLixeira(p);
           app.salvar();
@@ -243,42 +246,66 @@ export function renderCabecalho(p) {
     botoes.append(
       botao('Copiar tudo para o Tasy', {
         icone: 'copiar',
-        classe: 'primario',
+        classe: 'pequeno primario',
         titulo: 'Evolução do dia + prescrição',
         onClick: () => copiar(textoTudo(p), { aviso: 'Evolução do dia + prescrição copiadas' }),
       }),
       botao('Editar dados', {
         icone: 'editar',
+        classe: 'pequeno',
         onClick: async () => {
           if (await abrirEdicaoPaciente(p)) app.render();
         },
       }),
-      botao('Mover para a lixeira', { icone: 'lixo', classe: 'perigo', onClick: () => paraLixeira(p) }),
       ativo
-        ? botao('Dar alta', { icone: 'sair', classe: 'vermelho', onClick: () => darAlta(p) })
-        : botao('Reinternar', { icone: 'entrar', classe: 'primario', onClick: () => reinternar(p) }),
+        ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) })
+        : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
+      botao('Mover para a lixeira', { icone: 'lixo', classe: 'pequeno perigo', onClick: () => paraLixeira(p) }),
     );
   }
+
+  const extras = h(
+    'details',
+    {
+      class: 'cab-extras',
+      open: extrasAbertos ? true : null,
+      ontoggle: (e) => (extrasAbertos = e.currentTarget.open),
+    },
+    h(
+      'summary',
+      null,
+      abertas
+        ? h('span', { class: 'etiqueta ambar' }, `${abertas} pendência(s) aberta(s)`)
+        : h('span', { class: 'etiqueta' }, 'Sem pendências abertas'),
+      p.altaPrevista ? h('span', { class: 'etiqueta petroleo' }, `Alta prevista: ${fmtData(p.altaPrevista)}`) : h('span', null, 'Definir alta prevista / pendências'),
+    ),
+    h('div', { class: 'base' }, pendencias(p, atualizar), campo('Alta prevista', altaPrevista)),
+  );
 
   el = h(
     'section',
     { class: 'card cabecalho', 'aria-label': 'Cabeçalho do paciente' },
-    p.status === 'lixeira' ? h('div', { class: 'alerta ambar', style: { marginBottom: '0.7rem' } }, 'Este paciente está na lixeira.') : null,
+    p.status === 'lixeira' ? h('div', { class: 'alerta ambar', style: { marginBottom: '0.55rem' } }, 'Este paciente está na lixeira.') : null,
     h(
       'div',
       { class: 'topo' },
-      h('span', { class: 'nome' }, p.nome || '(sem nome)'),
-      h('span', { class: 'etiqueta' }, `Leito ${p.leito || '-'}`),
-      idadeSexo(p) ? h('span', { class: 'etiqueta' }, idadeSexo(p)) : null,
-      p.peso ? h('span', { class: 'etiqueta' }, `${String(p.peso).replace(/\s*kg$/i, '')} kg`) : null,
-      dpo !== null ? h('span', { class: 'etiqueta petroleo' }, rotuloDPO(dpo)) : null,
-      p.status === 'alta' ? h('span', { class: 'etiqueta verde' }, `ALTA em ${fmtData(p.altaEm)}`) : null,
-      ativo
-        ? evoluidoHoje(app.estado, p.id, hoje)
-          ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje')
-          : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')
-        : null,
-      alergico ? h('span', { class: 'etiqueta alergia' }, icone('alerta'), `ALERGIA: ${textoAlergias(p.alergias)}`) : null,
+      h(
+        'div',
+        { class: 'identidade' },
+        h('span', { class: 'nome' }, p.nome || '(sem nome)'),
+        h('span', { class: 'etiqueta' }, `Leito ${p.leito || '-'}`),
+        idadeSexo(p) ? h('span', { class: 'etiqueta' }, idadeSexo(p)) : null,
+        p.peso ? h('span', { class: 'etiqueta' }, `${String(p.peso).replace(/\s*kg$/i, '')} kg`) : null,
+        dpo !== null ? h('span', { class: 'etiqueta petroleo' }, rotuloDPO(dpo)) : null,
+        p.status === 'alta' ? h('span', { class: 'etiqueta verde' }, `ALTA em ${fmtData(p.altaEm)}`) : null,
+        ativo
+          ? evoluidoHoje(app.estado, p.id, hoje)
+            ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje')
+            : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')
+          : null,
+        alergico ? h('span', { class: 'etiqueta alergia' }, icone('alerta'), `ALERGIA: ${textoAlergias(p.alergias)}`) : null,
+      ),
+      botoes,
     ),
     h(
       'dl',
@@ -288,12 +315,7 @@ export function renderCabecalho(p) {
       item('Alergias', textoAlergias(p.alergias).replace('<alergias>', '[não informado]'), alergico ? 'alergia-texto' : ''),
       item('Comorbidades', p.comorbidades || '[não informado]'),
     ),
-    h(
-      'div',
-      { class: 'base' },
-      pendencias(p, atualizar),
-      h('div', { class: 'pilha' }, campo('Alta prevista', altaPrevista), botoes),
-    ),
+    extras,
   );
   return el;
 }

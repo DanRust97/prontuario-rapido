@@ -365,7 +365,7 @@ kbd {
 .principal {
   grid-area: principal;
   min-width: 0;
-  padding: 1.1rem 1.3rem 3rem;
+  padding: 0.85rem 1.2rem 2.5rem;
 }
 
 .ico {
@@ -416,16 +416,16 @@ h3 {
   border: 1px solid var(--borda);
   border-radius: var(--raio);
   box-shadow: var(--sombra);
-  padding: 1rem 1.1rem;
+  padding: 0.85rem 1rem;
 }
 .card + .card,
 .pilha > * + * {
-  margin-top: 0.9rem;
+  margin-top: 0.7rem;
 }
 .card > h2,
 .card > h3,
 .card > header {
-  margin-bottom: 0.7rem;
+  margin-bottom: 0.55rem;
 }
 .card > header {
   display: flex;
@@ -582,18 +582,19 @@ h3 {
 .opcoes {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
 }
 .opcao {
   border: 1.5px solid var(--borda-forte);
   background: var(--superficie);
   color: var(--texto);
   border-radius: 999px;
-  padding: 0.35rem 0.75rem;
+  padding: 0.28rem 0.65rem;
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   cursor: pointer;
   text-align: left;
+  transition: background 0.1s, border-color 0.1s;
 }
 .opcao:hover {
   border-color: var(--petroleo);
@@ -607,11 +608,11 @@ h3 {
   color: #062a31;
 }
 .grupo-opcao + .grupo-opcao {
-  margin-top: 0.65rem;
+  margin-top: 0.45rem;
 }
 .grupo-opcao > .rotulo {
   display: block;
-  margin-bottom: 0.3rem;
+  margin-bottom: 0.2rem;
 }
 
 .pilulas {
@@ -781,19 +782,35 @@ details.secao[open] > summary {
 .cartao-paciente {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.4rem;
   text-align: left;
   border: 1px solid var(--borda);
   border-left: 5px solid var(--petroleo);
   border-radius: var(--raio);
   background: var(--superficie);
   box-shadow: var(--sombra);
-  padding: 0.85rem 1rem;
+  padding: 0.8rem 0.95rem;
   color: var(--texto);
   text-decoration: none;
+  transition: border-color 0.12s, transform 0.12s;
 }
-a.cartao-paciente:hover {
+.cartao-paciente:hover {
   border-color: var(--petroleo);
+}
+.cartao-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  color: inherit;
+  text-decoration: none;
+}
+.cartao-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-top: 0.45rem;
+  margin-top: auto;
+  border-top: 1px dashed var(--borda);
 }
 .cartao-paciente.com-alergia {
   border-left-color: var(--vermelho);
@@ -850,30 +867,44 @@ a.cartao-paciente:hover {
 /* ------------------------------ Cabeçalho do paciente ------------------------------ */
 
 .cabecalho {
-  border-top: 5px solid var(--petroleo);
+  border-top: 4px solid var(--petroleo);
+  padding: 0.65rem 0.95rem;
 }
 .cabecalho .topo {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem 0.6rem;
+  justify-content: space-between;
+  gap: 0.4rem 0.8rem;
+}
+.cabecalho .identidade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+  min-width: 0;
 }
 .cabecalho .nome {
-  font-size: 1.3rem;
+  font-size: 1.15rem;
   font-weight: 700;
-  margin-right: 0.3rem;
+  margin-right: 0.25rem;
+}
+.cabecalho .acoes-cab {
+  margin-left: auto;
 }
 .cabecalho dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: 0.35rem 1.2rem;
-  margin: 0.75rem 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 0;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--borda);
 }
 .cabecalho dl div {
   min-width: 0;
 }
 .cabecalho dt {
-  font-size: 0.75rem;
+  font-size: 0.68rem;
   font-weight: 700;
   color: var(--texto-suave);
   text-transform: uppercase;
@@ -881,8 +912,36 @@ a.cartao-paciente:hover {
 }
 .cabecalho dd {
   margin: 0;
+  font-size: 0.86rem;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.cab-extras {
+  margin-top: 0.45rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed var(--borda);
+}
+.cab-extras > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--texto-suave);
+}
+.cab-extras > summary::before {
+  content: '▸';
+  color: var(--petroleo);
+  transition: transform 0.15s;
+}
+.cab-extras[open] > summary::before {
+  transform: rotate(90deg);
+}
+.cab-extras[open] > summary {
+  margin-bottom: 0.5rem;
 }
 .pendencias {
   list-style: none;
@@ -909,35 +968,43 @@ a.cartao-paciente:hover {
 }
 .cabecalho .base {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.8rem 1.2rem;
-  align-items: end;
-  border-top: 1px dashed var(--borda);
-  padding-top: 0.75rem;
+  grid-template-columns: 1fr minmax(11rem, 15rem);
+  gap: 0.7rem 1.1rem;
+  align-items: start;
 }
 .abas {
   display: flex;
-  gap: 0.3rem;
+  gap: 0.25rem;
   overflow-x: auto;
-  margin: 0.9rem 0;
-  padding-bottom: 0.15rem;
+  scrollbar-width: none;
+  margin: 0.6rem 0 0.75rem;
+  padding: 0.25rem;
+  background: var(--superficie-2);
+  border: 1px solid var(--borda);
+  border-radius: 14px;
 }
 .abas a {
-  padding: 0.45rem 0.9rem;
-  border-radius: 999px;
+  padding: 0.38rem 0.85rem;
+  border-radius: 10px;
   text-decoration: none;
   color: var(--texto-suave);
   font-weight: 700;
+  font-size: 0.9rem;
   white-space: nowrap;
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
+  transition: background 0.12s, color 0.12s;
 }
 .abas a:hover {
-  border-color: var(--borda-forte);
+  background: var(--superficie);
+  color: var(--texto);
 }
 .abas a[aria-current='page'] {
-  background: var(--petroleo-suave);
-  color: var(--petroleo-forte);
+  background: var(--petroleo);
+  color: #fff;
   border-color: var(--petroleo);
+}
+:root[data-tema='escuro'] .abas a[aria-current='page'] {
+  color: #062a31;
 }
 
 /* ------------------------------ Prescrição ------------------------------ */
@@ -1162,13 +1229,13 @@ dialog.modal footer {
 .toasts {
   position: fixed;
   z-index: 100;
-  left: 50%;
-  bottom: 1.2rem;
-  transform: translateX(-50%);
+  right: 1.1rem;
+  bottom: 1.1rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  align-items: center;
+  align-items: flex-end;
+  max-width: min(24rem, calc(100vw - 1.5rem));
   pointer-events: none;
 }
 .toast {
@@ -1283,6 +1350,13 @@ dialog.modal footer {
   }
   .cabecalho .base {
     grid-template-columns: 1fr;
+  }
+  .cabecalho .acoes-cab {
+    margin-left: 0;
+  }
+  .toasts {
+    right: 0.75rem;
+    bottom: 4.8rem;
   }
   .tabela-plantao thead {
     display: none;

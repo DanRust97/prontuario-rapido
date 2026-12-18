@@ -373,8 +373,30 @@ export function renderEvolucao(alvo, p) {
   const acoes = h(
     'div',
     { class: 'acoes' },
+    botao('Copiar e salvar', {
+      icone: 'copiar',
+      classe: 'pequeno primario',
+      titulo: 'Copia para o Tasy e salva no histórico em 1 clique',
+      disabled: !ativo,
+      onClick: async () => {
+        await copiar(saida.value, { aviso: 'Evolução copiada e salva' });
+        salvar({ silencioso: true });
+        app.render();
+      },
+    }),
+    botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Evolução copiada' }) }),
+    botao('Salvar no histórico', {
+      icone: 'salvar',
+      classe: 'pequeno',
+      onClick: () => {
+        salvar();
+        app.render();
+      },
+      disabled: !ativo,
+    }),
     botao('Repetir evolução anterior', {
       icone: 'repetir',
+      classe: 'pequeno',
       titulo: 'Mesmas escolhas; data e DPO de hoje',
       onClick: () => {
         const ant = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
@@ -399,6 +421,7 @@ export function renderEvolucao(alvo, p) {
     }),
     botao('Montar sem IA', {
       icone: 'evolucao',
+      classe: 'pequeno',
       onClick: () => {
         ev.checar = [];
         mudou();
@@ -406,15 +429,6 @@ export function renderEvolucao(alvo, p) {
       },
     }),
     btnIA,
-    botao('Copiar', { icone: 'copiar', classe: 'primario', onClick: () => copiar(saida.value, { aviso: 'Evolução copiada' }) }),
-    botao('Salvar no histórico', {
-      icone: 'salvar',
-      onClick: () => {
-        salvar();
-        app.render();
-      },
-      disabled: !ativo,
-    }),
   );
 
   atualizarSaida({ manterManual: true });

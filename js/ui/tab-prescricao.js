@@ -154,8 +154,7 @@ export function renderPrescricao(alvo, p) {
   const cardBase = h(
     'section',
     { class: 'card' },
-    h('div', { class: 'campos' }, campo('Dieta', h('div', { class: 'pilha' }, dieta, dietaTexto)), campo('Hidratação / soluções', hidratacao)),
-    h('div', { style: { marginTop: '0.65rem' } }, campo('Uso contínuo do paciente', usoContinuo, { dica: 'Vai para USO CONTÍNUO DO PACIENTE (Tasy: Medicamentos em uso, Uso contínuo: Confirma).' })),
+    h('div', { class: 'pilha' }, campo('Dieta', h('div', { class: 'pilha' }, dieta, dietaTexto)), campo('Hidratação / soluções', hidratacao), campo('Uso contínuo do paciente', usoContinuo, { dica: 'Vai para USO CONTÍNUO DO PACIENTE (Tasy: Medicamentos em uso, Uso contínuo: Confirma).' })),
   );
 
   /* ---------- medicações ---------- */
@@ -370,7 +369,7 @@ export function renderPrescricao(alvo, p) {
     );
   }
 
-  const salvarRx = () => {
+  const salvarRx = ({ silencioso = false } = {}) => {
     adicionarHistorico(app.estado, {
       pacienteId: p.id,
       pacienteNome: p.nome,
@@ -380,12 +379,12 @@ export function renderPrescricao(alvo, p) {
       meta: { rx: structuredClone({ ...rx, lancados: { dia: '', itens: {} } }) },
     });
     app.salvar();
-    toast('Prescrição salva no histórico.');
+    if (!silencioso) toast('Prescrição salva no histórico.');
   };
 
   const cardSaida = h(
     'section',
-    { class: 'card' },
+    { class: 'card', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
     h(
       'header',
       null,
@@ -393,8 +392,16 @@ export function renderPrescricao(alvo, p) {
       h(
         'div',
         { class: 'acoes' },
-        botao('Copiar', { icone: 'copiar', classe: 'primario', onClick: () => copiar(saida.value, { aviso: 'Prescrição copiada' }) }),
-        botao('Salvar no histórico', { icone: 'salvar', onClick: salvarRx }),
+        botao('Copiar e salvar', {
+          icone: 'copiar',
+          classe: 'pequeno primario',
+          onClick: async () => {
+            await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
+            salvarRx({ silencioso: true });
+          },
+        }),
+        botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Prescrição copiada' }) }),
+        botao('Salvar no histórico', { icone: 'salvar', classe: 'pequeno', onClick: () => salvarRx() }),
       ),
     ),
     saida,

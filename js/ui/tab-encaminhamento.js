@@ -117,12 +117,28 @@ export function renderEncaminhamento(alvo, p) {
         h(
           'div',
           { class: 'acoes', style: { marginBottom: '0.7rem' } },
-          botao('Montar', { icone: 'encaminhamento', onClick: () => (montar(), toast('Encaminhamento montado.')) }),
+          botao('Montar', { icone: 'encaminhamento', classe: 'pequeno', onClick: () => (montar(), toast('Encaminhamento montado.')) }),
           btnIA,
-          botao('Copiar', { icone: 'copiar', classe: 'primario', onClick: () => copiar(saida.value, { aviso: 'Encaminhamento copiado' }) }),
-          botao('Imprimir', { icone: 'imprimir', onClick: () => imprimir('Encaminhamento', saida.value) }),
+          botao('Copiar e salvar', {
+            icone: 'copiar',
+            classe: 'pequeno primario',
+            onClick: async () => {
+              await copiar(saida.value, { aviso: 'Encaminhamento copiado e salvo' });
+              adicionarHistorico(app.estado, {
+                pacienteId: p.id,
+                pacienteNome: p.nome,
+                tipo: 'encaminhamento',
+                titulo: `Encaminhamento - ${nomeEspecialidade(enc)}`,
+                texto: saida.value,
+              });
+              app.salvar();
+            },
+          }),
+          botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Encaminhamento copiado' }) }),
+          botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir('Encaminhamento', saida.value) }),
           botao('Salvar no histórico', {
             icone: 'salvar',
+            classe: 'pequeno',
             onClick: () => {
               adicionarHistorico(app.estado, {
                 pacienteId: p.id,

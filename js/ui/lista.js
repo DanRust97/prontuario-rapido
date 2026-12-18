@@ -1,7 +1,7 @@
 import { FILTROS, contagens, diasParaApagar, evoluidoHoje, excluirDefinitivo, filtrarPacientes, restaurarDaLixeira } from '../core/store.js';
 import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, temAlergia, textoAlergias } from '../core/util.js';
 import { app } from './app.js';
-import { reinternar } from './cabecalho.js';
+import { reinternar, textoTudo } from './cabecalho.js';
 import { anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
 
 const TITULOS = {
@@ -43,11 +43,16 @@ function linhaAlergia(p) {
 }
 
 function cartaoPaciente(p, extra = null) {
+  const hoje = app.hoje();
   const diag = [p.diagnostico, p.cirurgia].filter(Boolean).join(' + ');
   const classe = `cartao-paciente${temAlergia(p.alergias) ? ' com-alergia' : ''}`;
-  return h(
+  const abertas = (p.pendencias || []).filter((x) => !x.feita).length;
+  const ativo = p.status === 'ativo';
+  const evoluido = ativo ? evoluidoHoje(app.estado, p.id, hoje) : false;
+
+  const corpo = h(
     extra ? 'div' : 'a',
-    extra ? { class: classe, 'data-paciente': p.id } : { class: classe, href: `#/p/${p.id}/evolucao`, 'data-paciente': p.id },
+    extra ? { class: 'cartao-corpo' } : { class: 'cartao-corpo', href: `#/p/${p.id}/evolucao` },
     h('span', { class: 'nome' }, p.nome || '(sem nome)'),
     h(
       'span',
@@ -55,11 +60,29 @@ function cartaoPaciente(p, extra = null) {
       idadeSexo(p) ? h('span', { class: 'etiqueta' }, idadeSexo(p)) : null,
       h('span', { class: 'etiqueta' }, `Leito ${p.leito || '-'}`),
       chipDPO(p),
+      ativo ? (evoluido ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje') : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')) : null,
+      abertas ? h('span', { class: 'etiqueta ambar' }, `${abertas} pend.`) : null,
     ),
     diag ? h('span', { class: 'diag' }, diag) : h('span', { class: 'diag' }, 'Diagnóstico não informado'),
     linhaAlergia(p),
-    extra,
   );
+
+  const acoesRapidas =
+    extra ||
+    h(
+      'div',
+      { class: 'cartao-acoes' },
+      h('a', { class: 'btn pequeno primario', href: `#/p/${p.id}/evolucao` }, icone('evolucao'), 'Evolução'),
+      h('a', { class: 'btn pequeno', href: `#/p/${p.id}/prescricao` }, icone('prescricao'), 'Prescrição'),
+      botao('Copiar tudo', {
+        icone: 'copiar',
+        classe: 'pequeno',
+        titulo: 'Evolução do dia + prescrição',
+        onClick: () => copiar(textoTudo(p), { aviso: 'Evolução + prescrição copiadas' }),
+      }),
+    );
+
+  return h('article', { class: classe, 'data-paciente': p.id }, corpo, acoesRapidas);
 }
 
 function vazio(texto, comBotao = false) {
@@ -101,7 +124,7 @@ function tabelaPlantao(lista) {
       h(
         'thead',
         null,
-        h('tr', null, ['Leito', 'Paciente', 'DPO', 'Alta prevista', 'Pendências abertas', 'Alergias', 'Evolução'].map((t) => h('th', null, t))),
+        h('tr', null, ['Leito', 'Paciente', 'DPO', 'Alta prevista', 'Pendências abertas', 'Alergias', 'Evolução', ''].map((t) => h('th', null, t))),
       ),
       h(
         'tbody',
@@ -125,6 +148,18 @@ function tabelaPlantao(lista) {
               evoluido
                 ? h('span', { class: 'etiqueta verde', 'data-evolucao': 'sim' }, 'evoluído hoje')
                 : h('span', { class: 'etiqueta vermelho', 'data-evolucao': 'nao' }, 'sem evolução hoje'),
+            ),
+            h(
+              'td',
+              null,
+              botao('Copiar tudo', {
+                icone: 'copiar',
+                classe: 'pequeno',
+                onClick: (e) => {
+                  e.stopPropagation();
+                  copiar(textoTudo(p), { aviso: 'Evolução + prescrição copiadas' });
+                },
+              }),
             ),
           );
         }),
