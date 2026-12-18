@@ -16,7 +16,7 @@ export function renderResumo(alvo, p) {
       style: { fontFamily: 'var(--fonte)', minHeight: '12rem' },
       value: p.resumo.texto,
       id: 'resumo-entrada',
-      placeholder: 'Cole aqui o texto bagunçado (evoluções antigas, exames, anotações)…',
+      placeholder: 'Cole aqui o texto bagunçado (evoluções antigas, exames, anotações) ou um print da tela (Ctrl+V)…',
     }),
   );
   entrada.addEventListener('input', () => {
@@ -51,6 +51,19 @@ export function renderResumo(alvo, p) {
     desenharFotos();
   });
   desenharFotos();
+
+  // Textarea descarta imagens coladas; captura prints (Ctrl+V) como fotos. Se vier texto junto (Word/Tasy), o texto ganha.
+  entrada.addEventListener('paste', (e) => {
+    const dados = e.clipboardData;
+    if (!dados || dados.types.includes('text/plain')) return;
+    const imagens = [...dados.items].filter((it) => it.kind === 'file' && it.type.startsWith('image/')).map((it) => it.getAsFile()).filter(Boolean);
+    if (!imagens.length) return;
+    e.preventDefault();
+    const base = sessao.fotos.length;
+    sessao.fotos.push(...imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
+    desenharFotos();
+    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
+  });
 
   const propostasHost = h('div');
   const desenharPropostas = () => {
@@ -145,7 +158,7 @@ export function renderResumo(alvo, p) {
         'section',
         { class: 'card' },
         h('h2', null, 'Material do paciente'),
-        h('p', { class: 'dica' }, 'Cole texto bagunçado ou anexe fotos de documentos. A IA organiza em seções e propõe dados para o cabeçalho; nada é aplicado sem você tocar em "Aplicar".'),
+        h('p', { class: 'dica' }, 'Cole texto bagunçado, cole prints (Ctrl+V) ou anexe fotos de documentos. A IA organiza em seções e propõe dados para o cabeçalho; nada é aplicado sem você tocar em "Aplicar".'),
         entrada,
         listaFotos,
         h('div', { class: 'acoes', style: { marginTop: '0.7rem' } }, btnIA, botao('Organizar sem IA', { icone: 'resumo', onClick: semIA, id: 'organizar-sem-ia' }), botao('Anexar fotos', { icone: 'camera', onClick: () => arquivo.click() }), arquivo),
