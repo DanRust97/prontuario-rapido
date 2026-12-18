@@ -1,5 +1,6 @@
 // Gera um único arquivo HTML autônomo (prontuario-rapido-claude.html) para colar em
 // Projetos / Artefatos do Claude, sem dependências externas nem servidor.
+// Também grava uma cópia idêntica em .prompt.txt, para enviar ao Claude como texto.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const RAIZ = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SAIDA = join(RAIZ, 'prontuario-rapido-claude.html');
+const SAIDA_TXT = join(RAIZ, 'prontuario-rapido-claude.prompt.txt');
 
 function embutirArquivoDataURI(rel, mime) {
   const b64 = readFileSync(join(RAIZ, rel)).toString('base64');
@@ -104,4 +106,5 @@ html = html
   .replace(/<script type="module" src="js\/main\.js"><\/script>/, () => `<script>\n${jsBundle}\n</script>`);
 
 writeFileSync(SAIDA, html, 'utf8');
-console.log(`Bundle gerado: ${SAIDA} (${ordem.length} módulos, ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KB)`);
+writeFileSync(SAIDA_TXT, html, 'utf8');
+console.log(`Bundle gerado: ${SAIDA} + .prompt.txt (${ordem.length} módulos, ${(Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)} KB)`);

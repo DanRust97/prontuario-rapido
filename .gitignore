@@ -4,3 +4,6 @@ node_modules/
 .env
 
 tests/output/
+
+# Cópia gerada pelo build:claude (mesmo conteúdo do .html)
+prontuario-rapido-claude.prompt.txt
