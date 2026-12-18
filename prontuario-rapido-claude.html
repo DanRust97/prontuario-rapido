@@ -1592,6 +1592,42 @@ dialog.modal footer {
   }
 }
 
+/* Preparar outro dia: seletor no topo e faixa sempre visível dentro da barra fixa */
+.btn-data[data-preparando='true'] {
+  color: var(--ambar);
+  background: var(--ambar-suave);
+  border-color: var(--ambar);
+}
+.faixa-preparo {
+  order: 30;
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  margin: 0.1rem -1rem -0.55rem;
+  padding: 0.45rem 1rem;
+  background: var(--ambar-suave);
+  color: var(--ambar);
+  border-top: 1.5px solid var(--ambar);
+  font-size: 0.9rem;
+}
+.faixa-preparo .btn {
+  margin-left: auto;
+}
+@media (max-width: 820px) {
+  .btn-data span:not(.ico) {
+    display: none;
+  }
+  :root[data-rota='paciente'] #btn-tema {
+    display: none;
+  }
+  .faixa-preparo {
+    margin: 0.1rem -0.7rem -0.45rem;
+    padding: 0.4rem 0.7rem;
+  }
+}
+
 </style>
     <script>
       // Aplica tema e zoom salvos antes da primeira pintura (evita piscar).
@@ -2928,6 +2964,7 @@ function novoPaciente(dados = {}, agora = new Date()) {
     evolucao: null,
     prescricao: null,
     encaminhamento: null,
+    rascunhos: { evolucao: {}, prescricao: {} },
     ...dados,
   };
 }
@@ -2964,6 +3001,8 @@ function migrar(bruto) {
         if (!Array.isArray(out.pendencias)) out.pendencias = [];
         if (!Array.isArray(out.labs)) out.labs = [];
         if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
+        const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
+        out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
         return out;
       }),
     historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
@@ -3055,12 +3094,12 @@ function contagens(pacientes, hoje = hojeISO()) {
 function historicoDe(estado, pacienteId) {
   return estado.historico
     .filter((h) => h.pacienteId === pacienteId)
-    .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
 }
 
-function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia } = {}) {
+function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia, ateODia } = {}) {
   return (
-    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia)) || null
+    historicoDe(estado, pacienteId).find((h) => h.tipo === tipo && (!antesDoDia || h.dia < antesDoDia) && (!ateODia || h.dia <= ateODia)) || null
   );
 }
 
@@ -3335,7 +3374,87 @@ function semear(estado, agora = new Date()) {
 __exp.semear = semear;
 });
 
+__def('js/core/dias.js', (__exp, __req) => {
+const { diasEntre, fmtData, validaISO } = __req('js/core/util.js');
+
+const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
+
+/** Data escolhida para preparar; expira quando o dia real muda e nunca é hoje ou passado. */
+function dataTrabalhoValida(config, hojeReal) {
+  const dt = config?.dataTrabalho;
+  if (!dt || !validaISO(dt.data) || dt.definidaEm !== hojeReal || dt.data <= hojeReal) return null;
+  return dt.data;
+}
+
+function rotuloDia(dia, hojeReal) {
+  return ['hoje', 'amanhã', 'depois de amanhã'][diasEntre(hojeReal, dia)] ?? fmtData(dia).slice(0, 5);
+}
+
+function evolucaoSalva(estado, pacienteId, dia) {
+  const h = estado.historico.find((x) => x.pacienteId === pacienteId && x.tipo === 'evolucao' && x.dia === dia);
+  if (!h) return null;
+  const meta = h.meta || {};
+  const campos = CAMPOS_EVOLUCAO_SALVOS.filter((c) => meta[c] !== undefined).map((c) => [c, structuredClone(meta[c])]);
+  return { ...Object.fromEntries(campos), dia, texto: h.texto || '' };
+}
+
+/**
+ * Deixa p.evolucao e p.prescricao como os rascunhos de `dia`, guardando os de outros dias em
+ * p.rascunhos. Devolve true se algo mudou (para a UI gravar).
+ */
+function abrirDia(estado, p, dia, hojeReal) {
+  let mudou = false;
+  if (!p.rascunhos?.evolucao || !p.rascunhos?.prescricao) {
+    p.rascunhos = { evolucao: { ...p.rascunhos?.evolucao }, prescricao: { ...p.rascunhos?.prescricao } };
+    mudou = true;
+  }
+  const { evolucao: evs, prescricao: rxs } = p.rascunhos;
+
+  if (p.evolucao?.dia !== dia) {
+    const atual = p.evolucao;
+    if (atual?.dia && atual.dia >= hojeReal) evs[atual.dia] = atual;
+    const novo = evs[dia] ?? evolucaoSalva(estado, p.id, dia);
+    delete evs[dia];
+    if (atual || novo) mudou = true;
+    p.evolucao = novo;
+  }
+
+  const rx = p.prescricao;
+  if (rx) {
+    if (!rx.dia) {
+      rx.dia = hojeReal;
+      mudou = true;
+    }
+    if (rx.dia !== dia) {
+      rxs[rx.dia] = rx;
+      let novo = rxs[dia];
+      if (!novo) {
+        const dias = Object.keys(rxs).sort();
+        const base = rxs[dias.filter((d) => d < dia).at(-1) ?? dias.find((d) => d > dia)];
+        novo = { ...structuredClone(base), dia, lancados: { dia, itens: {} } };
+      }
+      delete rxs[dia];
+      p.prescricao = novo;
+      mudou = true;
+    }
+  }
+
+  for (const gaveta of [evs, rxs]) {
+    for (const d of Object.keys(gaveta)) {
+      if (d < hojeReal) {
+        delete gaveta[d];
+        mudou = true;
+      }
+    }
+  }
+  return mudou;
+}
+
+__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.abrirDia = abrirDia;
+});
+
 __def('js/ui/app.js', (__exp, __req) => {
+const { dataTrabalhoValida, rotuloDia } = __req('js/core/dias.js');
 const { hojeISO } = __req('js/core/util.js');
 
 /** Contexto compartilhado entre as telas (preenchido em main.js). */
@@ -3351,7 +3470,20 @@ const app = __exp.app = {
     return this.store.estado.config;
   },
   hoje() {
+    return dataTrabalhoValida(this.store?.estado.config, hojeISO()) ?? hojeISO();
+  },
+  hojeReal() {
     return hojeISO();
+  },
+  /** 'hoje', 'amanhã', 'depois de amanhã' ou DD/MM do dia aberto. */
+  rotuloHoje() {
+    return rotuloDia(this.hoje(), hojeISO());
+  },
+  definirDataTrabalho(iso) {
+    const real = hojeISO();
+    this.config.dataTrabalho = iso && iso > real ? { data: iso, definidaEm: real } : null;
+    this.salvar();
+    this.render();
   },
   salvar() {
     this.store.salvar();
@@ -3936,6 +4068,7 @@ const P = {
   imprimir: '<path d="M7 9V3.5h10V9M7 17.5H5a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/>',
   alerta: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/>',
   ia: '<path d="M12 3l1.8 4.6L18.5 9.5l-4.7 1.9L12 16l-1.8-4.6L5.5 9.5l4.7-1.9z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  calendario: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   repetir: '<path d="M4 9a8 8 0 0 1 14.3-3.3L20 7.5M20 3.5v4h-4"/><path d="M20 15a8 8 0 0 1-14.3 3.3L4 16.5M4 20.5v-4h4"/>',
   salvar: '<path d="M5 3.5h11l3.5 3.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z"/><path d="M7.5 3.5V8h7.5V3.5M7.5 20.5v-6h9v6"/>',
   restaurar: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4"/><path d="M3.5 3.5v4.9h4.9"/>',
@@ -4604,10 +4737,10 @@ function renderCabecalho(p) {
         p.status === 'alta' ? h('span', { class: 'etiqueta verde' }, `ALTA em ${fmtData(p.altaEm)}`) : null,
         ativo
           ? evoluidoHoje(app.estado, p.id, hoje)
-            ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje')
-            : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')
+            ? h('span', { class: 'etiqueta verde' }, `evoluído ${app.rotuloHoje()}`)
+            : h('span', { class: 'etiqueta vermelho' }, `sem evolução ${app.rotuloHoje()}`)
           : null,
-        ativo && prescritoHoje(app.estado, p.id, hoje) ? h('span', { class: 'etiqueta verde' }, 'prescrito hoje') : null,
+        ativo && prescritoHoje(app.estado, p.id, hoje) ? h('span', { class: 'etiqueta verde' }, `prescrito ${app.rotuloHoje()}`) : null,
         alergico ? h('span', { class: 'etiqueta alergia' }, icone('alerta'), `ALERGIA: ${textoAlergias(p.alergias)}`) : null,
       ),
       botoes,
@@ -4797,8 +4930,8 @@ function tabelaPlantao(lista) {
               'td',
               null,
               evoluido
-                ? h('span', { class: 'etiqueta verde', 'data-evolucao': 'sim' }, 'evoluído hoje')
-                : h('span', { class: 'etiqueta vermelho', 'data-evolucao': 'nao' }, 'sem evolução hoje'),
+                ? h('span', { class: 'etiqueta verde', 'data-evolucao': 'sim' }, `evoluído ${app.rotuloHoje()}`)
+                : h('span', { class: 'etiqueta vermelho', 'data-evolucao': 'nao' }, `sem evolução ${app.rotuloHoje()}`),
             ),
             h(
               'td',
@@ -4839,7 +4972,7 @@ function listaAltas(lista) {
 }
 
 function listaLixeira(lista) {
-  const hoje = app.hoje();
+  const hoje = app.hojeReal();
   return h(
     'div',
     { class: 'cartoes' },
@@ -4933,7 +5066,7 @@ function renderLista(alvo, filtro) {
                 app.render();
               },
             }),
-            'Mostrar apenas pendentes de evolução ou prescrição hoje',
+            `Mostrar apenas pendentes de evolução ou prescrição ${app.rotuloHoje()}`,
           ),
         )
       : null,
@@ -5914,7 +6047,7 @@ function renderEvolucao(alvo, p) {
   const hoje = app.hoje();
   const ev = rascunho(p);
   const ativo = p.status === 'ativo';
-  const antEvolucao = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
+  const antEvolucao = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
 
   const saida = h('textarea', { class: 'saida', id: 'saida-evolucao', 'aria-label': 'Texto da evolução para o Tasy', spellcheck: 'false' });
   const aviso = h('div', { class: 'pilha' });
@@ -6236,10 +6369,17 @@ function renderEvolucao(alvo, p) {
         exameFisico: ev.exameFisico,
         drenos: ev.drenos,
         origem: ev.origem,
+        obs: ev.obs,
+        conduta: ev.conduta,
+        condutaAlta: [...(ev.condutaAlta || [])],
+        sinais: { ...ev.sinais },
+        exames: ev.exames,
+        incluirUti: ev.incluirUti,
+        uti: structuredClone(ev.uti),
       },
     });
     app.salvar();
-    if (!silencioso) toast(atualizado ? 'Evolução de hoje atualizada no histórico.' : 'Evolução salva no histórico.');
+    if (!silencioso) toast(atualizado ? `Evolução de ${app.rotuloHoje()} atualizada no histórico.` : 'Evolução salva no histórico.');
   }
 
   const btnIA = botao('Redigir com IA', {
@@ -6309,9 +6449,9 @@ function renderEvolucao(alvo, p) {
     botao('Repetir evolução anterior', {
       icone: 'repetir',
       classe: 'pequeno',
-      titulo: 'Mesmas escolhas; data e DPO de hoje',
+      titulo: `Mesmas escolhas; data e DPO de ${app.rotuloHoje()}`,
       onClick: () => {
-        const ant = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
+        const ant = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
         if (!ant?.meta?.escolhas) {
           toast('Nenhuma evolução anterior salva.', 'erro');
           return;
@@ -6327,7 +6467,7 @@ function renderEvolucao(alvo, p) {
           texto: '',
         });
         app.salvar();
-        toast(`Escolhas de ${fmtData(ant.dia)} repetidas com a data de hoje.`);
+        toast(`Escolhas de ${fmtData(ant.dia)} repetidas com a data de ${app.rotuloHoje()}.`);
         app.render();
       },
     }),
@@ -6858,7 +6998,7 @@ function renderModelos(alvo, p) {
       onClick: async () => {
         if (contarPlaceholders(texto.value)) toast('Atenção: ainda há campos < > a completar.', 'erro', 3500);
         await copiar(texto.value, { aviso: `${modelo.titulo} copiado e salvo` });
-        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value });
+        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value, dia: app.hoje() });
         app.salvar();
       },
     }),
@@ -6875,7 +7015,7 @@ function renderModelos(alvo, p) {
       classe: 'pequeno',
       onClick: () => {
         if (contarPlaceholders(texto.value)) toast('Atenção: ainda há campos < > a completar.', 'erro', 3500);
-        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value });
+        adicionarHistorico(app.estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'modelo', titulo: modelo.titulo, texto: texto.value, dia: app.hoje() });
         app.salvar();
         toast('Salvo no histórico.');
       },
@@ -6961,7 +7101,7 @@ let categoriaMed = 'todas';
 let buscaMedTexto = '';
 
 function prescricao(p) {
-  if (!p.prescricao) p.prescricao = prescricaoPre();
+  if (!p.prescricao) p.prescricao = { ...prescricaoPre(), dia: app.hoje() };
   const rx = { ...prescricaoVazia(), ...p.prescricao };
   if (!rx.lancados || rx.lancados.dia !== app.hoje()) rx.lancados = { dia: app.hoje(), itens: {} };
   p.prescricao = rx;
@@ -6985,7 +7125,7 @@ function renderPrescricao(alvo, p) {
   const linhasTabela = [];
 
   const diffHost = h('div');
-  const ultimaRxSalva = ultimoDoTipo(app.estado, p.id, 'prescricao');
+  const ultimaRxSalva = ultimoDoTipo(app.estado, p.id, 'prescricao', { ateODia: hoje });
 
   function atualizarDerivados() {
     const alertas = alertasAlergia(p, rx);
@@ -7544,6 +7684,7 @@ function renderPrescricao(alvo, p) {
       pacienteId: p.id,
       pacienteNome: p.nome,
       tipo: 'prescricao',
+      dia: hoje,
       titulo: rx.modelo === 'pos' ? 'Prescrição (pós-operatório)' : rx.modelo === 'pre' ? 'Prescrição (pré-operatório)' : 'Prescrição',
       texto: saida.value,
       meta: { rx: structuredClone({ ...rx, lancados: { dia: '', itens: {} } }) },
@@ -7792,7 +7933,8 @@ __exp.renderResumo = renderResumo;
 });
 
 __def('js/ui/paciente.js', (__exp, __req) => {
-const { ABAS } = __req('js/ui/app.js');
+const { abrirDia } = __req('js/core/dias.js');
+const { ABAS, app } = __req('js/ui/app.js');
 const { renderCabecalho } = __req('js/ui/cabecalho.js');
 const { h, icone } = __req('js/ui/dom.js');
 const { renderEncaminhamento } = __req('js/ui/tab-encaminhamento.js');
@@ -7814,6 +7956,7 @@ const TELAS = {
 const PRINCIPAIS = new Set(['resumo', 'evolucao', 'prescricao', 'historico']);
 
 function renderPaciente(alvo, p, aba) {
+  if (abrirDia(app.estado, p, app.hoje(), app.hojeReal())) app.salvar();
   const conteudo = h('div', { class: 'conteudo-aba', 'data-aba': aba });
   const ordenadas = [
     ...ABAS.filter((a) => PRINCIPAIS.has(a.id)),
@@ -7850,7 +7993,7 @@ __def('js/main.js', (__exp, __req) => {
 const { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, MODELOS_IA_POR_PROVEDOR, PROVEDORES_IA, ZOOM } = __req('js/core/config.js');
 const { semear } = __req('js/core/seed.js');
 const { Store, migrar } = __req('js/core/store.js');
-const { fmtHora, hojeISO, normalizar } = __req('js/core/util.js');
+const { fmtData, fmtHora, hojeISO, normalizar, somarDias } = __req('js/core/util.js');
 const { ABAS, app } = __req('js/ui/app.js');
 const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
 const { anexar, botao, campo, confirmar, escolhas, h, icone, limpar, modal, toast } = __req('js/ui/dom.js');
@@ -8126,9 +8269,42 @@ busca.addEventListener('focus', renderBusca);
 
 let buscaAbertaMobile = false;
 
+/** Escolhe o dia para preparar evolução e prescrição (volta para hoje sozinho no dia seguinte). */
+function escolherDataTrabalho() {
+  const real = app.hojeReal();
+  let dlg;
+  const escolher = (iso) => {
+    dlg?.close();
+    app.definirDataTrabalho(iso === real ? null : iso);
+  };
+  const opcoes = ['Hoje', 'Amanhã', 'Depois de amanhã'].map((r, n) => {
+    const d = somarDias(real, n);
+    return { id: d, rotulo: n ? `${r} (${fmtData(d).slice(0, 5)})` : r };
+  });
+  const outra = h('input', { type: 'date', id: 'data-trabalho-outra', min: somarDias(real, 1), value: app.hoje() > real ? app.hoje() : '' });
+  outra.addEventListener('change', () => outra.value > real && escolher(outra.value));
+  modal({
+    titulo: 'Preparar para qual dia?',
+    corpo: h(
+      'div',
+      null,
+      h('p', { class: 'dica' }, 'Evolução, prescrição, DPO e dia do antibiótico passam a usar o dia escolhido. No dia seguinte o app volta sozinho para hoje.'),
+      escolhas(opcoes, app.hoje(), escolher, { rotulo: 'Dia de trabalho' }),
+      h('label', { class: 'campo', style: { marginTop: '0.8rem' } }, h('span', { class: 'rotulo' }, 'Outra data'), outra),
+    ),
+    aoAbrir: (d) => (dlg = d),
+  });
+}
+
 function renderTopo() {
   const c = app.config;
   limpar(topo);
+  const dia = app.hoje();
+  const preparando = dia !== app.hojeReal();
+  const ddmm = fmtData(dia).slice(0, 5);
+  const rotulo = app.rotuloHoje();
+  const textoDia = !preparando ? 'Hoje' : rotulo === ddmm ? ddmm : `${rotulo[0].toUpperCase()}${rotulo.slice(1)} · ${ddmm}`;
+  const semana = new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
   const local = LOCAIS[c.local] ? c.local : 'HP';
   const emPaciente = app.rota?.tela === 'paciente';
   anexar(topo, [
@@ -8176,6 +8352,15 @@ function renderTopo() {
     h(
       'div',
       { class: 'ferramentas' },
+      botao(textoDia, {
+        icone: 'calendario',
+        classe: 'pequeno btn-data',
+        id: 'btn-data-trabalho',
+        titulo: 'Preparar evolução e prescrição de outro dia',
+        'aria-label': `Dia de trabalho: ${textoDia}`,
+        'data-preparando': String(preparando),
+        onClick: escolherDataTrabalho,
+      }),
       emPaciente
         ? botao('', {
             icone: 'busca',
@@ -8215,6 +8400,15 @@ function renderTopo() {
         : null,
       botao('', { icone: 'config', classe: 'fantasma icone', titulo: 'Configurações (IA, backup, atalhos)', onClick: abrirConfiguracoes, 'aria-label': 'Configurações' }),
     ),
+    preparando
+      ? h(
+          'div',
+          { class: 'faixa-preparo', role: 'status' },
+          icone('calendario'),
+          h('span', null, h('strong', null, `Preparando para ${semana}, ${ddmm}`), ' — não é hoje'),
+          botao('Voltar para hoje', { classe: 'pequeno', id: 'btn-voltar-hoje', onClick: () => app.definirDataTrabalho(null) }),
+        )
+      : null,
   ]);
 }
 
