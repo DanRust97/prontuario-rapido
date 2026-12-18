@@ -9,7 +9,7 @@ import {
 } from './core/config.js';
 import { semear } from './core/seed.js';
 import { Store, migrar } from './core/store.js';
-import { fmtHora, hojeISO, normalizar } from './core/util.js';
+import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
 import { ABAS, app } from './ui/app.js';
 import { abrirEdicaoPaciente } from './ui/cabecalho.js';
 import { anexar, botao, campo, confirmar, escolhas, h, icone, limpar, modal, toast } from './ui/dom.js';
@@ -285,9 +285,42 @@ busca.addEventListener('focus', renderBusca);
 
 let buscaAbertaMobile = false;
 
+/** Escolhe o dia para preparar evolução e prescrição (volta para hoje sozinho no dia seguinte). */
+function escolherDataTrabalho() {
+  const real = app.hojeReal();
+  let dlg;
+  const escolher = (iso) => {
+    dlg?.close();
+    app.definirDataTrabalho(iso === real ? null : iso);
+  };
+  const opcoes = ['Hoje', 'Amanhã', 'Depois de amanhã'].map((r, n) => {
+    const d = somarDias(real, n);
+    return { id: d, rotulo: n ? `${r} (${fmtData(d).slice(0, 5)})` : r };
+  });
+  const outra = h('input', { type: 'date', id: 'data-trabalho-outra', min: somarDias(real, 1), value: app.hoje() > real ? app.hoje() : '' });
+  outra.addEventListener('change', () => outra.value > real && escolher(outra.value));
+  modal({
+    titulo: 'Preparar para qual dia?',
+    corpo: h(
+      'div',
+      null,
+      h('p', { class: 'dica' }, 'Evolução, prescrição, DPO e dia do antibiótico passam a usar o dia escolhido. No dia seguinte o app volta sozinho para hoje.'),
+      escolhas(opcoes, app.hoje(), escolher, { rotulo: 'Dia de trabalho' }),
+      h('label', { class: 'campo', style: { marginTop: '0.8rem' } }, h('span', { class: 'rotulo' }, 'Outra data'), outra),
+    ),
+    aoAbrir: (d) => (dlg = d),
+  });
+}
+
 function renderTopo() {
   const c = app.config;
   limpar(topo);
+  const dia = app.hoje();
+  const preparando = dia !== app.hojeReal();
+  const ddmm = fmtData(dia).slice(0, 5);
+  const rotulo = app.rotuloHoje();
+  const textoDia = !preparando ? 'Hoje' : rotulo === ddmm ? ddmm : `${rotulo[0].toUpperCase()}${rotulo.slice(1)} · ${ddmm}`;
+  const semana = new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
   const local = LOCAIS[c.local] ? c.local : 'HP';
   const emPaciente = app.rota?.tela === 'paciente';
   anexar(topo, [
@@ -335,6 +368,15 @@ function renderTopo() {
     h(
       'div',
       { class: 'ferramentas' },
+      botao(textoDia, {
+        icone: 'calendario',
+        classe: 'pequeno btn-data',
+        id: 'btn-data-trabalho',
+        titulo: 'Preparar evolução e prescrição de outro dia',
+        'aria-label': `Dia de trabalho: ${textoDia}`,
+        'data-preparando': String(preparando),
+        onClick: escolherDataTrabalho,
+      }),
       emPaciente
         ? botao('', {
             icone: 'busca',
@@ -374,6 +416,15 @@ function renderTopo() {
         : null,
       botao('', { icone: 'config', classe: 'fantasma icone', titulo: 'Configurações (IA, backup, atalhos)', onClick: abrirConfiguracoes, 'aria-label': 'Configurações' }),
     ),
+    preparando
+      ? h(
+          'div',
+          { class: 'faixa-preparo', role: 'status' },
+          icone('calendario'),
+          h('span', null, h('strong', null, `Preparando para ${semana}, ${ddmm}`), ' — não é hoje'),
+          botao('Voltar para hoje', { classe: 'pequeno', id: 'btn-voltar-hoje', onClick: () => app.definirDataTrabalho(null) }),
+        )
+      : null,
   ]);
 }
 

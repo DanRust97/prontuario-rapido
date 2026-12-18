@@ -625,6 +625,81 @@ async function principal() {
     await irPara(`${base}#/lista/todos`);
     await captura('11-celular-lista');
 
+    /* ---------------- 14. Preparar amanhã (celular) ---------------- */
+    const dataBR = (desloc) => {
+      const d = new Date();
+      d.setDate(d.getDate() + desloc);
+      return d.toLocaleDateString('pt-BR');
+    };
+    const aba = (nome) => js((id, n) => { location.hash = `#/p/${id}/${n}`; }, idAlfa, nome).then(() => espera(400)).then(prep);
+    await irPara(`${base}#/p/${idAlfa}/evolucao`);
+    await prep();
+    const dpoHoje = await js(() => parseInt($('.etiqueta.petroleo')?.textContent || 'NaN', 10));
+    await js(async () => {
+      $('#btn-data-trabalho').click();
+      await new Promise((r) => setTimeout(r, 200));
+      [...$('dialog[open]').querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Amanhã')).click();
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    await prep();
+    const prepAmanha = await js(() => ({
+      faixa: Boolean($('.faixa-preparo')),
+      dpo: parseInt($('.etiqueta.petroleo')?.textContent || 'NaN', 10),
+      titulos: $$('h2').map((e) => e.textContent),
+    }));
+    verificar(
+      'preparar amanhã: faixa, DPO+1 e data de amanhã',
+      prepAmanha.faixa && prepAmanha.dpo === dpoHoje + 1 && prepAmanha.titulos.some((t) => t.includes(`Evolução - ${dataBR(1)}`)),
+      JSON.stringify({ dpoHoje, ...prepAmanha }),
+    );
+    await js(async () => {
+      const obs = $('#ev-obs');
+      obs.value = 'PREPARADO-AMANHA';
+      obs.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      botaoComTexto('Salvar no histórico').click();
+    });
+    await aba('prescricao');
+    const dietaAmanha = await js(async () => {
+      const sel = $('#dieta');
+      const valor = [...sel.options].map((o) => o.value).find((v) => v && v !== '__outra' && v !== sel.value);
+      sel.value = valor;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      botaoComTexto('Salvar no histórico').click();
+      return valor;
+    });
+    await captura('13-celular-preparando-amanha');
+    await js(async () => {
+      $('#btn-voltar-hoje').click();
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    await prep();
+    const hojeDieta = await js(() => ({ faixa: Boolean($('.faixa-preparo')), dieta: $('#dieta')?.value }));
+    await aba('evolucao');
+    const hojeObs = await js(() => $('#ev-obs')?.value || '');
+    verificar(
+      'voltar para hoje não mistura os dias',
+      !hojeDieta.faixa && hojeDieta.dieta !== dietaAmanha && !hojeObs.includes('PREPARADO-AMANHA'),
+      JSON.stringify({ hojeDieta, dietaAmanha, hojeObs }),
+    );
+    await espera(400);
+    const { identifier: scriptAmanha } = await cdp.enviar('Page.addScriptToEvaluateOnNewDocument', {
+      source: '(() => { const R = Date; const off = 864e5; class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off); } static now() { return R.now() + off; } } window.Date = D; })();',
+    });
+    await irPara(`${base}?dia-seguinte#/p/${idAlfa}/evolucao`);
+    await prep();
+    const diaSeguinte = await js(() => ({ faixa: Boolean($('.faixa-preparo')), obs: $('#ev-obs')?.value || '', agora: new Date().toDateString() }));
+    await aba('prescricao');
+    diaSeguinte.dieta = await js(() => $('#dieta')?.value);
+    verificar(
+      'no dia seguinte aparece o que foi preparado',
+      !diaSeguinte.faixa && diaSeguinte.obs === 'PREPARADO-AMANHA' && diaSeguinte.dieta === dietaAmanha,
+      JSON.stringify({ ...diaSeguinte, dietaAmanha }),
+    );
+    await cdp.enviar('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptAmanha });
+
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
     cdp.ws.close();
   } finally {
