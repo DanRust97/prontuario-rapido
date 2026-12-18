@@ -7,6 +7,7 @@ import {
   calcGlasgow,
   calcPAM,
   checarLocal,
+  diferencasEvolucao,
   escolhasPadrao,
   exameFisicoPadrao,
   montarEvolucao,
@@ -14,7 +15,7 @@ import {
   rascunhoEvolucao,
   utiPadrao,
 } from '../core/evolucao.js';
-import { proximoPacienteVisita, salvarDiario, ultimoDoTipo } from '../core/store.js';
+import { historicoDe, proximoPacienteVisita, salvarDiario, ultimoDoTipo } from '../core/store.js';
 import { fmtData } from '../core/util.js';
 import { app } from './app.js';
 import { anexar, autoAltura, botao, campo, copiar, h, icone, ocupado, toast } from './dom.js';
@@ -45,9 +46,9 @@ function rascunho(p) {
   return p.evolucao;
 }
 
-/** Botões de um toque que atualizam aria-pressed no lugar (sem redesenhar a tela). */
+/** Botões de um toque estilo segmented control que atualizam aria-pressed no lugar. */
 function grupoEscolha(rotulo, opcoes, obter, definir) {
-  const grupo = h('div', { class: 'opcoes', role: 'group', 'aria-label': rotulo });
+  const grupo = h('div', { class: 'opcoes segmentado', role: 'group', 'aria-label': rotulo });
   const desenhar = () => {
     for (const b of grupo.children) b.setAttribute('aria-pressed', String(b.dataset.valor === String(obter())));
   };
@@ -91,10 +92,13 @@ function botaoCopiarValor(obter, rotulo) {
   );
 }
 
+let telaDividida = false;
+
 export function renderEvolucao(alvo, p) {
   const hoje = app.hoje();
   const ev = rascunho(p);
   const ativo = p.status === 'ativo';
+  const antEvolucao = ultimoDoTipo(app.estado, p.id, 'evolucao', { antesDoDia: hoje }) || ultimoDoTipo(app.estado, p.id, 'evolucao');
 
   const saida = h('textarea', { class: 'saida', id: 'saida-evolucao', 'aria-label': 'Texto da evolução para o Tasy', spellcheck: 'false' });
   const aviso = h('div', { class: 'pilha' });
@@ -103,7 +107,18 @@ export function renderEvolucao(alvo, p) {
   const atualizarAviso = () => {
     aviso.replaceChildren();
     if (ev.origem === 'foto') aviso.append(h('div', { class: 'alerta ambar' }, icone('camera'), 'Montada a partir da foto. Revise e complete o que estiver em FALTANDO.'));
+    if (ev.origem === 'repetida') aviso.append(h('div', { class: 'alerta ambar' }, icone('repetir'), 'Recuperada da evolução anterior — confirme cada campo alterado hoje antes de salvar.'));
     if (ev.checar?.length) aviso.append(h('div', { class: 'alerta info' }, icone('ia'), 'CHECAR é sugestão: revise antes de salvar.'));
+    const diffs = diferencasEvolucao(ev, antEvolucao?.meta);
+    if (diffs.length) {
+      aviso.append(
+        h(
+          'div',
+          { class: 'alerta info', id: 'diff-evolucao' },
+          h('div', null, h('strong', null, `Alterações vs ${fmtData(antEvolucao.dia)}: `), diffs.map((d) => `${d.campo}: ${d.antes} → ${d.depois}`).join(' · ')),
+        ),
+      );
+    }
   };
   const atualizarSaida = ({ manterManual = false } = {}) => {
     if (!manterManual) ev.texto = '';
@@ -144,8 +159,13 @@ export function renderEvolucao(alvo, p) {
   const cardEscolhas = h(
     'section',
     { class: 'card' },
-    h('h2', null, 'Escolha rápida'),
-    h('div', { class: 'grupo-opcao' }, h('span', { class: 'rotulo' }, 'Procedimento (atalho)'), procedimentosGrupo),
+    h('h2', null, 'Evolução diária'),
+    h(
+      'details',
+      { class: 'proc-atalho', open: !p.cirurgia ? true : null },
+      h('summary', null, p.cirurgia ? `Procedimento: ${p.cirurgia} (trocar)` : 'Selecionar procedimento cirúrgico'),
+      procedimentosGrupo,
+    ),
     CAMPOS_EVOLUCAO.map((c) =>
       h(
         'div',
@@ -200,7 +220,7 @@ export function renderEvolucao(alvo, p) {
     'section',
     { class: 'card pilha' },
     h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, 'Obs.'), botaoDitado(obs, (v) => ((ev.obs = v), mudou()))), obs),
-    campo('Conduta', conduta),
+    h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, 'Conduta'), botaoDitado(conduta, (v) => ((ev.conduta = v), mudou()))), conduta),
     checksAlta,
   );
 
@@ -408,6 +428,7 @@ export function renderEvolucao(alvo, p) {
 
   const btnIA = botao('Redigir com IA', {
     icone: 'ia',
+    classe: 'pequeno',
     titulo: 'Mantém o formato curto e acrescenta CHECAR (até 5 itens)',
     onClick: () =>
       ocupado(btnIA, async () => {
@@ -508,19 +529,59 @@ export function renderEvolucao(alvo, p) {
 
   atualizarSaida({ manterManual: true });
 
+  const painelDividido = telaDividida
+    ? h(
+        'section',
+        { class: 'card', id: 'painel-tela-dividida' },
+        h('header', null, h('h3', null, 'Histórico recente (consulta rápida)'), botao('Fechar', { classe: 'pequeno', onClick: () => ((telaDividida = false), app.render()) })),
+        (() => {
+          const hist = historicoDe(app.estado, p.id).slice(0, 4);
+          if (!hist.length) return h('p', { class: 'dica' }, 'Nenhum registro salvo ainda.');
+          return h(
+            'div',
+            { class: 'pilha' },
+            hist.map((it) =>
+              h(
+                'details',
+                { class: 'secao' },
+                h('summary', null, `${fmtData(it.dia)} · ${it.titulo || it.tipo}`),
+                h('pre', { class: 'saida', style: { maxHeight: '10rem', fontSize: '0.78rem' } }, it.texto),
+              ),
+            ),
+          );
+        })(),
+      )
+    : null;
+
   anexar(alvo, [
     h(
       'div',
       { class: 'grade-2' },
       h('div', { class: 'pilha' }, cardEscolhas, cardTexto, maisCampos, cardFoto, detalhesUti),
       h(
-        'section',
-        { class: 'card', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
-        h('header', null, h('h2', null, `Evolução - ${fmtData(hoje)}`), ativo ? h('span', { class: `etiqueta ${faltam ? 'ambar' : 'verde'}` }, faltam ? `${faltam} outro(s) sem evolução` : 'Visita em dia') : null),
-        acoes,
-        h('div', { style: { marginTop: '0.7rem' } }, aviso),
-        h('div', { style: { marginTop: '0.7rem' } }, saida),
-        h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto.'),
+        'div',
+        { class: 'pilha', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
+        h(
+          'section',
+          { class: 'card' },
+          h(
+            'header',
+            null,
+            h('h2', null, `Evolução - ${fmtData(hoje)}`),
+            ativo ? h('span', { class: `etiqueta ${faltam ? 'ambar' : 'verde'}` }, faltam ? `${faltam} outro(s) sem evolução` : 'Visita em dia') : null,
+            botao(telaDividida ? 'Ocultar histórico' : 'Tela dividida', {
+              icone: 'historico',
+              classe: `pequeno${telaDividida ? ' primario' : ''}`,
+              id: 'btn-tela-dividida',
+              onClick: () => ((telaDividida = !telaDividida), app.render()),
+            }),
+          ),
+          acoes,
+          h('div', { style: { marginTop: '0.6rem' } }, aviso),
+          h('div', { style: { marginTop: '0.6rem' } }, saida),
+          h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto.'),
+        ),
+        painelDividido,
       ),
     ),
   ]);

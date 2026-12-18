@@ -14,12 +14,13 @@ export function configPadrao() {
     iaChaveOpenAI: '',
     iaModelo: MODELO_IA_PADRAO,
     iaModeloOpenAI: MODELO_OPENAI_PADRAO,
+    pinHash: '',
     ultimoPaciente: null,
   };
 }
 
 export function estadoVazio() {
-  return { versao: VERSAO, pacientes: [], historico: [], modelosUsuario: [], config: configPadrao(), semeadoEm: null };
+  return { versao: VERSAO, pacientes: [], historico: [], modelosUsuario: [], prescricoesFavoritas: [], config: configPadrao(), semeadoEm: null };
 }
 
 export function novoPaciente(dados = {}, agora = new Date()) {
@@ -34,10 +35,12 @@ export function novoPaciente(dados = {}, agora = new Date()) {
     diagnostico: '',
     cirurgia: '',
     dataCirurgia: '',
+    dataInternacao: '',
     alergias: '',
     comorbidades: '',
     pendencias: [],
     altaPrevista: '',
+    labs: [],
     status: 'ativo',
     statusAnterior: null,
     lixeiraEm: null,
@@ -65,6 +68,7 @@ export function migrar(bruto) {
   if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
   if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
   const modelosUsuario = Array.isArray(bruto.modelosUsuario) ? bruto.modelosUsuario : [];
+  const prescricoesFavoritas = Array.isArray(bruto.prescricoesFavoritas) ? bruto.prescricoesFavoritas : [];
   return {
     versao: VERSAO,
     semeadoEm: bruto.semeadoEm ?? null,
@@ -72,6 +76,8 @@ export function migrar(bruto) {
     modelosUsuario: modelosUsuario
       .filter((m) => m && typeof m === 'object' && m.id && String(m.titulo || '').trim())
       .map((m) => ({ id: String(m.id), titulo: String(m.titulo).trim(), texto: String(m.texto || '') })),
+    prescricoesFavoritas: prescricoesFavoritas
+      .filter((f) => f && typeof f === 'object' && f.id && String(f.titulo || '').trim() && f.rx),
     pacientes: pacientes
       .filter((p) => p && typeof p === 'object' && p.id)
       .map((p) => {
@@ -79,6 +85,7 @@ export function migrar(bruto) {
         const out = { ...n, ...p };
         if (!STATUS_VALIDOS.has(out.status)) out.status = 'ativo';
         if (!Array.isArray(out.pendencias)) out.pendencias = [];
+        if (!Array.isArray(out.labs)) out.labs = [];
         if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
         return out;
       }),
@@ -115,6 +122,17 @@ export function temResumo(p) {
 
 export function evoluidoHoje(estado, pacienteId, hoje = hojeISO()) {
   return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'evolucao' && h.dia === hoje);
+}
+
+export function prescritoHoje(estado, pacienteId, hoje = hojeISO()) {
+  return estado.historico.some((h) => h.pacienteId === pacienteId && h.tipo === 'prescricao' && h.dia === hoje);
+}
+
+/** Dia de internação (1º DIH no dia da internação). null se dataInternacao não informada. */
+export function diasInternacao(p, hoje = hojeISO()) {
+  const n = diasEntre(p?.dataInternacao, hoje);
+  if (n === null || n < 0) return null;
+  return n + 1;
 }
 
 export const FILTROS = [
@@ -184,13 +202,21 @@ export function adicionarHistorico(estado, entrada, agora = new Date()) {
   return item;
 }
 
-/** Salvar de novo no mesmo dia atualiza a mesma entrada (usado na evolução). */
+/** Salvar de novo no mesmo dia atualiza a mesma entrada preservando a versão anterior (nunca sobrescreve silenciosamente). */
 export function salvarDiario(estado, entrada, agora = new Date()) {
   const dia = entrada.dia || hojeISO(agora);
   const existente = estado.historico.find(
     (h) => h.pacienteId === entrada.pacienteId && h.tipo === entrada.tipo && h.dia === dia,
   );
   if (existente) {
+    if (existente.texto && entrada.texto && existente.texto !== entrada.texto) {
+      existente.versoes ||= [];
+      existente.versoes.unshift({
+        salvoEm: existente.atualizadoEm || existente.criadoEm,
+        texto: existente.texto,
+      });
+      if (existente.versoes.length > 20) existente.versoes.length = 20;
+    }
     Object.assign(existente, entrada, { dia, atualizadoEm: agora.toISOString() });
     return { item: existente, atualizado: true };
   }

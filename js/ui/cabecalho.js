@@ -1,18 +1,21 @@
-import { montarEvolucao, rascunhoEvolucao } from '../core/evolucao.js';
-import { prescricaoPre, textoPrescricao } from '../core/prescricao.js';
+import { labsTendencia, montarEvolucao, rascunhoEvolucao } from '../core/evolucao.js';
+import { CIRURGIAS_ALTA, gerarRascunhoAlta } from '../core/modelos.js';
+import { diaATB, prescricaoPre, textoPrescricao } from '../core/prescricao.js';
 import { importarTextoTasy } from '../core/resumo.js';
 import {
   adicionarHistorico,
   alertasClinicos,
+  diasInternacao,
   evoluidoHoje,
   moverParaLixeira,
   novoPaciente,
+  prescritoHoje,
   restaurarDaLixeira,
   ultimoDoTipo,
 } from '../core/store.js';
 import { calcDPO, fmtData, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } from '../core/util.js';
 import { app } from './app.js';
-import { botao, campo, confirmar, copiar, h, icone, modal, toast } from './dom.js';
+import { botao, campo, confirmar, copiar, h, icone, imprimir, modal, toast } from './dom.js';
 
 const CAMPOS = [
   ['nome', 'Nome', 'text', { required: true, autocomplete: 'off', classe: 'largo' }],
@@ -20,6 +23,7 @@ const CAMPOS = [
   ['idade', 'Idade', 'text', { inputmode: 'numeric', placeholder: 'anos' }],
   ['sexo', 'Sexo', 'select', {}],
   ['peso', 'Peso (kg)', 'text', { inputmode: 'decimal' }],
+  ['dataInternacao', 'Data da internação', 'date', {}],
   ['diagnostico', 'Diagnóstico', 'text', { classe: 'largo' }],
   ['cirurgia', 'Cirurgia realizada', 'text', { classe: 'largo' }],
   ['dataCirurgia', 'Data da cirurgia', 'date', {}],
@@ -121,23 +125,56 @@ export function textoTudo(p) {
 }
 
 export async function darAlta(p) {
+  const hoje = app.hoje();
+  const cNorm = String(p.cirurgia || '').toLowerCase();
+  const modInicial = cNorm.includes('apendic')
+    ? 'apendicectomia'
+    : cNorm.includes('colecist')
+      ? 'colecistectomia'
+      : cNorm.includes('hern')
+        ? 'hernioplastia'
+        : cNorm.includes('laparot')
+          ? 'laparotomia'
+          : 'geral';
+  const selCir = h(
+    'select',
+    { value: modInicial },
+    CIRURGIAS_ALTA.map((c) => h('option', { value: c.id }, c.rotulo)),
+  );
+  const rascunho = h('textarea', {
+    class: 'saida',
+    style: { minHeight: '11rem' },
+    value: gerarRascunhoAlta(p, app.estado, { hoje, local: app.config.local, cirurgiaModelo: modInicial }),
+    id: 'rascunho-alta-modal',
+  });
+  selCir.addEventListener('change', () => {
+    rascunho.value = gerarRascunhoAlta(p, app.estado, { hoje, local: app.config.local, cirurgiaModelo: selCir.value });
+  });
   const itensCheck = [
-    'Receita de alta pronta / impressa',
-    'Orientações pós-operatórias e sinais de alarme entregues',
-    'Resumo de alta salvo',
-    'Retorno agendado',
+    'Receita domiciliar pronta / impressa',
+    'Orientações pós-operatórias, ferida e sinais de alarme entregues',
+    'Retorno ambulatorial agendado',
   ];
   const marcados = new Set();
   const ok = await modal({
-    titulo: 'Dar alta',
+    titulo: 'Alta hospitalar',
+    largura: 'min(48rem, calc(100vw - 1.5rem))',
     corpo: h(
       'div',
       { class: 'pilha' },
-      h('p', null, `Dar alta para "${p.nome || 'sem nome'}"? O prontuário vai para Históricos (altas) e fica guardado para sempre, com tudo dia a dia.`),
+      h('p', { class: 'dica' }, `Rascunho montado com os dados da internação de "${p.nome || 'sem nome'}". Revise e edite antes de confirmar a alta.`),
+      h(
+        'div',
+        { class: 'acoes' },
+        campo('Modelo por cirurgia', selCir),
+        botao('Copiar rascunho', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(rascunho.value, { aviso: 'Rascunho de alta copiado' }) }),
+        botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir('Resumo e Orientações de Alta', rascunho.value) }),
+      ),
+      rascunho,
       h(
         'div',
         { class: 'pilha' },
-        h('span', { class: 'rotulo' }, 'Checklist rápido de alta segura (conferência)'),
+        h('span', { class: 'rotulo' }, 'Conferência rápida antes da alta'),
         itensCheck.map((rot) =>
           h(
             'label',
@@ -157,8 +194,6 @@ export async function darAlta(p) {
     ],
   });
   if (!ok) return;
-  const hoje = app.hoje();
-  const dpo = textoDPO(p, hoje);
   p.status = 'alta';
   p.altaEm = new Date().toISOString();
   adicionarHistorico(app.estado, {
@@ -166,18 +201,7 @@ export async function darAlta(p) {
     pacienteNome: p.nome,
     tipo: 'alta',
     titulo: 'Alta hospitalar',
-    texto: paraTasy(
-      [
-        `ALTA HOSPITALAR - CIRURGIA GERAL - ${fmtData(hoje)}`,
-        `${ph(p.nome, 'nome')} - Leito ${ph(p.leito, 'x')}`,
-        `Diagnóstico: ${ph(p.diagnostico, 'diagnóstico')}`,
-        dpo ? `Cirurgia: ${dpo}` : null,
-        `Alergias: ${textoAlergias(p.alergias)}`,
-      ]
-        .filter(Boolean)
-        .join('\n'),
-      { markdown: false },
-    ),
+    texto: paraTasy(rascunho.value, { markdown: false }),
   });
   app.salvar();
   toast('Alta registrada. Prontuário em Históricos (altas).');
@@ -346,7 +370,26 @@ export function renderCabecalho(p) {
     );
   }
 
+  const dih = diasInternacao(p, hoje);
   const clinicos = ativo ? alertasClinicos(p, hoje) : [];
+  const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao');
+  const atbs = (p.prescricao?.meds || [])
+    .filter((m) => !m.suspensa && (m.dataInicio || /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem/i.test(m.nome || '')))
+    .map((m) => {
+      const d = diaATB(m, hoje);
+      return `${m.nome}${d !== null ? ` (D${d})` : ''}`;
+    });
+  const tend = labsTendencia(p)
+    .slice(0, 4)
+    .map((g) => `${g.nome}: ${g.registros.slice(-2).map((r) => r.valor).join(' -> ')}`);
+
+  const resumo10s = h(
+    'div',
+    { class: 'resumo-10s' },
+    atbs.length ? h('div', null, h('strong', null, 'ATB: '), atbs.join(' · ')) : null,
+    tend.length ? h('div', null, h('strong', null, 'Exames: '), tend.join(' · ')) : null,
+    ultEv ? h('div', null, h('strong', null, `Última evolução (${fmtData(ultEv.dia)}): `), ultEv.texto.split('\n').slice(3, 7).join(' ')) : null,
+  );
 
   const extras = h(
     'details',
@@ -360,10 +403,13 @@ export function renderCabecalho(p) {
       null,
       abertas
         ? h('span', { class: 'etiqueta ambar' }, `${abertas} pendência(s) aberta(s)`)
-        : h('span', { class: 'etiqueta' }, 'Sem pendências abertas'),
-      p.altaPrevista ? h('span', { class: 'etiqueta petroleo' }, `Alta prevista: ${fmtData(p.altaPrevista)}`) : h('span', null, 'Definir alta prevista / pendências'),
+        : h('span', { class: 'etiqueta' }, 'Sem pendências'),
+      p.altaPrevista ? h('span', { class: 'etiqueta petroleo' }, `Alta prevista: ${fmtData(p.altaPrevista)}`) : null,
+      atbs.length ? h('span', { class: 'etiqueta petroleo' }, `ATB: ${atbs.join(', ')}`) : null,
       clinicos.map((a) => h('span', { class: `etiqueta ${a.nivel}` }, a.texto)),
+      h('span', { class: 'dica', style: { marginLeft: 'auto' } }, 'Resumo 10s / Pendências'),
     ),
+    resumo10s,
     h('div', { class: 'base' }, pendencias(p, atualizar), campo('Alta prevista', altaPrevista)),
   );
 
@@ -381,6 +427,7 @@ export function renderCabecalho(p) {
         h('span', { class: 'etiqueta' }, `Leito ${p.leito || '-'}`),
         idadeSexo(p) ? h('span', { class: 'etiqueta' }, idadeSexo(p)) : null,
         p.peso ? h('span', { class: 'etiqueta' }, `${String(p.peso).replace(/\s*kg$/i, '')} kg`) : null,
+        dih !== null ? h('span', { class: 'etiqueta' }, `${dih}º DIH`) : null,
         dpo !== null ? h('span', { class: 'etiqueta petroleo' }, rotuloDPO(dpo)) : null,
         p.status === 'alta' ? h('span', { class: 'etiqueta verde' }, `ALTA em ${fmtData(p.altaEm)}`) : null,
         ativo
@@ -388,6 +435,7 @@ export function renderCabecalho(p) {
             ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje')
             : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')
           : null,
+        ativo && prescritoHoje(app.estado, p.id, hoje) ? h('span', { class: 'etiqueta verde' }, 'prescrito hoje') : null,
         alergico ? h('span', { class: 'etiqueta alergia' }, icone('alerta'), `ALERGIA: ${textoAlergias(p.alergias)}`) : null,
       ),
       botoes,

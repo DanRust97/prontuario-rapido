@@ -265,6 +265,14 @@ async function principal() {
     });
     verificar('PAM calculada (120x80 = 93) e Glasgow 15', uti.pam === '93' && uti.gcs === '15', JSON.stringify(uti));
     verificar('Montar evolução de UTI junta com a curta', uti.texto.includes('EVOLUÇÃO DE UTI - TURNO:') && uti.texto.includes('PAM 93 mmHg') && uti.texto.includes('FR 18 irpm'), uti.texto);
+    const telaDiv = await js(async () => {
+      $('#btn-tela-dividida')?.click();
+      await new Promise((r) => setTimeout(r, 100));
+      const aberto = Boolean($('#painel-tela-dividida'));
+      $('#btn-tela-dividida')?.click();
+      return aberto;
+    });
+    verificar('Modo tela dividida mostra histórico ao lado da evolução', telaDiv);
     await captura('03-evolucao');
     const copia = await js(async () => {
       botaoComTexto('Copiar', $('#saida-evolucao').closest('.card')).click();
@@ -339,6 +347,14 @@ async function principal() {
       return $('#saida-prescricao').value;
     });
     verificar('atalho de medicação adiciona item', atalho.includes('Cefazolina (profilaxia) 2 g EV na indução - 3 g se ≥ 120 kg; repique 4/4h'), atalho);
+    const buscaMed = await js(async () => {
+      digitar($('#busca-med'), 'ceftriaxona');
+      await new Promise((r) => setTimeout(r, 80));
+      const qtd = $$('#atalhos-med .opcao').length;
+      digitar($('#busca-med'), '');
+      return qtd;
+    });
+    verificar('busca inteligente de medicamentos filtra atalhos', buscaMed === 1, buscaMed);
     const troca = await js(async () => {
       $('#btn-substituir-alergia')?.click();
       await new Promise((r) => setTimeout(r, 120));
@@ -417,12 +433,20 @@ async function principal() {
     const hist = await js(() => ({ tipos: $$('.entrada-historico').map((e) => e.dataset.tipo), dias: $$('.dia-historico').map((d) => d.textContent) }));
     verificar('histórico do mais novo ao mais antigo, por dia', hist.tipos.filter((t) => t === 'evolucao').length === 2 && hist.dias.length === 2, JSON.stringify(hist));
     const apagou = await js(async () => {
+      $('#btn-registrar-evento')?.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const dlg = $('dialog[open]');
+      digitar(dlg.querySelector('#hist-lab-nome'), 'Hb');
+      digitar(dlg.querySelector('#hist-lab-valor'), '11,8');
+      botaoComTexto('Registrar', dlg).click();
+      await new Promise((r) => setTimeout(r, 120));
+      const temLab = $('[data-aba="historico"]').textContent.includes('Hb: 11,8');
       const antes = $$('.entrada-historico').length;
       botaoComTexto('Apagar', $('.entrada-historico')).click();
       await confirmarDialogo('Apagar');
-      return [antes, $$('.entrada-historico').length];
+      return [temLab, antes, $$('.entrada-historico').length];
     });
-    verificar('Apagar do histórico pede confirmação', apagou[1] === apagou[0] - 1, apagou);
+    verificar('Histórico registra exame lab no comparativo e Apagar pede confirmação', apagou[0] && apagou[2] === apagou[1] - 1, apagou);
     await captura('08-historico');
 
     /* ---------------- 9. Atalhos, zoom, tema e local ---------------- */

@@ -17,17 +17,28 @@ const TELAS = {
   historico: renderHistorico,
 };
 
+const PRINCIPAIS = new Set(['resumo', 'evolucao', 'prescricao', 'historico']);
+
 export function renderPaciente(alvo, p, aba) {
   const conteudo = h('div', { class: 'conteudo-aba', 'data-aba': aba });
+  const ordenadas = [
+    ...ABAS.filter((a) => PRINCIPAIS.has(a.id)),
+    ...ABAS.filter((a) => !PRINCIPAIS.has(a.id)),
+  ];
   alvo.append(
     renderCabecalho(p),
     h(
       'nav',
       { class: 'abas', 'aria-label': 'Abas do paciente' },
-      ABAS.map((a) =>
+      ordenadas.map((a) =>
         h(
           'a',
-          { href: `#/p/${p.id}/${a.id}`, 'aria-current': a.id === aba ? 'page' : null, title: `Alt+${a.tecla}` },
+          {
+            href: `#/p/${p.id}/${a.id}`,
+            class: PRINCIPAIS.has(a.id) ? 'aba-principal' : 'aba-secundaria',
+            'aria-current': a.id === aba ? 'page' : null,
+            title: `Alt+${a.tecla}`,
+          },
           icone(a.icone),
           h('span', null, a.rotulo),
         ),

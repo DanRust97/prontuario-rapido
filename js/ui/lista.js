@@ -1,7 +1,19 @@
-import { FILTROS, alertasClinicos, contagens, diasParaApagar, evoluidoHoje, excluirDefinitivo, filtrarPacientes, restaurarDaLixeira } from '../core/store.js';
+import {
+  FILTROS,
+  alertasClinicos,
+  contagens,
+  diasInternacao,
+  diasParaApagar,
+  evoluidoHoje,
+  excluirDefinitivo,
+  filtrarPacientes,
+  prescritoHoje,
+  proximoPacienteVisita,
+  restaurarDaLixeira,
+} from '../core/store.js';
 import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, temAlergia, textoAlergias } from '../core/util.js';
 import { app } from './app.js';
-import { abrirImportacaoTasy, reinternar, textoTudo } from './cabecalho.js';
+import { abrirImportacaoTasy, darAlta, reinternar, textoTudo } from './cabecalho.js';
 import { anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
 
 const TITULOS = {
@@ -46,24 +58,35 @@ function cartaoPaciente(p, extra = null) {
   const hoje = app.hoje();
   const diag = [p.diagnostico, p.cirurgia].filter(Boolean).join(' + ');
   const classe = `cartao-paciente${temAlergia(p.alergias) ? ' com-alergia' : ''}`;
-  const abertas = (p.pendencias || []).filter((x) => !x.feita).length;
+  const abertasLista = (p.pendencias || []).filter((x) => !x.feita);
+  const abertas = abertasLista.length;
   const ativo = p.status === 'ativo';
   const evoluido = ativo ? evoluidoHoje(app.estado, p.id, hoje) : false;
+  const prescrito = ativo ? prescritoHoje(app.estado, p.id, hoje) : false;
+  const dih = diasInternacao(p, hoje);
 
   const corpo = h(
     extra ? 'div' : 'a',
     extra ? { class: 'cartao-corpo' } : { class: 'cartao-corpo', href: `#/p/${p.id}/evolucao` },
-    h('span', { class: 'nome' }, p.nome || '(sem nome)'),
     h(
       'span',
       { class: 'linha' },
-      idadeSexo(p) ? h('span', { class: 'etiqueta' }, idadeSexo(p)) : null,
-      h('span', { class: 'etiqueta' }, `Leito ${p.leito || '-'}`),
+      h('span', { class: 'etiqueta petroleo' }, `Leito ${p.leito || '-'}`),
+      h('span', { class: 'nome' }, p.nome || '(sem nome)'),
+      idadeSexo(p) ? h('span', { class: 'dica' }, idadeSexo(p)) : null,
+    ),
+    h(
+      'span',
+      { class: 'linha' },
+      dih !== null ? h('span', { class: 'etiqueta' }, `${dih}º DIH`) : null,
       chipDPO(p),
-      ativo ? (evoluido ? h('span', { class: 'etiqueta verde' }, 'evoluído hoje') : h('span', { class: 'etiqueta vermelho' }, 'sem evolução hoje')) : null,
-      abertas ? h('span', { class: 'etiqueta ambar' }, `${abertas} pend.`) : null,
+      ativo ? (evoluido ? h('span', { class: 'etiqueta verde' }, 'Evolução ✓') : h('span', { class: 'etiqueta vermelho' }, 'Sem evolução')) : null,
+      ativo ? (prescrito ? h('span', { class: 'etiqueta verde' }, 'Prescrição ✓') : h('span', { class: 'etiqueta' }, 'Prescr. pendente')) : null,
     ),
     diag ? h('span', { class: 'diag' }, diag) : h('span', { class: 'diag' }, 'Diagnóstico não informado'),
+    abertas
+      ? h('span', { class: 'dica' }, h('strong', null, `Pendência (${abertas}): `), abertasLista[0].texto)
+      : null,
     linhaAlergia(p),
   );
 
@@ -72,12 +95,14 @@ function cartaoPaciente(p, extra = null) {
     h(
       'div',
       { class: 'cartao-acoes' },
-      h('a', { class: 'btn pequeno primario', href: `#/p/${p.id}/evolucao` }, icone('evolucao'), 'Evolução'),
-      h('a', { class: 'btn pequeno', href: `#/p/${p.id}/prescricao` }, icone('prescricao'), 'Prescrição'),
-      botao('Copiar tudo', {
+      h('a', { class: 'btn pequeno primario', href: `#/p/${p.id}/evolucao` }, icone('evolucao'), 'Evoluir'),
+      h('a', { class: 'btn pequeno', href: `#/p/${p.id}/prescricao` }, icone('prescricao'), 'Prescrever'),
+      h('a', { class: 'btn pequeno fantasma', href: `#/p/${p.id}/historico` }, 'Histórico'),
+      botao('Alta', { classe: 'pequeno fantasma perigo', onClick: () => darAlta(p) }),
+      botao('Copiar', {
         icone: 'copiar',
-        classe: 'pequeno',
-        titulo: 'Evolução do dia + prescrição',
+        classe: 'pequeno fantasma',
+        titulo: 'Copiar evolução + prescrição',
         onClick: () => copiar(textoTudo(p), { aviso: 'Evolução + prescrição copiadas' }),
       }),
     );
@@ -241,10 +266,27 @@ function listaLixeira(lista) {
   );
 }
 
+let soPendentesHoje = false;
+
 export function renderLista(alvo, filtro) {
   const f = TITULOS[filtro] ? filtro : 'todos';
-  const lista = filtrarPacientes(app.estado.pacientes, f, app.hoje());
+  const hoje = app.hoje();
+  const baseLista = filtrarPacientes(app.estado.pacientes, f, hoje);
+  const mostrarTogglePendentes = !['altas', 'lixeira'].includes(f);
+  const lista = mostrarTogglePendentes && soPendentesHoje ? baseLista.filter((p) => !evoluidoHoje(app.estado, p.id, hoje) || !prescritoHoje(app.estado, p.id, hoje)) : baseLista;
+  const { proximo: proximoVisita, faltam } = proximoPacienteVisita(app.estado, null, hoje);
   const acoes = h('div', { class: 'acoes' });
+  if (mostrarTogglePendentes && proximoVisita) {
+    acoes.append(
+      botao(faltam ? `Modo visita (${faltam})` : 'Modo visita', {
+        icone: 'proximo',
+        classe: faltam ? 'primario' : '',
+        id: 'btn-modo-visita',
+        titulo: 'Percorrer pacientes internados sequencialmente por leito',
+        onClick: () => app.abrirPaciente(proximoVisita.id, 'evolucao'),
+      }),
+    );
+  }
   if (f === 'plantao' && lista.length) acoes.append(botao('Copiar lista do plantão', { icone: 'copiar', onClick: () => copiar(textoPlantao(lista)) }));
   if (f === 'todos') {
     acoes.append(
@@ -256,6 +298,26 @@ export function renderLista(alvo, filtro) {
   anexar(alvo, [
     h('div', { class: 'titulo-pagina' }, h('h1', null, TITULOS[f]), h('span', { class: 'dica' }, `${lista.length} paciente(s)`), acoes),
     pilulas(f),
+    mostrarTogglePendentes
+      ? h(
+          'div',
+          { class: 'acoes', style: { marginTop: '-0.45rem', marginBottom: '0.75rem' } },
+          h(
+            'label',
+            { class: 'check dica' },
+            h('input', {
+              type: 'checkbox',
+              checked: soPendentesHoje,
+              id: 'filtro-pendentes-hoje',
+              onchange: (e) => {
+                soPendentesHoje = e.target.checked;
+                app.render();
+              },
+            }),
+            'Mostrar apenas pendentes de evolução ou prescrição hoje',
+          ),
+        )
+      : null,
   ]);
 
   if (f === 'lixeira') alvo.append(h('p', { class: 'dica', style: { marginTop: '-0.4rem' } }, 'Itens da lixeira são apagados sozinhos após 10 dias.'));

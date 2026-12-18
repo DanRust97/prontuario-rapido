@@ -31,19 +31,19 @@
   --ambar-suave: #fff3df;
   --fundo: #ffffff;
   --superficie: #ffffff;
-  --superficie-2: #f5f9fa;
-  --borda: #d9e4e7;
-  --borda-forte: #b9ccd1;
-  --texto: #13272c;
-  --texto-suave: #557076;
+  --superficie-2: #f7f8fa;
+  --borda: #e5e8ec;
+  --borda-forte: #ccd3dc;
+  --texto: #111827;
+  --texto-suave: #5b6676;
   --foco: #0b5c6b;
-  --sombra: 0 1px 2px rgba(10, 40, 48, 0.05), 0 6px 18px rgba(11, 92, 107, 0.07);
-  --raio: 16px;
-  --raio-p: 11px;
+  --sombra: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --raio: 14px;
+  --raio-p: 10px;
   --fonte: 'Quicksand', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo, monospace;
-  --topo: 3.75rem;
-  --lateral: 5.75rem;
+  --topo: 3.5rem;
+  --lateral: 6.5rem;
   color-scheme: light;
 }
 
@@ -319,16 +319,16 @@ kbd {
   flex-direction: column;
   align-items: center;
   gap: 0.15rem;
-  padding: 0.45rem 0.2rem;
+  padding: 0.42rem 0.25rem;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: none;
   color: var(--texto-suave);
   text-decoration: none;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 700;
   text-align: center;
-  line-height: 1.1;
+  line-height: 1.15;
   cursor: pointer;
 }
 .lateral a:hover {
@@ -583,6 +583,63 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
+}
+.opcoes.segmentado {
+  background: var(--superficie-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+.opcoes.segmentado .opcao {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  padding: 0.26rem 0.6rem;
+  font-size: 0.83rem;
+}
+.opcoes.segmentado .opcao:hover {
+  background: var(--superficie);
+  border-color: var(--borda);
+}
+.opcoes.segmentado .opcao[aria-pressed='true'] {
+  background: var(--petroleo);
+  border-color: var(--petroleo);
+  color: #fff;
+}
+.proc-atalho {
+  margin-bottom: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  background: var(--superficie-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  font-size: 0.83rem;
+}
+.proc-atalho > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--petroleo-forte);
+  list-style: none;
+}
+.proc-atalho[open] > summary {
+  margin-bottom: 0.45rem;
+}
+.resumo-10s {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--superficie-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  margin-bottom: 0.55rem;
+}
+.tabela-meds tr.suspensa {
+  opacity: 0.5;
+}
+.tabela-meds tr.suspensa input[type='text'] {
+  text-decoration: line-through;
 }
 .opcao {
   border: 1.5px solid var(--borda-forte);

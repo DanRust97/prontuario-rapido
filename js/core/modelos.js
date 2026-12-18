@@ -321,3 +321,75 @@ export function textoReceitaEOrientacoes(textoReceita, p = {}, { hoje = hojeISO(
   ].join('\n');
   return paraTasy(`${base}\n${orientacoes}`, { markdown: false });
 }
+
+export const CIRURGIAS_ALTA = [
+  { id: 'geral', rotulo: 'Geral (padrão)', repouso: '30 dias', pontos: '15 dias na ESF local', dieta: 'Dieta leve, progredir conforme tolerância', receita: '1- Analgésico conforme prescrição médica.' },
+  { id: 'apendicectomia', rotulo: 'Apendicectomia', repouso: '30 dias', pontos: '10 a 15 dias na ESF local', dieta: 'Dieta leve, evitar alimentos gordurosos na primeira semana', receita: '1- Dipirona 1 g VO 6/6h se dor.\n2- Ondansetrona 8 mg VO 8/8h se náuseas/vômitos.\n3- Antibioticoterapia domiciliar: <conforme achado intraoperatório>.' },
+  { id: 'colecistectomia', rotulo: 'Colecistectomia VLP', repouso: '15 a 30 dias', pontos: '10 a 15 dias na ESF local', dieta: 'Dieta hipolipídica (evitar frituras, gorduras e condimentos por 30 dias)', receita: '1- Dipirona 1 g VO 6/6h se dor.\n2- Ondansetrona 8 mg VO 8/8h se náuseas/vômitos.\n3- Simeticona 40 gotas VO 8/8h se gases.' },
+  { id: 'hernioplastia', rotulo: 'Hernioplastia inguinal', repouso: '30 a 45 dias (não carregar peso)', pontos: '10 a 15 dias na ESF local', dieta: 'Dieta rica em fibras e boa hidratação (evitar constipação/esforço evacuatório)', receita: '1- Dipirona 1 g VO 6/6h se dor.\n2- Anti-inflamatório / analgésico adicional: <se indicado>.' },
+  { id: 'laparotomia', rotulo: 'Laparotomia exploratória', repouso: '45 a 60 dias', pontos: '15 dias na ESF local (ou conforme retorno)', dieta: 'Dieta leve fracionada; manter boa hidratação', receita: '1- Analgesia e medicações domiciliares conforme receita anexa.' },
+];
+
+/** Prepara rascunho completo de Alta Hospitalar aproveitando todos os dados já registrados na internação. */
+export function gerarRascunhoAlta(p = {}, estado = {}, { hoje = hojeISO(), local = 'HP', cirurgiaModelo = 'geral' } = {}) {
+  const mod = CIRURGIAS_ALTA.find((c) => c.id === cirurgiaModelo) || CIRURGIAS_ALTA[0];
+  const hist = (estado?.historico || []).filter((h) => h.pacienteId === p.id).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const ultEv = hist.find((h) => h.tipo === 'evolucao');
+  const dpo = textoDPO(p, hoje);
+  const uso = linhas(p.prescricao?.usoContinuo);
+  const atbs = (p.prescricao?.meds || [])
+    .filter((m) => !m.suspensa && /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem|vancomicina/i.test(m.nome || ''))
+    .map((m) => m.nome);
+
+  const resumoEv = ultEv?.texto
+    ? ultEv.texto
+        .split('\n')
+        .filter((l) => l.trim() && !/^(EVOLUÇÃO|CHECAR|FALTANDO|Conduta:|Obs\.:)/.test(l.trim()) && !l.includes(p.nome || '___'))
+        .slice(0, 8)
+        .join(' ')
+    : '<resumo da evolução na internação>';
+
+  return paraTasy(
+    [
+      'RESUMO E ORIENTAÇÕES DE ALTA HOSPITALAR - CIRURGIA GERAL',
+      enderecoLocal(local),
+      '',
+      `Paciente: ${ph(p.nome, 'nome')} | ${idadeSexo(p) || '<idade, sexo>'} | Leito ${ph(p.leito, 'x')}`,
+      `Internação: ${p.dataInternacao ? fmtData(p.dataInternacao) : '<data da internação>'} | Alta: ${fmtData(hoje)}`,
+      `DIAGNÓSTICO: ${ph(p.diagnostico, 'diagnóstico')}`,
+      `PROCEDIMENTO REALIZADO: ${dpo || ph(p.cirurgia, 'procedimento')}`,
+      `COMORBIDADES: ${ph(p.comorbidades, 'comorbidades')}`,
+      `ALERGIAS: ${textoAlergias(p.alergias)}`,
+      atbs.length ? `ANTIBIOTICOTERAPIA NA INTERNAÇÃO: ${atbs.join(', ')}` : null,
+      '',
+      'EVOLUÇÃO CLÍNICA E CONDIÇÕES DE ALTA:',
+      resumoEv,
+      'Condições de alta: <estável, afebril, aceitando dieta, diurese presente>',
+      '',
+      'PRESCRIÇÃO DOMICILIAR:',
+      mod.receita,
+      uso.length ? `Manter medicações de uso contínuo: ${uso.join('; ')}.` : null,
+      '',
+      'CUIDADOS COM A FERIDA E ORIENTAÇÕES PÓS-OPERATÓRIAS:',
+      `- Dieta: ${mod.dieta}.`,
+      '- Ferida operatória: lavar no banho com água e sabão, secar delicadamente com toalha limpa e manter limpa e seca.',
+      `- Retirada dos pontos: em ${mod.pontos}.`,
+      `- Atividade física: restrição de atividades físicas intensas e peso por, no mínimo, ${mod.repouso}.`,
+      `- Retorno ambulatorial: com ${MEDICO.nome} em <15 a 30> dias (levar resultado de anatomopatológico/exames, se houver).`,
+      '',
+      'SINAIS DE ALARME (procurar emergência do HPJM imediatamente se):',
+      '- Febre (Tax >= 38 °C) ou calafrios;',
+      '- Dor intensa sem melhora com analgesia prescrita;',
+      '- Náuseas/vômitos persistentes ou distensão abdominal;',
+      '- Vermelhidão progressiva, calor local, saída de pus ou abertura dos pontos;',
+      '- Falta de ar, dor no peito ou inchaço/dor assimétrica nas pernas.',
+      '',
+      `${MEDICO.cidade}, ${fmtData(hoje)}`,
+      LINHA_ASSINATURA,
+      ASSINATURA,
+    ]
+      .filter((x) => x !== null)
+      .join('\n'),
+    { markdown: false },
+  );
+}

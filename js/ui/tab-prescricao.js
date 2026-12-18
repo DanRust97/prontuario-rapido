@@ -1,12 +1,15 @@
 import { ErroIA, iaConfigurada, revisarPrescricaoIA } from '../ai.js';
 import {
-  ATALHOS,
+  CATEGORIAS_MED,
   CUIDADOS,
   DIETAS,
   PACOTES_CIRURGIA,
   ROTULO_REVISAO,
   alertasAlergia,
+  buscarAtalhos,
   checarAlergia,
+  diaATB,
+  diferencasPrescricao,
   itensTasy,
   med,
   prescricaoPacote,
@@ -20,9 +23,11 @@ import {
 import { adicionarHistorico, ultimoDoTipo } from '../core/store.js';
 import { fmtData, uid } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } from './dom.js';
+import { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, modal, ocupado, toast } from './dom.js';
 
 let modoTasy = false;
+let categoriaMed = 'todas';
+let buscaMedTexto = '';
 
 function prescricao(p) {
   if (!p.prescricao) p.prescricao = prescricaoPre();
@@ -47,6 +52,9 @@ export function renderPrescricao(alvo, p) {
   const tasyHost = h('div');
   const revisaoHost = h('div');
   const linhasTabela = [];
+
+  const diffHost = h('div');
+  const ultimaRxSalva = ultimoDoTipo(app.estado, p.id, 'prescricao');
 
   function atualizarDerivados() {
     const alertas = alertasAlergia(p, rx);
@@ -83,7 +91,21 @@ export function renderPrescricao(alvo, p) {
           )
         : '',
     );
-    for (const { tr, m } of linhasTabela) tr.classList.toggle('alergico', checarAlergia(m.nome, p.alergias).length > 0);
+    for (const { tr, m } of linhasTabela) {
+      tr.classList.toggle('alergico', !m.suspensa && checarAlergia(m.nome, p.alergias).length > 0);
+      tr.classList.toggle('suspensa', Boolean(m.suspensa));
+    }
+    const d = diferencasPrescricao(rx, ultimaRxSalva?.meta?.rx, hoje);
+    const partesDiff = [
+      ...d.alterados.map((x) => `~ ${x}`),
+      ...d.adicionados.map((x) => `+ ${x}`),
+      ...d.suspensos.map((x) => `− ${x}`),
+    ];
+    diffHost.replaceChildren(
+      partesDiff.length
+        ? h('div', { class: 'alerta info', id: 'diff-prescricao', style: { marginBottom: '0.6rem' } }, h('div', null, h('strong', null, `Alterações vs ${fmtData(ultimaRxSalva.dia)}: `), partesDiff.join(' · ')))
+        : '',
+    );
     saida.value = textoPrescricao(p, rx, hoje);
     autoAltura(saida);
     desenharTasy();
@@ -177,6 +199,76 @@ export function renderPrescricao(alvo, p) {
         h('button', { type: 'button', class: 'opcao', 'data-pacote': pkg.id, onclick: () => aplicarPacote(pkg) }, pkg.rotulo),
       ),
     ),
+    h(
+      'div',
+      { class: 'atalhos', style: { marginTop: '0.45rem' } },
+      h('span', { class: 'rotulo', style: { alignSelf: 'center', marginRight: '0.2rem' } }, 'Favoritas:'),
+      ...(app.estado.prescricoesFavoritas || []).map((fav) =>
+        h(
+          'span',
+          { class: 'etiqueta', style: { gap: '0.35rem', padding: '0.15rem 0.45rem' } },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma pequeno',
+              style: { padding: '0.1rem 0.3rem', border: 0 },
+              onclick: async () => {
+                if ((rx.meds || []).length && !(await confirmar({ titulo: `Aplicar favorita "${fav.titulo}"`, texto: 'Substituir a prescrição atual por esta favorita? O uso contínuo é mantido.', ok: 'Aplicar' }))) return;
+                p.prescricao = { ...clonarRx(fav.rx), usoContinuo: rx.usoContinuo || '' };
+                app.salvar();
+                toast(`Favorita "${fav.titulo}" aplicada.`);
+                redesenhar();
+              },
+            },
+            fav.titulo,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma icone pequeno',
+              title: 'Remover favorita',
+              onclick: () => {
+                app.estado.prescricoesFavoritas = (app.estado.prescricoesFavoritas || []).filter((x) => x.id !== fav.id);
+                app.salvar();
+                redesenhar();
+              },
+            },
+            icone('x'),
+          ),
+        ),
+      ),
+      botao('Salvar atual como favorita', {
+        icone: 'mais',
+        classe: 'pequeno',
+        id: 'btn-salvar-favorita',
+        onClick: async () => {
+          const inp = h('input', { type: 'text', placeholder: 'Ex.: Pós-op Colecistectomia sem AINE', id: 'titulo-favorita' });
+          const ok = await modal({
+            titulo: 'Salvar prescrição favorita',
+            corpo: campo('Nome da prescrição favorita', inp),
+            acoes: [
+              { rotulo: 'Cancelar', valor: false },
+              {
+                rotulo: 'Salvar',
+                valor: true,
+                classe: 'primario',
+                submit: true,
+                validar: () => Boolean(inp.value.trim()) || (toast('Informe um nome.', 'erro'), false),
+              },
+            ],
+            aoAbrir: () => inp.focus(),
+          });
+          if (!ok) return;
+          app.estado.prescricoesFavoritas ||= [];
+          app.estado.prescricoesFavoritas.push({ id: uid(), titulo: inp.value.trim(), rx: clonarRx({ ...rx, lancados: { dia: '', itens: {} } }) });
+          app.salvar();
+          toast('Prescrição salva nas favoritas.');
+          redesenhar();
+        },
+      }),
+    ),
     h('div', { style: { marginTop: '0.7rem' } }, alertaHost),
   );
 
@@ -229,39 +321,111 @@ export function renderPrescricao(alvo, p) {
       m.sn = sn.checked;
       atualizarDerivados();
     });
+    const dAtb = diaATB(m, hoje);
+    const inicioAtb = h('input', {
+      type: 'date',
+      value: m.dataInicio || '',
+      title: 'Início ATB (calcula D1, D2...)',
+      'aria-label': 'Início ATB',
+      style: { minWidth: '7.5rem', padding: '0.32rem 0.4rem', border: '1px solid var(--borda-forte)', borderRadius: '8px', background: 'var(--superficie)' },
+      onchange: (e) => {
+        m.dataInicio = e.target.value;
+        atualizarDerivados();
+        redesenhar();
+      },
+    });
     const tr = h(
       'tr',
       { 'data-med': m.id },
-      h('td', { style: { minWidth: '11rem' } }, entradaMed(m, 'nome', 'Medicamento')),
+      h('td', { style: { minWidth: '10.5rem' } }, entradaMed(m, 'nome', 'Medicamento')),
       h('td', null, entradaMed(m, 'dose', 'Dose')),
       h('td', { style: { width: '4.5rem' } }, entradaMed(m, 'via', 'Via')),
       h('td', null, entradaMed(m, 'freq', 'Frequência')),
       h('td', null, entradaMed(m, 'diluicao', 'Diluição')),
       h('td', null, h('label', { class: 'check', title: 'Se necessário' }, sn, snMotivo)),
+      h('td', null, h('div', { class: 'acoes' }, inicioAtb, dAtb !== null ? h('span', { class: 'etiqueta petroleo' }, `D${dAtb}`) : null)),
       h('td', null, entradaMed(m, 'obs', 'Obs.')),
       h(
         'td',
         null,
         h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn fantasma icone pequeno',
-            title: 'Remover',
-            'aria-label': `Remover ${m.nome || 'medicação'}`,
-            onclick: () => {
-              rx.meds = rx.meds.filter((x) => x.id !== m.id);
-              app.salvar();
-              redesenhar();
+          'div',
+          { class: 'acoes' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma pequeno',
+              title: m.suspensa ? 'Reativar item' : 'Suspender item (mantém histórico de alteração)',
+              onclick: () => {
+                m.suspensa = !m.suspensa;
+                app.salvar();
+                redesenhar();
+              },
             },
-          },
-          icone('x'),
+            m.suspensa ? 'Reativar' : 'Suspender',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma icone pequeno',
+              title: 'Remover',
+              'aria-label': `Remover ${m.nome || 'medicação'}`,
+              onclick: () => {
+                rx.meds = rx.meds.filter((x) => x.id !== m.id);
+                app.salvar();
+                redesenhar();
+              },
+            },
+            icone('x'),
+          ),
         ),
       ),
     );
     linhasTabela.push({ tr, m });
     corpoTabela.append(tr);
   }
+  const buscaMed = h('input', {
+    type: 'search',
+    id: 'busca-med',
+    value: buscaMedTexto,
+    placeholder: 'Buscar medicamento (ex.: dipirona, ceftriaxona, enoxaparina)…',
+    class: 'entrada',
+    style: { maxWidth: '24rem' },
+  });
+  const atalhosHost = h('div', { class: 'atalhos', id: 'atalhos-med', style: { marginTop: '0.45rem' } });
+  const desenharAtalhos = () => {
+    const itens = buscarAtalhos(buscaMedTexto, categoriaMed);
+    atalhosHost.replaceChildren(
+      ...(itens.length
+        ? itens.map((a) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'opcao',
+                onclick: () => {
+                  const novo = a.criar(p);
+                  if (a.cat === 'antibioticos' && !novo.dataInicio && !/indu/.test(novo.freq || '')) novo.dataInicio = hoje;
+                  rx.meds.push(novo);
+                  app.salvar();
+                  if (checarAlergia(novo.nome, p.alergias).length) toast(`Atenção: ${novo.nome} bate com a alergia cadastrada!`, 'erro', 5000);
+                  redesenhar();
+                },
+              },
+              a.rotulo,
+            ),
+          )
+        : [h('span', { class: 'dica' }, 'Nenhum atalho encontrado. Use "+ Medicação" para incluir item livre.')]),
+    );
+  };
+  buscaMed.addEventListener('input', () => {
+    buscaMedTexto = buscaMed.value;
+    desenharAtalhos();
+  });
+  desenharAtalhos();
+
   const cardMeds = h(
     'section',
     { class: 'card' },
@@ -273,32 +437,41 @@ export function renderPrescricao(alvo, p) {
           h(
             'table',
             { class: 'tabela-meds' },
-            h('thead', null, h('tr', null, ['Medicamento', 'Dose', 'Via', 'Frequência', 'Diluição', 'Se necessário', 'Obs.', ''].map((t) => h('th', null, t)))),
+            h('thead', null, h('tr', null, ['Medicamento', 'Dose', 'Via', 'Frequência', 'Diluição', 'Se necessário', 'Início ATB', 'Obs.', ''].map((t) => h('th', null, t)))),
             corpoTabela,
           ),
         )
-      : h('p', { class: 'dica' }, 'Nenhuma medicação. Use um padrão acima ou os atalhos abaixo.'),
-    h('div', { style: { marginTop: '0.8rem' } }, h('span', { class: 'rotulo' }, 'Atalhos de medicação (adulto, sempre conferir)')),
+      : h('p', { class: 'dica' }, 'Nenhuma medicação. Use um padrão acima ou a busca abaixo.'),
     h(
       'div',
-      { class: 'atalhos', style: { marginTop: '0.35rem' } },
-      ATALHOS.map((a) =>
+      { class: 'pilha', style: { marginTop: '0.8rem' } },
+      h('span', { class: 'rotulo' }, 'Inclusão rápida por categoria (adulto, sempre conferir)'),
+      h(
+        'div',
+        { class: 'acoes' },
+        buscaMed,
         h(
-          'button',
-          {
-            type: 'button',
-            class: 'opcao',
-            onclick: () => {
-              const novo = a.criar(p);
-              rx.meds.push(novo);
-              app.salvar();
-              if (checarAlergia(novo.nome, p.alergias).length) toast(`Atenção: ${novo.nome} bate com a alergia cadastrada!`, 'erro', 5000);
-              redesenhar();
-            },
-          },
-          a.rotulo,
+          'div',
+          { class: 'opcoes segmentado', role: 'group', 'aria-label': 'Categoria de medicamento' },
+          CATEGORIAS_MED.map((c) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'opcao',
+                'aria-pressed': String(categoriaMed === c.id),
+                onclick: (e) => {
+                  categoriaMed = c.id;
+                  for (const b of e.currentTarget.parentElement.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+                  desenharAtalhos();
+                },
+              },
+              c.rotulo,
+            ),
+          ),
         ),
       ),
+      atalhosHost,
     ),
   );
 
@@ -424,6 +597,17 @@ export function renderPrescricao(alvo, p) {
     );
   }
 
+  const revisarAntesDeConcluir = async () => {
+    const al = alertasAlergia(p, rx);
+    if (!al.length) return true;
+    return confirmar({
+      titulo: 'Revisão obrigatória de alergia',
+      texto: `Há medicação incompatível com a alergia cadastrada (${al.join('; ')}). Confirmar mesmo assim?`,
+      ok: 'Confirmar assim mesmo',
+      perigo: true,
+    });
+  };
+
   const salvarRx = ({ silencioso = false } = {}) => {
     adicionarHistorico(app.estado, {
       pacienteId: p.id,
@@ -451,14 +635,30 @@ export function renderPrescricao(alvo, p) {
           icone: 'copiar',
           classe: 'pequeno primario',
           onClick: async () => {
+            if (!(await revisarAntesDeConcluir())) return;
             await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
             salvarRx({ silencioso: true });
           },
         }),
-        botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Prescrição copiada' }) }),
-        botao('Salvar no histórico', { icone: 'salvar', classe: 'pequeno', onClick: () => salvarRx() }),
+        botao('Copiar', {
+          icone: 'copiar',
+          classe: 'pequeno',
+          onClick: async () => {
+            if (!(await revisarAntesDeConcluir())) return;
+            copiar(saida.value, { aviso: 'Prescrição copiada' });
+          },
+        }),
+        botao('Salvar no histórico', {
+          icone: 'salvar',
+          classe: 'pequeno',
+          onClick: async () => {
+            if (!(await revisarAntesDeConcluir())) return;
+            salvarRx();
+          },
+        }),
       ),
     ),
+    diffHost,
     saida,
     h('p', { class: 'dica' }, 'Grupos do Tasy: DIETA, SOLUÇÕES, MEDICAMENTOS, USO CONTÍNUO DO PACIENTE, RECOMENDAÇÕES.'),
   );

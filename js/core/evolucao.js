@@ -67,9 +67,10 @@ export const CAMPOS_EVOLUCAO = [
   },
   {
     chave: 'evacuacao',
-    titulo: 'Evacuação',
+    titulo: 'Evacuação e flatos',
     opcoes: [
       { id: 'presente', rotulo: 'Evacuação presente', frase: 'Evacuação presente.' },
+      { id: 'flatos', rotulo: 'Flatos presentes (sem evacuação)', frase: 'Eliminação de flatos presente, sem evacuação.' },
       { id: 'ausente', rotulo: 'Evacuação ausente', frase: 'Evacuação ausente.' },
     ],
   },
@@ -216,6 +217,39 @@ export function montarEvolucao(p, ev, { hoje = hojeISO(), uti = null } = {}) {
   if (faltando.length) out.push('', 'FALTANDO (completar):', ...faltando.map((f) => `- ${f}`));
 
   return paraTasy(out.join('\n'), { markdown: false });
+}
+
+/** Compara a evolução atual com os metadados da evolução anterior, destacando alterações. */
+export function diferencasEvolucao(atualEv, anteriorMeta) {
+  if (!anteriorMeta?.escolhas) return [];
+  const diffs = [];
+  for (const c of CAMPOS_EVOLUCAO) {
+    const a = anteriorMeta.escolhas[c.chave];
+    const b = atualEv?.escolhas?.[c.chave];
+    if (!a || !b || a === b) continue;
+    const rotA = c.opcoes.find((o) => o.id === a)?.rotulo || a;
+    const rotB = c.opcoes.find((o) => o.id === b)?.rotulo || b;
+    diffs.push({ campo: c.titulo, antes: rotA, depois: rotB });
+  }
+  const dAnt = String(anteriorMeta.drenos || '').trim();
+  const dAtu = String(atualEv?.drenos || '').trim();
+  if (dAnt !== dAtu && (dAnt || dAtu)) {
+    diffs.push({ campo: 'Drenos', antes: dAnt || 'nenhum', depois: dAtu || 'retirado' });
+  }
+  return diffs;
+}
+
+/** Agrupa exames laboratoriais por nome e mostra evolução cronológica (ex.: Hb 10,2 -> 11,4). */
+export function labsTendencia(p) {
+  const lista = [...(p?.labs || [])].sort((a, b) => String(a.dia).localeCompare(String(b.dia)));
+  const porNome = new Map();
+  for (const l of lista) {
+    const k = String(l.nome || '').trim().toUpperCase();
+    if (!k) continue;
+    if (!porNome.has(k)) porNome.set(k, { nome: String(l.nome).trim(), registros: [] });
+    porNome.get(k).registros.push(l);
+  }
+  return [...porNome.values()];
 }
 
 /** Itens CHECAR sem IA: regras simples a partir do que foi marcado (máx. 5). */

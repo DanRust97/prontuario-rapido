@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encaminhamentoVazio, montarEncaminhamento } from '../../js/core/encaminhamento.js';
-import { aplicarCamposModelo, gerarModelo, textoReceitaEOrientacoes } from '../../js/core/modelos.js';
-import { prescricaoPacote, prescricaoPos, substituirAlergiasRx } from '../../js/core/prescricao.js';
+import { diferencasEvolucao, labsTendencia, montarEvolucao, rascunhoEvolucao } from '../../js/core/evolucao.js';
+import { aplicarCamposModelo, gerarModelo, gerarRascunhoAlta, textoReceitaEOrientacoes } from '../../js/core/modelos.js';
+import { buscarAtalhos, diaATB, diferencasPrescricao, med, prescricaoPacote, prescricaoPos, revisarPrescricao, substituirAlergiasRx, textoPrescricao } from '../../js/core/prescricao.js';
 import { importarTextoTasy } from '../../js/core/resumo.js';
-import { alertasClinicos, estadoVazio, migrar, novoPaciente, proximoPacienteVisita, salvarDiario } from '../../js/core/store.js';
+import { alertasClinicos, diasInternacao, estadoVazio, migrar, novoPaciente, prescritoHoje, proximoPacienteVisita, salvarDiario } from '../../js/core/store.js';
 
 test('pacotes por cirurgia adaptam alergia e peso automaticamente', () => {
   const { rx, substituicoes } = prescricaoPacote('colecistectomia', { alergias: 'Dipirona', peso: '75' });
@@ -90,4 +91,55 @@ test('alertas clínicos, visita rápida por leito e migração de modelos pessoa
   const m = migrar({ modelosUsuario: [{ id: 'c1', titulo: 'Meu', texto: 'Olá {{nome}}' }, { semTitulo: true }] });
   assert.equal(m.modelosUsuario.length, 1);
   assert.equal(m.modelosUsuario[0].titulo, 'Meu');
+});
+
+test('diff de evolução, flatos, tendência laboratorial e preservação de versões no mesmo dia', () => {
+  const est = estadoVazio();
+  const p = novoPaciente({ nome: 'Teste', dataInternacao: '2026-12-15', labs: [{ id: '1', dia: '2026-12-16', nome: 'Hb', valor: '10,2' }, { id: '2', dia: '2026-12-17', nome: 'Hb', valor: '11,5' }] });
+  assert.equal(diasInternacao(p, '2026-12-17'), 3);
+  assert.equal(labsTendencia(p)[0].registros.length, 2);
+
+  const ant = rascunhoEvolucao('2026-12-16', p);
+  ant.escolhas.alimentacao = 'zero';
+  const atu = rascunhoEvolucao('2026-12-17', p);
+  atu.escolhas.evacuacao = 'flatos';
+  const txt = montarEvolucao(p, atu, { hoje: '2026-12-17' });
+  assert.ok(txt.includes('Eliminação de flatos presente, sem evacuação.'));
+  const diffs = diferencasEvolucao(atu, ant);
+  assert.ok(diffs.some((d) => d.campo === 'Dieta'));
+
+  const d = new Date(2026, 11, 17, 10, 0);
+  salvarDiario(est, { pacienteId: p.id, tipo: 'evolucao', texto: 'versao 1' }, d);
+  const { item } = salvarDiario(est, { pacienteId: p.id, tipo: 'evolucao', texto: 'versao 2' }, new Date(2026, 11, 17, 14, 0));
+  assert.equal(item.versoes.length, 1);
+  assert.equal(item.versoes[0].texto, 'versao 1');
+});
+
+test('busca inteligente de medicamentos, contagem de dias de ATB, suspensão, diff de prescrição e rascunho de alta', () => {
+  assert.ok(buscarAtalhos('ceftriax', 'antibioticos').length === 1);
+  const atb = med('Ceftriaxona', '1 g', 'EV', '12/12h', { dataInicio: '2026-12-11' });
+  assert.equal(diaATB(atb, '2026-12-17'), 7);
+
+  const rx = prescricaoPos();
+  rx.meds.push(atb);
+  const susp = med('Cetoprofeno', '100 mg', 'EV', '12/12h', { suspensa: true });
+  rx.meds.push(susp);
+  const p = novoPaciente({ nome: 'Maria', sexo: 'F', alergias: 'Nega', peso: '70', cirurgia: 'Apendicectomia', dataCirurgia: '2026-12-16' });
+  const txt = textoPrescricao(p, rx, '2026-12-17');
+  assert.ok(txt.includes('Ceftriaxona 1 g EV 12/12h (D7)'));
+  assert.ok(!txt.includes('Cetoprofeno'));
+
+  const rev = revisarPrescricao(p, rx, '2026-12-17');
+  assert.ok(rev.some((a) => a.texto.includes('D7')));
+
+  const diff = diferencasPrescricao(rx, prescricaoPos(), '2026-12-17');
+  assert.ok(diff.adicionados.some((a) => a.includes('Ceftriaxona')));
+
+  const est = estadoVazio();
+  salvarDiario(est, { pacienteId: p.id, tipo: 'prescricao', texto: txt }, new Date(2026, 11, 17));
+  assert.equal(prescritoHoje(est, p.id, '2026-12-17'), true);
+
+  const alta = gerarRascunhoAlta(p, est, { hoje: '2026-12-17', local: 'HP', cirurgiaModelo: 'apendicectomia' });
+  assert.ok(alta.includes('RESUMO E ORIENTAÇÕES DE ALTA HOSPITALAR'));
+  assert.ok(alta.includes('CUIDADOS COM A FERIDA'));
 });

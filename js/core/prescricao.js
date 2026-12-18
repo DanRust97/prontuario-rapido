@@ -1,5 +1,6 @@
 import {
   calcDPO,
+  diasEntre,
   fmtData,
   hojeISO,
   linhas,
@@ -41,45 +42,69 @@ export const CUIDADOS = [
 ];
 
 export function med(nome, dose, via, freq, extra = {}) {
-  return { id: uid(), nome, dose, via, freq, diluicao: '', sn: false, snMotivo: '', obs: '', ...extra };
+  return { id: uid(), nome, dose, via, freq, diluicao: '', sn: false, snMotivo: '', obs: '', dataInicio: '', suspensa: false, ...extra };
 }
 
 const pesoKg = (p) => num(String(p?.peso ?? '').replace(/\s*kg$/i, ''));
 
-/** Atalhos de medicação (adulto, sempre conferir). */
+export const CATEGORIAS_MED = [
+  { id: 'todas', rotulo: 'Todas' },
+  { id: 'analgesicos', rotulo: 'Analgésicos' },
+  { id: 'antiemeticos', rotulo: 'Antieméticos' },
+  { id: 'protetor', rotulo: 'Protetor gástrico' },
+  { id: 'tev', rotulo: 'TEV' },
+  { id: 'antibioticos', rotulo: 'Antibióticos' },
+  { id: 'outros', rotulo: 'Outros' },
+];
+
+/** Atalhos de medicação organizados por categoria (adulto, sempre conferir). */
 export const ATALHOS = [
-  { rotulo: 'Dipirona 1 g EV 6/6h', criar: () => med('Dipirona', '1 g', 'EV', '6/6h') },
-  { rotulo: 'Paracetamol 750 mg VO 6/6h', criar: () => med('Paracetamol', '750 mg', 'VO', '6/6h') },
-  { rotulo: 'Cetoprofeno 100 mg EV 12/12h', criar: () => med('Cetoprofeno', '100 mg', 'EV', '12/12h') },
-  { rotulo: 'Tramadol 50 mg EV 8/8h', criar: () => med('Tramadol', '50 mg', 'EV', '8/8h') },
-  { rotulo: 'Morfina 2 mg EV 4/4h', criar: () => med('Morfina', '2 mg', 'EV', '4/4h') },
-  { rotulo: 'Escopolamina 20 mg EV 8/8h', criar: () => med('Escopolamina', '20 mg', 'EV', '8/8h') },
-  { rotulo: 'Ondansetrona 4 mg EV 8/8h', criar: () => med('Ondansetrona', '4 mg', 'EV', '8/8h') },
-  { rotulo: 'Metoclopramida 10 mg EV 8/8h', criar: () => med('Metoclopramida', '10 mg', 'EV', '8/8h') },
-  { rotulo: 'Bromoprida 10 mg EV 8/8h', criar: () => med('Bromoprida', '10 mg', 'EV', '8/8h') },
-  { rotulo: 'Omeprazol 40 mg EV 1x/dia', criar: () => med('Omeprazol', '40 mg', 'EV', '1x/dia') },
-  { rotulo: 'Enoxaparina 40 mg SC 1x/dia', criar: () => med('Enoxaparina', '40 mg', 'SC', '1x/dia') },
+  { cat: 'analgesicos', rotulo: 'Dipirona 1 g EV 6/6h', criar: () => med('Dipirona', '1 g', 'EV', '6/6h') },
+  { cat: 'analgesicos', rotulo: 'Paracetamol 750 mg VO 6/6h', criar: () => med('Paracetamol', '750 mg', 'VO', '6/6h') },
+  { cat: 'analgesicos', rotulo: 'Cetoprofeno 100 mg EV 12/12h', criar: () => med('Cetoprofeno', '100 mg', 'EV', '12/12h') },
+  { cat: 'analgesicos', rotulo: 'Tramadol 50 mg EV 8/8h', criar: () => med('Tramadol', '50 mg', 'EV', '8/8h') },
+  { cat: 'analgesicos', rotulo: 'Morfina 2 mg EV 4/4h', criar: () => med('Morfina', '2 mg', 'EV', '4/4h') },
+  { cat: 'analgesicos', rotulo: 'Escopolamina 20 mg EV 8/8h', criar: () => med('Escopolamina', '20 mg', 'EV', '8/8h') },
+  { cat: 'antiemeticos', rotulo: 'Ondansetrona 4 mg EV 8/8h', criar: () => med('Ondansetrona', '4 mg', 'EV', '8/8h') },
+  { cat: 'antiemeticos', rotulo: 'Metoclopramida 10 mg EV 8/8h', criar: () => med('Metoclopramida', '10 mg', 'EV', '8/8h') },
+  { cat: 'antiemeticos', rotulo: 'Bromoprida 10 mg EV 8/8h', criar: () => med('Bromoprida', '10 mg', 'EV', '8/8h') },
+  { cat: 'protetor', rotulo: 'Omeprazol 40 mg EV 1x/dia', criar: () => med('Omeprazol', '40 mg', 'EV', '1x/dia') },
+  { cat: 'tev', rotulo: 'Enoxaparina 40 mg SC 1x/dia', criar: () => med('Enoxaparina', '40 mg', 'SC', '1x/dia') },
   {
+    cat: 'tev',
     rotulo: 'Heparina 5.000 UI SC 8/8h',
     criar: () => med('Heparina', '5.000 UI', 'SC', '8/8h', { obs: 'alternativa à enoxaparina, não usar as duas' }),
   },
   {
+    cat: 'antibioticos',
     rotulo: 'Cefazolina profilaxia 2 g EV na indução',
     criar: (p) =>
       med('Cefazolina (profilaxia)', pesoKg(p) >= 120 ? '3 g' : '2 g', 'EV', 'na indução', {
         obs: '3 g se ≥ 120 kg; repique 4/4h',
       }),
   },
-  { rotulo: 'Cefazolina tratamento 1 g EV 8/8h', criar: () => med('Cefazolina', '1 g', 'EV', '8/8h') },
-  { rotulo: 'Ceftriaxona 1 g EV 12/12h', criar: () => med('Ceftriaxona', '1 g', 'EV', '12/12h') },
-  { rotulo: 'Metronidazol 500 mg EV 8/8h', criar: () => med('Metronidazol', '500 mg', 'EV', '8/8h') },
-  { rotulo: 'Ciprofloxacino 400 mg EV 12/12h', criar: () => med('Ciprofloxacino', '400 mg', 'EV', '12/12h') },
-  { rotulo: 'Simeticona 40 gotas VO 8/8h', criar: () => med('Simeticona', '40 gotas', 'VO', '8/8h') },
+  { cat: 'antibioticos', rotulo: 'Cefazolina tratamento 1 g EV 8/8h', criar: () => med('Cefazolina', '1 g', 'EV', '8/8h') },
+  { cat: 'antibioticos', rotulo: 'Ceftriaxona 1 g EV 12/12h', criar: () => med('Ceftriaxona', '1 g', 'EV', '12/12h') },
+  { cat: 'antibioticos', rotulo: 'Metronidazol 500 mg EV 8/8h', criar: () => med('Metronidazol', '500 mg', 'EV', '8/8h') },
+  { cat: 'antibioticos', rotulo: 'Ciprofloxacino 400 mg EV 12/12h', criar: () => med('Ciprofloxacino', '400 mg', 'EV', '12/12h') },
+  { cat: 'outros', rotulo: 'Simeticona 40 gotas VO 8/8h', criar: () => med('Simeticona', '40 gotas', 'VO', '8/8h') },
   {
+    cat: 'outros',
     rotulo: 'Insulina regular conforme glicemia',
     criar: () => med('Insulina regular', 'conforme glicemia capilar', 'SC', 'conforme glicemia'),
   },
 ];
+
+export function buscarAtalhos(termo = '', categoria = 'todas') {
+  const q = normalizar(termo);
+  return ATALHOS.filter((a) => (categoria === 'todas' || a.cat === categoria) && (!q || normalizar(a.rotulo).includes(q)));
+}
+
+export function diaATB(m, hoje = hojeISO()) {
+  const n = diasEntre(m?.dataInicio, hoje);
+  if (n === null || n < 0) return null;
+  return n + 1;
+}
 
 export function prescricaoVazia() {
   return {
@@ -272,14 +297,16 @@ export function prescricaoPacote(idPacote, p = {}, atual = prescricaoVazia()) {
   return { rx, substituicoes: trocas };
 }
 
-export function linhaMed(m) {
+export function linhaMed(m, hoje = hojeISO()) {
   const base = [m.nome, m.dose, m.diluicao, m.via, m.freq]
     .map((x) => String(x ?? '').trim())
     .filter(Boolean)
     .join(' ');
+  const d = diaATB(m, hoje);
+  const atb = d !== null ? ` (D${d})` : '';
   const sn = m.sn ? ` se necessário${m.snMotivo ? ` (${m.snMotivo})` : ''}` : '';
   const obs = (m.obs || '').trim() ? ` - ${m.obs.trim()}` : '';
-  return `${base}${sn}${obs}`;
+  return `${base}${atb}${sn}${obs}`;
 }
 
 export function recomendacoes(rx) {
@@ -303,10 +330,32 @@ export function textoPrescricao(p, rx, hoje = hojeISO()) {
   const dieta = (rx.dieta || '').trim();
   out.push('', 'DIETA', `1- ${dieta || '<dieta>'}`);
   grupo('SOLUÇÕES', linhas(rx.hidratacao));
-  grupo('MEDICAMENTOS', (rx.meds || []).filter((m) => (m.nome || '').trim()).map(linhaMed));
+  grupo('MEDICAMENTOS', (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim()).map((m) => linhaMed(m, hoje)));
   grupo('USO CONTÍNUO DO PACIENTE', linhas(rx.usoContinuo));
   grupo('RECOMENDAÇÕES', recomendacoes(rx));
   return paraTasy(out.join('\n'), { markdown: false });
+}
+
+/** Compara prescrição atual com a última salva, retornando itens adicionados, suspensos/removidos e dieta alterada. */
+export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
+  if (!anteriorRx) return { adicionados: [], suspensos: [], alterados: [] };
+  const ativos = (rx) => (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim());
+  const antMapa = new Map(ativos(anteriorRx).map((m) => [normalizar(m.nome), linhaMed(m, hoje)]));
+  const atuMapa = new Map(ativos(atualRx).map((m) => [normalizar(m.nome), linhaMed(m, hoje)]));
+  const adicionados = [];
+  const suspensos = [];
+  const alterados = [];
+  for (const [k, txt] of atuMapa) {
+    if (!antMapa.has(k)) adicionados.push(txt);
+    else if (antMapa.get(k) !== txt) alterados.push(`${antMapa.get(k)} -> ${txt}`);
+  }
+  for (const [k, txt] of antMapa) {
+    if (!atuMapa.has(k)) suspensos.push(txt);
+  }
+  if ((anteriorRx.dieta || '').trim() !== (atualRx.dieta || '').trim()) {
+    alterados.unshift(`Dieta: ${anteriorRx.dieta || 'vazia'} -> ${atualRx.dieta || 'vazia'}`);
+  }
+  return { adicionados, suspensos, alterados };
 }
 
 /* ---------------------------- Alergias ---------------------------- */
@@ -384,7 +433,7 @@ export function descreverAlergia(nomeMed, a) {
 
 export function alertasAlergia(p, rx) {
   const todos = [
-    ...(rx.meds || []).map((m) => m.nome),
+    ...(rx.meds || []).filter((m) => !m.suspensa).map((m) => m.nome),
     ...linhas(rx.usoContinuo),
   ];
   const out = [];
@@ -443,7 +492,7 @@ export function itensTasy(rx) {
   };
   if ((rx.dieta || '').trim()) add('DIETA', rx.dieta.trim());
   for (const l of linhas(rx.hidratacao)) add('SOLUÇÕES', l);
-  for (const m of (rx.meds || []).filter((x) => (x.nome || '').trim()))
+  for (const m of (rx.meds || []).filter((x) => !x.suspensa && (x.nome || '').trim()))
     add('MEDICAMENTOS', linhaMed(m), { campos: camposTasy(m), sn: m.sn });
   for (const l of linhas(rx.usoContinuo))
     add('USO CONTÍNUO DO PACIENTE', l, { campos: [['Medicamento', l], ['Uso contínuo', 'Confirma']] });
@@ -492,7 +541,7 @@ const tem = (lista, termos) => lista.some((m) => termos.some((t) => contemPalavr
  * Retorna [{ tipo, texto }] com tipos: alergia, duplicidade, dose, ajuste, interacao, faltando.
  */
 export function revisarPrescricao(p, rx, hoje = hojeISO()) {
-  const meds = (rx.meds || []).filter((m) => (m.nome || '').trim());
+  const meds = (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim());
   const out = [];
   const add = (tipo, texto) => out.push({ tipo, texto });
 
@@ -538,6 +587,10 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
       add('dose', `Cefazolina profilaxia: paciente com ${peso} kg, usar 3 g (≥ 120 kg).`);
     if (contemPalavra(n, 'enoxaparina') && Number.isFinite(peso) && (peso < 50 || peso > 120))
       add('ajuste', `Enoxaparina 40 mg com peso ${peso} kg: considerar ajuste por peso.`);
+    const dAtb = diaATB(m, hoje);
+    if (dAtb !== null && dAtb >= 7) {
+      add('ajuste', `${m.nome} em D${dAtb}: reavaliar tempo total de antibioticoterapia.`);
+    }
   }
 
   const renais = meds.filter((m) =>
