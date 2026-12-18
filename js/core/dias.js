@@ -1,3 +1,5 @@
+import { montarEvolucao, rascunhoEvolucao } from './evolucao.js';
+import { prescricaoPre, textoPrescricao } from './prescricao.js';
 import { diasEntre, fmtData, validaISO } from './util.js';
 
 const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
@@ -28,10 +30,10 @@ function evolucaoSalva(estado, pacienteId, dia) {
 export function abrirDia(estado, p, dia, hojeReal) {
   let mudou = false;
   if (!p.rascunhos?.evolucao || !p.rascunhos?.prescricao) {
-    p.rascunhos = { evolucao: { ...p.rascunhos?.evolucao }, prescricao: { ...p.rascunhos?.prescricao } };
+    p.rascunhos = { ...p.rascunhos, evolucao: { ...p.rascunhos?.evolucao }, prescricao: { ...p.rascunhos?.prescricao } };
     mudou = true;
   }
-  const { evolucao: evs, prescricao: rxs } = p.rascunhos;
+  const { evolucao: evs, prescricao: rxs, aberto } = p.rascunhos;
 
   if (p.evolucao?.dia !== dia) {
     const atual = p.evolucao;
@@ -44,8 +46,10 @@ export function abrirDia(estado, p, dia, hojeReal) {
 
   const rx = p.prescricao;
   if (rx) {
-    if (!rx.dia) {
-      rx.dia = hojeReal;
+    // Pré/Pós-op, pacote, favorita e "Repetir" trocam o objeto inteiro: vale o dia que estava aberto.
+    const dono = aberto ?? rx.dia ?? hojeReal;
+    if (rx.dia !== dono) {
+      rx.dia = dono;
       mudou = true;
     }
     if (rx.dia !== dia) {
@@ -70,5 +74,17 @@ export function abrirDia(estado, p, dia, hojeReal) {
       }
     }
   }
+  if (aberto !== dia) {
+    p.rascunhos.aberto = dia;
+    mudou = true;
+  }
   return mudou;
+}
+
+/** Evolução + prescrição do dia, prontas para colar no Tasy ("Copiar tudo"), já com os rascunhos daquele dia. */
+export function textoDoDia(estado, p, dia, hojeReal) {
+  const mudou = abrirDia(estado, p, dia, hojeReal);
+  const ev = p.evolucao?.dia === dia ? p.evolucao : rascunhoEvolucao(dia);
+  const evolucao = ev.texto || montarEvolucao(p, ev, { hoje: dia, uti: ev.incluirUti ? ev.uti : null });
+  return { texto: `${evolucao}\n\n${textoPrescricao(p, p.prescricao || prescricaoPre(), dia)}`, mudou };
 }

@@ -2912,7 +2912,7 @@ __exp.DIETAS = DIETAS; __exp.CUIDADOS = CUIDADOS; __exp.CATEGORIAS_MED = CATEGOR
 
 __def('js/core/store.js', (__exp, __req) => {
 const { LIXEIRA_DIAS, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, ZOOM } = __req('js/core/config.js');
-const { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid } = __req('js/core/util.js');
+const { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid, validaISO } = __req('js/core/util.js');
 
 const CHAVE_STORAGE = __exp.CHAVE_STORAGE = 'prontuario-rapido:v1';
 const VERSAO = __exp.VERSAO = 1;
@@ -3003,6 +3003,7 @@ function migrar(bruto) {
         if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
         const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
         out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
+        if (validaISO(r.aberto)) out.rascunhos.aberto = r.aberto;
         return out;
       }),
     historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
@@ -3375,6 +3376,8 @@ __exp.semear = semear;
 });
 
 __def('js/core/dias.js', (__exp, __req) => {
+const { montarEvolucao, rascunhoEvolucao } = __req('js/core/evolucao.js');
+const { prescricaoPre, textoPrescricao } = __req('js/core/prescricao.js');
 const { diasEntre, fmtData, validaISO } = __req('js/core/util.js');
 
 const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
@@ -3405,10 +3408,10 @@ function evolucaoSalva(estado, pacienteId, dia) {
 function abrirDia(estado, p, dia, hojeReal) {
   let mudou = false;
   if (!p.rascunhos?.evolucao || !p.rascunhos?.prescricao) {
-    p.rascunhos = { evolucao: { ...p.rascunhos?.evolucao }, prescricao: { ...p.rascunhos?.prescricao } };
+    p.rascunhos = { ...p.rascunhos, evolucao: { ...p.rascunhos?.evolucao }, prescricao: { ...p.rascunhos?.prescricao } };
     mudou = true;
   }
-  const { evolucao: evs, prescricao: rxs } = p.rascunhos;
+  const { evolucao: evs, prescricao: rxs, aberto } = p.rascunhos;
 
   if (p.evolucao?.dia !== dia) {
     const atual = p.evolucao;
@@ -3421,8 +3424,10 @@ function abrirDia(estado, p, dia, hojeReal) {
 
   const rx = p.prescricao;
   if (rx) {
-    if (!rx.dia) {
-      rx.dia = hojeReal;
+    // Pré/Pós-op, pacote, favorita e "Repetir" trocam o objeto inteiro: vale o dia que estava aberto.
+    const dono = aberto ?? rx.dia ?? hojeReal;
+    if (rx.dia !== dono) {
+      rx.dia = dono;
       mudou = true;
     }
     if (rx.dia !== dia) {
@@ -3447,10 +3452,22 @@ function abrirDia(estado, p, dia, hojeReal) {
       }
     }
   }
+  if (aberto !== dia) {
+    p.rascunhos.aberto = dia;
+    mudou = true;
+  }
   return mudou;
 }
 
-__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.abrirDia = abrirDia;
+/** Evolução + prescrição do dia, prontas para colar no Tasy ("Copiar tudo"), já com os rascunhos daquele dia. */
+function textoDoDia(estado, p, dia, hojeReal) {
+  const mudou = abrirDia(estado, p, dia, hojeReal);
+  const ev = p.evolucao?.dia === dia ? p.evolucao : rascunhoEvolucao(dia);
+  const evolucao = ev.texto || montarEvolucao(p, ev, { hoje: dia, uti: ev.incluirUti ? ev.uti : null });
+  return { texto: `${evolucao}\n\n${textoPrescricao(p, p.prescricao || prescricaoPre(), dia)}`, mudou };
+}
+
+__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.abrirDia = abrirDia; __exp.textoDoDia = textoDoDia;
 });
 
 __def('js/ui/app.js', (__exp, __req) => {
@@ -3850,7 +3867,9 @@ const CIRURGIAS_ALTA = __exp.CIRURGIAS_ALTA = [
 /** Prepara rascunho completo de Alta Hospitalar aproveitando todos os dados já registrados na internação. */
 function gerarRascunhoAlta(p = {}, estado = {}, { hoje = hojeISO(), local = 'HP', cirurgiaModelo = 'geral' } = {}) {
   const mod = CIRURGIAS_ALTA.find((c) => c.id === cirurgiaModelo) || CIRURGIAS_ALTA[0];
-  const hist = (estado?.historico || []).filter((h) => h.pacienteId === p.id).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const hist = (estado?.historico || [])
+    .filter((h) => h.pacienteId === p.id && !(h.dia > hoje))
+    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
   const ultEv = hist.find((h) => h.tipo === 'evolucao');
   const dpo = textoDPO(p, hoje);
   const uso = linhas(p.prescricao?.usoContinuo);
@@ -4313,9 +4332,10 @@ __exp.h = h; __exp.anexar = anexar; __exp.icone = icone; __exp.botao = botao; __
 });
 
 __def('js/ui/cabecalho.js', (__exp, __req) => {
-const { labsTendencia, montarEvolucao, rascunhoEvolucao } = __req('js/core/evolucao.js');
+const { textoDoDia } = __req('js/core/dias.js');
+const { labsTendencia } = __req('js/core/evolucao.js');
 const { CIRURGIAS_ALTA, gerarRascunhoAlta } = __req('js/core/modelos.js');
-const { diaATB, prescricaoPre, textoPrescricao } = __req('js/core/prescricao.js');
+const { diaATB, prescricaoPre } = __req('js/core/prescricao.js');
 const { importarTextoTasy } = __req('js/core/resumo.js');
 const { adicionarHistorico, alertasClinicos, diasInternacao, evoluidoHoje, moverParaLixeira, novoPaciente, prescritoHoje, restaurarDaLixeira, ultimoDoTipo } = __req('js/core/store.js');
 const { calcDPO, fmtData, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } = __req('js/core/util.js');
@@ -4415,18 +4435,10 @@ async function abrirImportacaoTasy() {
   return criado;
 }
 
-/** Evolução do dia: a salva hoje no histórico ou, se não houver, a do rascunho atual. */
-function evolucaoDoDia(p) {
-  const hoje = app.hoje();
-  const salva = ultimoDoTipo(app.estado, p.id, 'evolucao');
-  if (salva && salva.dia === hoje) return salva.texto;
-  const ev = p.evolucao && p.evolucao.dia === hoje ? p.evolucao : rascunhoEvolucao(hoje);
-  return ev.texto || montarEvolucao(p, ev, { hoje });
-}
-
 function textoTudo(p) {
-  const rx = p.prescricao || prescricaoPre();
-  return `${evolucaoDoDia(p)}\n\n${textoPrescricao(p, rx, app.hoje())}`;
+  const { texto, mudou } = textoDoDia(app.estado, p, app.hoje(), app.hojeReal());
+  if (mudou) app.salvar();
+  return texto;
 }
 
 async function darAlta(p) {
@@ -4677,7 +4689,7 @@ function renderCabecalho(p) {
 
   const dih = diasInternacao(p, hoje);
   const clinicos = ativo ? alertasClinicos(p, hoje) : [];
-  const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao');
+  const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
   const atbs = (p.prescricao?.meds || [])
     .filter((m) => !m.suspensa && (m.dataInicio || /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem/i.test(m.nome || '')))
     .map((m) => {
@@ -6601,7 +6613,7 @@ async function abrirRegistroEvento(p) {
       ['alta', 'Internação anterior / Alta'],
     ].map(([v, r]) => h('option', { value: v }, r)),
   );
-  const dia = h('input', { type: 'date', value: app.hoje(), id: 'hist-evento-dia' });
+  const dia = h('input', { type: 'date', value: app.hojeReal(), id: 'hist-evento-dia' });
   const titulo = h('input', { type: 'text', placeholder: 'Ex.: Hemograma / TC de abdome / Febre', id: 'hist-evento-titulo' });
   const labNome = h('input', { type: 'text', placeholder: 'Ex.: Hb, Leucócitos, PCR, Cr', id: 'hist-lab-nome' });
   const labValor = h('input', { type: 'text', placeholder: 'Ex.: 11,4 g/dL ou 9.800', id: 'hist-lab-valor' });
@@ -7247,7 +7259,7 @@ function renderPrescricao(alvo, p) {
       botao('Repetir a última prescrição', {
         icone: 'repetir',
         onClick: async () => {
-          const ult = ultimoDoTipo(app.estado, p.id, 'prescricao');
+          const ult = ultimoDoTipo(app.estado, p.id, 'prescricao', { ateODia: hoje });
           if (!ult?.meta?.rx) {
             toast('Nenhuma prescrição salva no histórico.', 'erro');
             return;

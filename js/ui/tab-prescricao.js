@@ -176,7 +176,7 @@ export function renderPrescricao(alvo, p) {
       botao('Repetir a última prescrição', {
         icone: 'repetir',
         onClick: async () => {
-          const ult = ultimoDoTipo(app.estado, p.id, 'prescricao');
+          const ult = ultimoDoTipo(app.estado, p.id, 'prescricao', { ateODia: hoje });
           if (!ult?.meta?.rx) {
             toast('Nenhuma prescrição salva no histórico.', 'erro');
             return;

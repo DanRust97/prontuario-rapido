@@ -1,5 +1,5 @@
 import { LIXEIRA_DIAS, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, ZOOM } from './config.js';
-import { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid } from './util.js';
+import { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid, validaISO } from './util.js';
 
 export const CHAVE_STORAGE = 'prontuario-rapido:v1';
 export const VERSAO = 1;
@@ -90,6 +90,7 @@ export function migrar(bruto) {
         if (!out.resumo || typeof out.resumo !== 'object') out.resumo = { texto: '', organizado: '' };
         const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
         out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
+        if (validaISO(r.aberto)) out.rascunhos.aberto = r.aberto;
         return out;
       }),
     historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),

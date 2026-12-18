@@ -632,8 +632,14 @@ async function principal() {
       return d.toLocaleDateString('pt-BR');
     };
     const aba = (nome) => js((id, n) => { location.hash = `#/p/${id}/${n}`; }, idAlfa, nome).then(() => espera(400)).then(prep);
-    await irPara(`${base}#/p/${idAlfa}/evolucao`);
+    const isoHoje = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+    await irPara(`${base}#/p/${idAlfa}/prescricao`);
     await prep();
+    const dietaHojeAntes = await js(() => $('#dieta')?.value);
+    await aba('evolucao');
     const dpoHoje = await js(() => parseInt($('.etiqueta.petroleo')?.textContent || 'NaN', 10));
     await js(async () => {
       $('#btn-data-trabalho').click();
@@ -660,30 +666,66 @@ async function principal() {
       botaoComTexto('Salvar no histórico').click();
     });
     await aba('prescricao');
-    const dietaAmanha = await js(async () => {
+    const dietaAmanha = await js(async (antes) => {
+      botaoComTexto('Pós-operatório (rascunho)').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const dlg = $('dialog[open]');
+      if (dlg) botaoComTexto('Substituir', dlg).click();
+      await new Promise((r) => setTimeout(r, 300));
       const sel = $('#dieta');
-      const valor = [...sel.options].map((o) => o.value).find((v) => v && v !== '__outra' && v !== sel.value);
+      const valor = [...sel.options].map((o) => o.value).findLast((v) => v && v !== '__outra' && v !== sel.value && v !== antes);
       sel.value = valor;
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 150));
       botaoComTexto('Salvar no histórico').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const alerta = $('dialog[open]');
+      if (alerta) botaoComTexto('Confirmar assim mesmo', alerta)?.click();
+      await new Promise((r) => setTimeout(r, 200));
       return valor;
-    });
+    }, dietaHojeAntes);
     await captura('13-celular-preparando-amanha');
+    await aba('historico');
+    const histDia = await js(async () => {
+      $('#btn-registrar-evento').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const v = $('#hist-evento-dia')?.value;
+      $('dialog[open]')?.close();
+      await new Promise((r) => setTimeout(r, 100));
+      return v;
+    });
     await js(async () => {
       $('#btn-voltar-hoje').click();
       await new Promise((r) => setTimeout(r, 400));
     });
-    await prep();
+    await aba('prescricao');
     const hojeDieta = await js(() => ({ faixa: Boolean($('.faixa-preparo')), dieta: $('#dieta')?.value }));
     await aba('evolucao');
     const hojeObs = await js(() => $('#ev-obs')?.value || '');
     verificar(
-      'voltar para hoje não mistura os dias',
-      !hojeDieta.faixa && hojeDieta.dieta !== dietaAmanha && !hojeObs.includes('PREPARADO-AMANHA'),
-      JSON.stringify({ hojeDieta, dietaAmanha, hojeObs }),
+      'voltar para hoje não mistura os dias (nem após Pós-operatório)',
+      !hojeDieta.faixa && hojeDieta.dieta === dietaHojeAntes && !hojeObs.includes('PREPARADO-AMANHA'),
+      JSON.stringify({ hojeDieta, dietaHojeAntes, dietaAmanha, hojeObs }),
     );
+    const resumo10 = await js(() => $('.resumo-10s')?.textContent || '');
+    verificar(
+      'em hoje, resumo 10s e data de exame não usam o dia preparado',
+      histDia === isoHoje && !resumo10.includes(`Última evolução (${dataBR(1)})`),
+      JSON.stringify({ histDia, isoHoje, resumo10: resumo10.slice(0, 240) }),
+    );
+    await aba('prescricao');
+    const dietaRepetida = await js(async () => {
+      botaoComTexto('Repetir a última prescrição').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const dlg = $('dialog[open]');
+      const carregar = dlg && botaoComTexto('Carregar', dlg);
+      if (dlg && !carregar) return `dialogo: ${dlg.textContent.slice(0, 120)}`;
+      carregar?.click();
+      await new Promise((r) => setTimeout(r, 300));
+      return $('#dieta')?.value;
+    });
+    verificar('"Repetir a última prescrição" em hoje não traz a preparada para amanhã', dietaRepetida !== dietaAmanha && !String(dietaRepetida).startsWith('dialogo'), JSON.stringify({ dietaRepetida, dietaAmanha }));
     await espera(400);
     const { identifier: scriptAmanha } = await cdp.enviar('Page.addScriptToEvaluateOnNewDocument', {
       source: '(() => { const R = Date; const off = 864e5; class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off); } static now() { return R.now() + off; } } window.Date = D; })();',

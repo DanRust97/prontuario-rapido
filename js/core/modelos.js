@@ -333,7 +333,9 @@ export const CIRURGIAS_ALTA = [
 /** Prepara rascunho completo de Alta Hospitalar aproveitando todos os dados já registrados na internação. */
 export function gerarRascunhoAlta(p = {}, estado = {}, { hoje = hojeISO(), local = 'HP', cirurgiaModelo = 'geral' } = {}) {
   const mod = CIRURGIAS_ALTA.find((c) => c.id === cirurgiaModelo) || CIRURGIAS_ALTA[0];
-  const hist = (estado?.historico || []).filter((h) => h.pacienteId === p.id).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
+  const hist = (estado?.historico || [])
+    .filter((h) => h.pacienteId === p.id && !(h.dia > hoje))
+    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
   const ultEv = hist.find((h) => h.tipo === 'evolucao');
   const dpo = textoDPO(p, hoje);
   const uso = linhas(p.prescricao?.usoContinuo);

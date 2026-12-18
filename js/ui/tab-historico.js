@@ -51,7 +51,7 @@ async function abrirRegistroEvento(p) {
       ['alta', 'Internação anterior / Alta'],
     ].map(([v, r]) => h('option', { value: v }, r)),
   );
-  const dia = h('input', { type: 'date', value: app.hoje(), id: 'hist-evento-dia' });
+  const dia = h('input', { type: 'date', value: app.hojeReal(), id: 'hist-evento-dia' });
   const titulo = h('input', { type: 'text', placeholder: 'Ex.: Hemograma / TC de abdome / Febre', id: 'hist-evento-titulo' });
   const labNome = h('input', { type: 'text', placeholder: 'Ex.: Hb, Leucócitos, PCR, Cr', id: 'hist-lab-nome' });
   const labValor = h('input', { type: 'text', placeholder: 'Ex.: 11,4 g/dL ou 9.800', id: 'hist-lab-valor' });

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as dias from '../../js/core/dias.js';
 import { abrirDia, dataTrabalhoValida, rotuloDia } from '../../js/core/dias.js';
+import { gerarRascunhoAlta } from '../../js/core/modelos.js';
 import { prescricaoVazia } from '../../js/core/prescricao.js';
 import { estadoVazio, migrar, salvarDiario, ultimoDoTipo } from '../../js/core/store.js';
 
@@ -66,4 +68,46 @@ test('última entrada salva ignora o que foi preparado para depois do dia aberto
   salvarDiario(estado, { pacienteId: 'd', tipo: 'prescricao', texto: 'rx 20', dia: '2026-12-20' }, new Date('2026-12-18T22:00'));
   assert.equal(ultimoDoTipo(estado, 'd', 'prescricao', { ateODia: '2026-12-19' }).texto, 'rx 18');
   assert.equal(ultimoDoTipo(estado, 'd', 'prescricao').texto, 'rx 20');
+});
+
+test('prescrição substituída (Pós-op, Repetir, favorita) fica no dia em que foi feita', () => {
+  const estado = estadoVazio();
+  const p = migrar({ pacientes: [{ id: 'e', nome: 'W', prescricao: { ...prescricaoVazia(), dia: '2026-12-18', dieta: 'HOJE' } }] }).pacientes[0];
+  abrirDia(estado, p, '2026-12-19', '2026-12-18');
+  p.prescricao = { ...prescricaoVazia(), dieta: 'POS-19' };
+  abrirDia(estado, p, '2026-12-18', '2026-12-18');
+  assert.equal(p.prescricao.dieta, 'HOJE');
+  p.prescricao = { ...prescricaoVazia(), dia: '2026-12-10', dieta: 'REPETIDA-18' };
+  abrirDia(estado, p, '2026-12-19', '2026-12-18');
+  assert.equal(p.prescricao.dieta, 'POS-19');
+  abrirDia(estado, p, '2026-12-18', '2026-12-18');
+  assert.equal(p.prescricao.dieta, 'REPETIDA-18');
+  assert.equal(p.prescricao.dia, '2026-12-18');
+  const salvo = migrar(JSON.parse(JSON.stringify({ pacientes: [p] }))).pacientes[0];
+  assert.equal(salvo.rascunhos.aberto, '2026-12-18');
+});
+
+test('texto do dia ("Copiar tudo") usa os rascunhos daquele dia, mesmo pela lista', () => {
+  const estado = estadoVazio();
+  const p = migrar({ pacientes: [{ id: 'g', nome: 'Y', prescricao: { ...prescricaoVazia(), dia: '2026-12-18', dieta: 'Dieta HOJE' }, evolucao: { dia: '2026-12-18', texto: 'EVO HOJE' } }] }).pacientes[0];
+  abrirDia(estado, p, '2026-12-19', '2026-12-18');
+  p.prescricao.dieta = 'Dieta AMANHA';
+  p.evolucao = { dia: '2026-12-19', texto: 'EVO AMANHA' };
+  salvarDiario(estado, { pacienteId: 'g', tipo: 'evolucao', texto: 'EVO AMANHA', dia: '2026-12-19' });
+  const hoje = dias.textoDoDia(estado, p, '2026-12-18', '2026-12-18').texto;
+  assert.ok(hoje.includes('EVO HOJE') && hoje.includes('Dieta HOJE'), hoje);
+  assert.ok(!hoje.includes('AMANHA'), hoje);
+  abrirDia(estado, p, '2026-12-19', '2026-12-19');
+  p.evolucao.texto = 'EVO AMANHA + exame da manhã';
+  const amanha = dias.textoDoDia(estado, p, '2026-12-19', '2026-12-19').texto;
+  assert.ok(amanha.includes('exame da manhã') && amanha.includes('Dieta AMANHA'), amanha);
+});
+
+test('rascunho de alta não usa evolução preparada para depois de hoje', () => {
+  const estado = estadoVazio();
+  const p = migrar({ pacientes: [{ id: 'f', nome: 'X' }] }).pacientes[0];
+  salvarDiario(estado, { pacienteId: 'f', tipo: 'evolucao', texto: 'a\nb\nEVO REAL 18', dia: '2026-12-18' }, new Date('2026-12-18T08:00'));
+  salvarDiario(estado, { pacienteId: 'f', tipo: 'evolucao', texto: 'a\nb\nEVO PREPARADA 19', dia: '2026-12-19' }, new Date('2026-12-18T22:00'));
+  const txt = gerarRascunhoAlta(p, estado, { hoje: '2026-12-18' });
+  assert.ok(txt.includes('EVO REAL 18') && !txt.includes('PREPARADA'), txt);
 });

@@ -1,6 +1,7 @@
-import { labsTendencia, montarEvolucao, rascunhoEvolucao } from '../core/evolucao.js';
+import { textoDoDia } from '../core/dias.js';
+import { labsTendencia } from '../core/evolucao.js';
 import { CIRURGIAS_ALTA, gerarRascunhoAlta } from '../core/modelos.js';
-import { diaATB, prescricaoPre, textoPrescricao } from '../core/prescricao.js';
+import { diaATB, prescricaoPre } from '../core/prescricao.js';
 import { importarTextoTasy } from '../core/resumo.js';
 import {
   adicionarHistorico,
@@ -110,18 +111,10 @@ export async function abrirImportacaoTasy() {
   return criado;
 }
 
-/** Evolução do dia: a salva hoje no histórico ou, se não houver, a do rascunho atual. */
-function evolucaoDoDia(p) {
-  const hoje = app.hoje();
-  const salva = ultimoDoTipo(app.estado, p.id, 'evolucao');
-  if (salva && salva.dia === hoje) return salva.texto;
-  const ev = p.evolucao && p.evolucao.dia === hoje ? p.evolucao : rascunhoEvolucao(hoje);
-  return ev.texto || montarEvolucao(p, ev, { hoje });
-}
-
 export function textoTudo(p) {
-  const rx = p.prescricao || prescricaoPre();
-  return `${evolucaoDoDia(p)}\n\n${textoPrescricao(p, rx, app.hoje())}`;
+  const { texto, mudou } = textoDoDia(app.estado, p, app.hoje(), app.hojeReal());
+  if (mudou) app.salvar();
+  return texto;
 }
 
 export async function darAlta(p) {
@@ -372,7 +365,7 @@ export function renderCabecalho(p) {
 
   const dih = diasInternacao(p, hoje);
   const clinicos = ativo ? alertasClinicos(p, hoje) : [];
-  const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao');
+  const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
   const atbs = (p.prescricao?.meds || [])
     .filter((m) => !m.suspensa && (m.dataInicio || /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem/i.test(m.nome || '')))
     .map((m) => {
