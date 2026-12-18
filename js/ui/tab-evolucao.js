@@ -1,12 +1,14 @@
 import { checarEvolucao, ErroIA, iaConfigurada, imagemParaBloco, transcreverEvolucao } from '../ai.js';
 import {
   CAMPOS_EVOLUCAO,
-  EXAME_FISICO_PADRAO,
+  CONDUTAS_ALTA,
+  PROCEDIMENTOS_EVOLUCAO,
   UTI_OPCOES,
   calcGlasgow,
   calcPAM,
   checarLocal,
   escolhasPadrao,
+  exameFisicoPadrao,
   montarEvolucao,
   opcaoValida,
   rascunhoEvolucao,
@@ -21,17 +23,25 @@ import { botaoDitado } from './voz.js';
 /** Rascunho do dia (novo dia = rascunho novo; "Repetir" traz as escolhas anteriores). */
 function rascunho(p) {
   const hoje = app.hoje();
-  const base = rascunhoEvolucao(hoje);
+  const base = rascunhoEvolucao(hoje, p);
   const atual = p.evolucao && p.evolucao.dia === hoje ? p.evolucao : null;
-  p.evolucao = atual
-    ? {
-        ...base,
-        ...atual,
-        escolhas: { ...base.escolhas, ...atual.escolhas },
-        sinais: { ...base.sinais, ...atual.sinais },
-        uti: { ...utiPadrao(), ...atual.uti },
-      }
-    : base;
+  if (!atual) {
+    p.evolucao = base;
+    return p.evolucao;
+  }
+  const escolhas = { ...base.escolhas };
+  for (const c of CAMPOS_EVOLUCAO) {
+    const v = atual.escolhas?.[c.chave];
+    if (v === '' || opcaoValida(c.chave, v)) escolhas[c.chave] = v;
+  }
+  p.evolucao = {
+    ...base,
+    ...atual,
+    escolhas,
+    condutaAlta: Array.isArray(atual.condutaAlta) ? atual.condutaAlta : [],
+    sinais: { ...base.sinais, ...atual.sinais },
+    uti: { ...utiPadrao(), ...atual.uti },
+  };
   return p.evolucao;
 }
 
@@ -109,10 +119,33 @@ export function renderEvolucao(alvo, p) {
 
   /* ---------- escolhas rápidas ---------- */
   const detalhesUti = h('details', { class: 'card secao', id: 'uti', open: ev.incluirUti || ev.escolhas.leito === 'cti' ? true : null });
+  const procedimentosGrupo = h('div', { class: 'opcoes', role: 'group', 'aria-label': 'Procedimento (atalho)' });
+  const desenharProcedimentos = () => {
+    procedimentosGrupo.replaceChildren(
+      ...PROCEDIMENTOS_EVOLUCAO.map((proc) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'opcao',
+            'aria-pressed': String(p.cirurgia === proc),
+            onclick: () => {
+              app.store.atualizarPaciente(p.id, { cirurgia: proc });
+              app.render();
+            },
+          },
+          proc,
+        ),
+      ),
+    );
+  };
+  desenharProcedimentos();
+
   const cardEscolhas = h(
     'section',
     { class: 'card' },
     h('h2', null, 'Escolha rápida'),
+    h('div', { class: 'grupo-opcao' }, h('span', { class: 'rotulo' }, 'Procedimento (atalho)'), procedimentosGrupo),
     CAMPOS_EVOLUCAO.map((c) =>
       h(
         'div',
@@ -138,11 +171,37 @@ export function renderEvolucao(alvo, p) {
     ev.conduta = conduta.value;
     mudou();
   });
+  const condutaAlta = Array.isArray(ev.condutaAlta) ? ev.condutaAlta : (ev.condutaAlta = []);
+  const checksAlta = h(
+    'div',
+    { class: 'pilha', id: 'condutas-alta' },
+    h('span', { class: 'rotulo' }, 'Conduta de alta hospitalar (opcional)'),
+    CONDUTAS_ALTA.map((item) =>
+      h(
+        'label',
+        { class: 'check' },
+        h('input', {
+          type: 'checkbox',
+          checked: condutaAlta.includes(item),
+          onchange: (e) => {
+            if (e.target.checked) {
+              if (!ev.condutaAlta.includes(item)) ev.condutaAlta.push(item);
+            } else {
+              ev.condutaAlta = ev.condutaAlta.filter((x) => x !== item);
+            }
+            mudou();
+          },
+        }),
+        item,
+      ),
+    ),
+  );
   const cardTexto = h(
     'section',
     { class: 'card pilha' },
     h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, 'Obs.'), botaoDitado(obs, (v) => ((ev.obs = v), mudou()))), obs),
     campo('Conduta', conduta),
+    checksAlta,
   );
 
   /* ---------- mais campos ---------- */
@@ -154,8 +213,8 @@ export function renderEvolucao(alvo, p) {
     });
     return campo(rotulo, inp);
   };
-  const incluirExame = h('input', { type: 'checkbox', checked: ev.incluirExame, id: 'incluir-exame' });
-  const exame = autoAltura(h('textarea', { rows: 4, value: ev.exameFisico || EXAME_FISICO_PADRAO }));
+  const incluirExame = h('input', { type: 'checkbox', checked: ev.incluirExame !== false, id: 'incluir-exame' });
+  const exame = autoAltura(h('textarea', { rows: 5, value: ev.exameFisico || exameFisicoPadrao(p) }));
   incluirExame.addEventListener('change', () => {
     ev.incluirExame = incluirExame.checked;
     mudou();
@@ -176,12 +235,12 @@ export function renderEvolucao(alvo, p) {
   });
   const maisCampos = h(
     'details',
-    { class: 'card secao', open: ev.incluirExame || Object.values(ev.sinais).some(Boolean) || ev.drenos || ev.exames ? true : null },
-    h('summary', null, 'Mais campos (opcional)'),
+    { class: 'card secao', open: Object.values(ev.sinais).some(Boolean) || ev.drenos || ev.exames ? true : null },
+    h('summary', null, 'Mais campos e Exame físico (exame físico incluído por padrão)'),
     h('div', { class: 'campos' }, sinal('pa', 'PA', 'mmHg'), sinal('fc', 'FC', 'bpm'), sinal('fr', 'FR', 'irpm'), sinal('tax', 'Tax', '°C'), sinal('sat', 'SatO2', '%')),
     h('div', { class: 'pilha', style: { marginTop: '0.8rem' } },
       h('label', { class: 'check' }, incluirExame, 'Incluir o exame físico na evolução'),
-      campo('Exame físico (padrão; só entra se marcado acima)', exame),
+      campo('Exame físico padrão (adaptado por sexo; editável)', exame),
       campo('Drenos/sondas', drenos),
       campo('Exames do dia', exames),
     ),
@@ -422,8 +481,8 @@ export function renderEvolucao(alvo, p) {
         }
         Object.assign(ev, {
           escolhas: { ...escolhasPadrao(), ...ant.meta.escolhas },
-          incluirExame: Boolean(ant.meta.incluirExame),
-          exameFisico: ant.meta.exameFisico || EXAME_FISICO_PADRAO,
+          incluirExame: ant.meta.incluirExame !== undefined ? Boolean(ant.meta.incluirExame) : true,
+          exameFisico: ant.meta.exameFisico || exameFisicoPadrao(p),
           drenos: ant.meta.drenos || '',
           checar: [],
           faltando: [],

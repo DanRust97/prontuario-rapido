@@ -225,19 +225,27 @@ async function principal() {
     await prep();
     const ev1 = await js(() => $('#saida-evolucao').value);
     const hojeBR = new Date().toLocaleDateString('pt-BR');
-    verificar('evolução curta com data de hoje e DPO', ev1.startsWith(`EVOLUÇÃO - CIRURGIA GERAL - ${hojeBR}\nPaciente Teste Alfa (fictício) - Leito 204 - 1º DPO de Apendicectomia convencional`), ev1);
-    verificar('frases padrão na primeira opção', ev1.includes('Paciente em leito de enfermaria, sem queixas no momento.\nAlimentando sem restrições, sem náusea ou vômito.\nDiurese espontânea.\nEvacuação presente.\nDeambulando ativamente.\nFO em bom aspecto, seca.'), ev1);
-    verificar('exame físico desmarcado por padrão', !ev1.includes('EXAME FÍSICO') && (await js(() => $('#incluir-exame').checked === false)));
+    verificar('evolução com data de hoje e DPO', ev1.startsWith(`EVOLUÇÃO - CIRURGIA GERAL - ${hojeBR}\nPaciente Teste Alfa (fictício) - Leito 204 - 1º DPO de Apendicectomia convencional`), ev1);
+    verificar(
+      'frases padrão do PDF e exame físico incluído por padrão',
+      ev1.includes('Paciente em leito de enfermaria, sem queixas álgicas espontâneas.\nAceitando bem dieta líquida.\nSem náuseas ou vômitos.\nDiurese presente e espontânea.\nEvacuação presente.\nDeambulando ativamente, sem auxílio.\nFerida operatória de bom aspecto, seca.') &&
+        ev1.includes('EXAME FÍSICO:\nBom estado geral, lúcida, afebril.\nEstável hemodinamicamente.\nEupneica em AA.\nAbdome flácido, indolor, sem sinais de irritação peritoneal.') &&
+        (await js(() => $('#incluir-exame').checked === true)),
+      ev1,
+    );
     const ev2 = await js(async () => {
-      botaoComTexto('com náuseas/vômitos').click();
+      botaoComTexto('Presença de náuseas e vômitos').click();
       $('#incluir-exame').click();
       digitar($('[data-sinal="sat"]'), '97');
       digitar($('#ev-conduta'), 'Manter conduta');
-      return $('#saida-evolucao').value;
+      $('#condutas-alta input[type="checkbox"]').click();
+      const semExame = $('#saida-evolucao').value;
+      $('#incluir-exame').click();
+      return { semExame, comExame: $('#saida-evolucao').value };
     });
-    verificar('um toque muda a frase', ev2.includes('Com náuseas/vômitos.'), ev2);
-    verificar('exame físico entra quando marcado', ev2.includes('EXAME FÍSICO: BOM ESTADO GERAL, LÚCIDO, AFEBRIL.'));
-    verificar('SatO2 sem subscrito', ev2.includes('SatO2 97%') && !ev2.includes('₂'));
+    verificar('um toque muda a frase e conduta de alta entra', ev2.semExame.includes('Presença de náuseas e vômitos.') && ev2.semExame.includes('Alta hospitalar com antibioticoterapia, se indicada.'), ev2.semExame);
+    verificar('desmarcar exame físico remove e marcar restaura', !ev2.semExame.includes('EXAME FÍSICO:') && ev2.comExame.includes('Bom estado geral, lúcida, afebril.'));
+    verificar('SatO2 sem subscrito', ev2.comExame.includes('SatO2 97%') && !ev2.comExame.includes('₂'));
     const ev3 = await js(async () => {
       botaoComTexto('Redigir com IA').click();
       await new Promise((r) => setTimeout(r, 300));

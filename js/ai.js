@@ -311,7 +311,8 @@ export async function organizarResumo(config, { texto, imagens = [] }) {
 const ENUMS_FOTO = {
   leito: ['enfermaria', 'cti', 'nao_identificado'],
   queixas: ['sem', 'com', 'nao_identificado'],
-  alimentacao: ['livre', 'zero', 'parcial', 'nausea', 'nao_identificado'],
+  alimentacao: ['liquida', 'pastosa', 'branda', 'sem_vo', 'sne', 'zero', 'nao_identificado'],
+  nauseas: ['sem', 'nauseas', 'vomitos', 'ambos', 'nao_identificado'],
   diurese: ['espontanea', 'ausente', 'svd', 'nao_identificado'],
   evacuacao: ['presente', 'ausente', 'nao_identificado'],
   deambulacao: ['ativa', 'restricoes', 'nao', 'nao_identificado'],
@@ -338,8 +339,9 @@ export async function transcreverEvolucao(config, imagem) {
     schema,
     instrucao: [
       'A foto é de uma evolução de cirurgia geral escrita à mão. Transcreva para os campos.',
-      'Escolhas: leito enfermaria|cti; queixas sem|com; alimentacao livre (sem restrições, sem náusea ou vômito)|zero (dieta zero)|parcial (aceitação parcial)|nausea (náuseas/vômitos);',
-      'diurese espontanea|ausente (ainda não apresentou)|svd; evacuacao presente|ausente; deambulacao ativa|restricoes|nao (ainda não deambulou);',
+      'Escolhas: leito enfermaria|cti; queixas sem|com; alimentacao liquida|pastosa|branda|sem_vo (sem dieta por via oral)|sne (sonda nasoenteral)|zero (dieta zero);',
+      'nauseas sem|nauseas|vomitos|ambos (náuseas e vômitos); diurese espontanea|ausente|svd (saco coletor externo/SVD);',
+      'evacuacao presente|ausente; deambulacao ativa (sem auxílio)|restricoes (com auxílio)|nao (restrição à deambulação);',
       'fo boa (bom aspecto, seca)|hiperemia|serosa|purulenta|deiscencia|sem (sem FO).',
       'Para qualquer campo de escolha acima que não esteja na foto ou esteja ilegível, use "nao_identificado".',
       'Sinais vitais só com o número/valor escrito (pa como 120x80). Use "" para os demais campos ausentes ou ilegíveis.',

@@ -20,18 +20,25 @@ const paciente = {
   pendencias: [],
 };
 
-test('evolução curta sai exatamente no formato pedido, sem exame físico por padrão', () => {
-  const ev = { ...rascunhoEvolucao('2026-12-17'), obs: 'Sem intercorrências', conduta: 'Alta amanhã' };
+test('evolução padrão sai com as opções do PDF e exame físico incluído por padrão', () => {
+  const ev = { ...rascunhoEvolucao('2026-12-17', paciente), obs: 'Sem intercorrências', conduta: 'Alta amanhã' };
   const esperado = [
     'EVOLUÇÃO - CIRURGIA GERAL - 17/12/2026',
     'Paciente Fictício - Leito 10 - 2º DPO de Apendicectomia',
     '',
-    'Paciente em leito de enfermaria, sem queixas no momento.',
-    'Alimentando sem restrições, sem náusea ou vômito.',
-    'Diurese espontânea.',
+    'Paciente em leito de enfermaria, sem queixas álgicas espontâneas.',
+    'Aceitando bem dieta líquida.',
+    'Sem náuseas ou vômitos.',
+    'Diurese presente e espontânea.',
     'Evacuação presente.',
-    'Deambulando ativamente.',
-    'FO em bom aspecto, seca.',
+    'Deambulando ativamente, sem auxílio.',
+    'Ferida operatória de bom aspecto, seca.',
+    '',
+    'EXAME FÍSICO:',
+    'Bom estado geral, lúcido, afebril.',
+    'Estável hemodinamicamente.',
+    'Eupneico em AA.',
+    'Abdome flácido, indolor, sem sinais de irritação peritoneal.',
     '',
     'Obs.: Sem intercorrências',
     'Conduta: Alta amanhã',
