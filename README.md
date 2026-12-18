@@ -8,7 +8,9 @@ App web para Cirurgia Geral que monta textos prontos para colar no Tasy: evoluç
 
 ## Como abrir
 
-Precisa do Node 22 ou mais novo.
+No celular: abra **https://danrust97.github.io/prontuario-rapido/** no navegador e use "Adicionar à tela inicial". Abra sempre pelo ícone: os dados ficam só naquele navegador. Dentro do app do Claude nada fica salvo ao fechar.
+
+No computador, para desenvolver: precisa do Node 22 ou mais novo.
 
 ```bash
 npm start                       # http://127.0.0.1:8080/
