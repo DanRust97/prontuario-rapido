@@ -36,6 +36,7 @@ const ROTULO = {
 
 let filtro = 'todos';
 let filtroData = '';
+let filtroDe = null;
 
 async function abrirRegistroEvento(p) {
   const tipo = h(
@@ -110,6 +111,12 @@ async function abrirRegistroEvento(p) {
 
 /** Linha do tempo única e cronológica com filtros por categoria e data, resumo atualizado e versões. */
 export function renderHistorico(alvo, p) {
+  // Filtro é de cada paciente: senão o próximo aparece com o histórico vazio.
+  if (filtroDe !== p.id) {
+    filtroDe = p.id;
+    filtro = 'todos';
+    filtroData = '';
+  }
   const hoje = app.hoje();
   const todos = historicoDe(app.estado, p.id);
   const porTipo = filtro === 'todos' ? todos : todos.filter((x) => x.tipo === filtro);

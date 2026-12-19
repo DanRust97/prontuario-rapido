@@ -122,7 +122,8 @@ const MAPA_SUB = {
  */
 export function paraTasy(texto, { markdown = true } = {}) {
   let s = String(texto ?? '').replace(/\r\n?/g, '\n');
-  s = s.replace(/[₀-₉⁰¹²³⁴-⁹₊₋⁺⁻]/g, (c) => MAPA_SUB[c] ?? c);
+  // Expoente depois de número vira ^: "10⁵" não pode chegar ao Tasy como "105".
+  s = s.replace(/(\d)(?=[⁰¹²³⁴-⁹⁺⁻])/g, '$1^').replace(/[₀-₉⁰¹²³⁴-⁹₊₋⁺⁻]/g, (c) => MAPA_SUB[c] ?? c);
   s = s.replace(/[\u200D\uFE0E\uFE0F\u20E3]/g, '').replace(/[ \t]?\p{Extended_Pictographic}/gu, '');
   if (markdown) {
     s = s
@@ -137,6 +138,25 @@ export function paraTasy(texto, { markdown = true } = {}) {
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** Texto estável de um valor (não depende da ordem das chaves), para comparar conteúdo. */
+export function canonico(v) {
+  if (Array.isArray(v)) return `[${v.map(canonico).join(',')}]`;
+  if (v && typeof v === 'object')
+    return `{${Object.keys(v)
+      .filter((k) => v[k] !== undefined)
+      .sort()
+      .map((k) => `${k}:${canonico(v[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** Impressão digital curta de um texto: só para saber se ele mudou. */
+export function digital(texto) {
+  let n = 5381;
+  for (const c of String(texto ?? '')) n = (Math.imul(n, 33) ^ c.codePointAt(0)) >>> 0;
+  return n.toString(36);
 }
 
 const RE_PLACEHOLDER = /<[^<>\n]{1,80}>/g;

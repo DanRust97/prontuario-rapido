@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import { carimbar } from '../../scripts/versao-sw.mjs';
 import { organizarResumo } from '../../js/ai.js';
 import { abrirDia, textoDoDia } from '../../js/core/dias.js';
-import { rascunhoEvolucao } from '../../js/core/evolucao.js';
+import { entradaEvolucao, rascunhoEvolucao } from '../../js/core/evolucao.js';
 import { gerarModelo } from '../../js/core/modelos.js';
 import { alertasAlergiaTexto, checarAlergia, itensTasy, med, prescricaoPacote, prescricaoPos, revisarPrescricao, substituirAlergiasRx, textoPrescricao } from '../../js/core/prescricao.js';
 import { extrairCabecalho, importarTextoTasy } from '../../js/core/resumo.js';
-import { Store, adicionarHistorico, estadoVazio, novoPaciente, proximoPacienteVisita, removerHistorico } from '../../js/core/store.js';
+import { Store, adicionarHistorico, estadoVazio, novoPaciente, proximoPacienteVisita, removerHistorico, salvarDiario } from '../../js/core/store.js';
 import { temAlergia, textoAlergias } from '../../js/core/util.js';
 
 const nomes = (rx) => rx.meds.map((m) => m.nome);
@@ -208,8 +208,8 @@ test('evolução já salva não é duplicada quando o dia vira', () => {
   const e = estadoVazio();
   const p = novoPaciente({ id: 'p1', nome: 'Fulano' });
   e.pacientes.push(p);
-  adicionarHistorico(e, { pacienteId: 'p1', tipo: 'evolucao', dia: '2026-12-18', texto: 'salva' });
   p.evolucao = { ...rascunhoEvolucao('2026-12-18', p), mexido: true };
+  salvarDiario(e, entradaEvolucao(p, p.evolucao));
   abrirDia(e, p, '2026-12-19', '2026-12-19');
   assert.equal(e.historico.length, 1);
 });

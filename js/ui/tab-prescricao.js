@@ -6,12 +6,15 @@ import {
   PACOTES_CIRURGIA,
   ROTULO_REVISAO,
   alertasAlergia,
+  alertasAnticoagulante,
+  alertasRenais,
   buscarAtalhos,
   checarAlergia,
   diaATB,
   diferencasPrescricao,
   ehAntibioticoTerapeutico,
   itensTasy,
+  linhaMed,
   med,
   prescricaoPacote,
   prescricaoPos,
@@ -29,6 +32,8 @@ import { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, modal, o
 let modoTasy = false;
 let categoriaMed = 'todas';
 let buscaMedTexto = '';
+// No celular cada remédio é uma linha; aqui ficam os que estão abertos para editar.
+const medsAbertas = new Set();
 
 function prescricao(p) {
   if (!p.prescricao) p.prescricao = { ...prescricaoPre(), dia: app.hoje() };
@@ -92,7 +97,13 @@ export function renderPrescricao(alvo, p) {
           )
         : '',
     );
-    for (const { tr, m } of linhasTabela) {
+    const seguranca = [...alertasAnticoagulante(rx), ...alertasRenais(p, rx)];
+    if (seguranca.length)
+      alertaHost.append(
+        h('div', { class: 'alerta ambar', role: 'alert', id: 'alerta-seguranca', style: { marginTop: '0.5rem' } }, icone('alerta'), h('div', null, 'CONFERIR', h('ul', null, seguranca.map((a) => h('li', null, a))))),
+      );
+    for (const { tr, m, resumo } of linhasTabela) {
+      resumo.textContent = m.nome?.trim() ? `${m.suspensa ? 'SUSPENSO: ' : ''}${linhaMed(m, hoje)}` : 'Nova medicação';
       tr.classList.toggle('alergico', !m.suspensa && checarAlergia(m.nome, p.alergias).length > 0);
       tr.classList.toggle('suspensa', Boolean(m.suspensa));
     }
@@ -335,9 +346,18 @@ export function renderPrescricao(alvo, p) {
         redesenhar();
       },
     });
+    const resumo = h('span');
+    const aberta = medsAbertas.has(m.id) || !m.nome;
+    const alternar = (e) => {
+      const abriu = tr.classList.toggle('aberta');
+      e.currentTarget.setAttribute('aria-expanded', String(abriu));
+      if (abriu) medsAbertas.add(m.id);
+      else medsAbertas.delete(m.id);
+    };
     const tr = h(
       'tr',
-      { 'data-med': m.id },
+      { 'data-med': m.id, class: aberta ? 'aberta' : '' },
+      h('td', { class: 'resumo-med' }, h('button', { type: 'button', 'aria-expanded': String(aberta), onclick: alternar }, resumo)),
       h('td', { style: { minWidth: '10.5rem' } }, entradaMed(m, 'nome', 'Medicamento')),
       h('td', null, entradaMed(m, 'dose', 'Dose')),
       h('td', { style: { width: '4.5rem' } }, entradaMed(m, 'via', 'Via')),
@@ -384,7 +404,7 @@ export function renderPrescricao(alvo, p) {
         ),
       ),
     );
-    linhasTabela.push({ tr, m });
+    linhasTabela.push({ tr, m, resumo });
     corpoTabela.append(tr);
   }
   const buscaMed = h('input', {
@@ -427,10 +447,19 @@ export function renderPrescricao(alvo, p) {
   });
   desenharAtalhos();
 
+  const novaMedicacao = () => {
+    const nova = med('', '', '', '');
+    medsAbertas.add(nova.id);
+    rx.meds.push(nova);
+    app.salvar();
+    redesenhar();
+    alvo.querySelector(`[data-med="${nova.id}"] [data-campo="nome"]`)?.focus();
+  };
+
   const cardMeds = h(
     'section',
     { class: 'card' },
-    h('header', null, h('h2', null, 'Medicamentos'), h('div', { class: 'acoes' }, botao('Medicação', { icone: 'mais', classe: 'pequeno', onClick: () => (rx.meds.push(med('', '', '', '')), app.salvar(), redesenhar()) }))),
+    h('header', null, h('h2', null, 'Medicamentos'), h('div', { class: 'acoes' }, botao('Medicação', { icone: 'mais', classe: 'pequeno', onClick: novaMedicacao }))),
     rx.meds.length
       ? h(
           'div',
@@ -438,7 +467,7 @@ export function renderPrescricao(alvo, p) {
           h(
             'table',
             { class: 'tabela-meds' },
-            h('thead', null, h('tr', null, ['Medicamento', 'Dose', 'Via', 'Frequência', 'Diluição', 'Se necessário', 'Início ATB', 'Obs.', ''].map((t) => h('th', null, t)))),
+            h('thead', null, h('tr', null, h('th', { class: 'resumo-med' }), ['Medicamento', 'Dose', 'Via', 'Frequência', 'Diluição', 'Se necessário', 'Início ATB', 'Obs.', ''].map((t) => h('th', null, t)))),
             corpoTabela,
           ),
         )
@@ -600,10 +629,12 @@ export function renderPrescricao(alvo, p) {
 
   const revisarAntesDeConcluir = async () => {
     const al = alertasAlergia(p, rx);
-    if (!al.length) return true;
+    const ac = alertasAnticoagulante(rx);
+    if (!al.length && !ac.length) return true;
+    const textoAlergia = al.length ? `Há medicação incompatível com a alergia cadastrada (${al.join('; ')}).` : '';
     return confirmar({
-      titulo: 'Revisão obrigatória de alergia',
-      texto: `Há medicação incompatível com a alergia cadastrada (${al.join('; ')}). Confirmar mesmo assim?`,
+      titulo: al.length ? 'Revisão obrigatória de alergia' : 'Conferir anticoagulantes',
+      texto: [textoAlergia, ...ac, 'Confirmar mesmo assim?'].filter(Boolean).join(' '),
       ok: 'Confirmar assim mesmo',
       perigo: true,
     });
@@ -623,6 +654,19 @@ export function renderPrescricao(alvo, p) {
     if (!silencioso) toast('Prescrição salva no histórico.');
   };
 
+  const copiarESalvar = async () => {
+    if (!(await revisarAntesDeConcluir())) return;
+    await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
+    salvarRx({ silencioso: true });
+    app.render();
+  };
+  const barraFixa = h(
+    'div',
+    { class: 'barra-fixa', role: 'group', 'aria-label': 'Ações da prescrição' },
+    botao('Copiar e salvar', { icone: 'copiar', classe: 'primario', onClick: copiarESalvar }),
+    botao('Ver texto', { onClick: () => saida.scrollIntoView({ behavior: 'smooth', block: 'center' }) }),
+  );
+
   const cardSaida = h(
     'section',
     { class: 'card', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
@@ -636,12 +680,7 @@ export function renderPrescricao(alvo, p) {
         botao('Copiar e salvar', {
           icone: 'copiar',
           classe: 'pequeno primario',
-          onClick: async () => {
-            if (!(await revisarAntesDeConcluir())) return;
-            await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
-            salvarRx({ silencioso: true });
-            app.render();
-          },
+          onClick: copiarESalvar,
         }),
         botao('Copiar', {
           icone: 'copiar',
@@ -671,6 +710,7 @@ export function renderPrescricao(alvo, p) {
     topo,
     h('div', { style: { marginTop: '0.9rem' } }, revisaoHost),
     h('div', { class: 'grade-2', style: { marginTop: '0.9rem' } }, h('div', { class: 'pilha' }, cardBase, cardMeds, cardCuidados), h('div', { class: 'pilha' }, cardSaida, tasyHost)),
+    barraFixa,
   ]);
   atualizarDerivados();
 }

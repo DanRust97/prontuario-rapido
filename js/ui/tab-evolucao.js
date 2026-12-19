@@ -11,6 +11,8 @@ import {
   entradaEvolucao,
   escolhasPadrao,
   exameFisicoPadrao,
+  identificacaoAntiga,
+  linhaIdentificacao,
   montarEvolucao,
   opcaoValida,
   rascunhoEvolucao,
@@ -19,7 +21,7 @@ import {
 import { historicoDe, proximoPacienteVisita, salvarDiario, ultimoDoTipo } from '../core/store.js';
 import { fmtData } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, autoAltura, botao, campo, copiar, h, icone, ocupado, toast } from './dom.js';
+import { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } from './dom.js';
 import { botaoDitado } from './voz.js';
 
 /** Rascunho do dia (novo dia = rascunho novo; "Repetir" traz as escolhas anteriores). */
@@ -36,15 +38,15 @@ function rascunho(p) {
     const v = atual.escolhas?.[c.chave];
     if (v === '' || opcaoValida(c.chave, v)) escolhas[c.chave] = v;
   }
-  p.evolucao = {
+  // No mesmo objeto: foto e IA que respondem depois de trocar de aba ainda gravam aqui.
+  return Object.assign(atual, {
     ...base,
     ...atual,
     escolhas,
     condutaAlta: Array.isArray(atual.condutaAlta) ? atual.condutaAlta : [],
     sinais: { ...base.sinais, ...atual.sinais },
     uti: { ...utiPadrao(), ...atual.uti },
-  };
-  return p.evolucao;
+  });
 }
 
 /** Botões de um toque estilo segmented control que atualizam aria-pressed no lugar. */
@@ -105,11 +107,53 @@ export function renderEvolucao(alvo, p) {
   const aviso = h('div', { class: 'pilha' });
 
   const gerar = () => montarEvolucao(p, ev, { hoje, uti: ev.incluirUti ? ev.uti : null });
+  const identVelha = () => identificacaoAntiga(p, ev, hoje);
+  const atualizarIdentificacao = () => {
+    const nova = linhaIdentificacao(p, hoje);
+    ev.texto = ev.texto.replace(identVelha(), () => nova);
+    ev.identTexto = nova;
+    atualizarSaida({ manterManual: true });
+  };
   const atualizarAviso = () => {
     aviso.replaceChildren();
     if (ev.origem === 'foto') aviso.append(h('div', { class: 'alerta ambar' }, icone('camera'), 'Montada a partir da foto. Revise e complete o que estiver em FALTANDO.'));
     if (ev.origem === 'repetida') aviso.append(h('div', { class: 'alerta ambar' }, icone('repetir'), 'Recuperada da evolução anterior — confirme cada campo alterado hoje antes de salvar.'));
     if (ev.checar?.length) aviso.append(h('div', { class: 'alerta info' }, icone('ia'), 'CHECAR é sugestão: revise antes de salvar.'));
+    if (ev.textoManual && !ev.texto)
+      aviso.append(
+        h(
+          'div',
+          { class: 'alerta ambar', id: 'desfazer-evolucao' },
+          h('span', { style: { flex: '1' } }, 'O texto que você editou à mão foi refeito ao mudar um campo.'),
+          botao('Desfazer', {
+            icone: 'restaurar',
+            classe: 'pequeno',
+            titulo: 'Volta ao seu texto editado (sem a última mudança de campo)',
+            onClick: () => {
+              ev.texto = ev.textoManual;
+              delete ev.textoManual;
+              atualizarSaida({ manterManual: true });
+              toast('Seu texto voltou. Ele não inclui os campos mudados depois.', 'ok', 4000);
+            },
+          }),
+        ),
+      );
+    const identAtual = linhaIdentificacao(p, hoje);
+    const velha = identVelha();
+    if (velha) {
+      const da = ev.texto.includes(velha);
+      aviso.append(
+        h(
+          'div',
+          { class: 'alerta', role: 'alert', id: 'dados-mudaram' },
+          icone('alerta'),
+          h('span', { style: { flex: '1' } }, `Os dados do paciente mudaram depois que você editou este texto. Agora: ${identAtual}.${da ? '' : ' Corrija no texto.'}`),
+          da
+            ? botao('Atualizar no texto', { classe: 'pequeno', onClick: atualizarIdentificacao })
+            : null,
+        ),
+      );
+    }
     const diffs = diferencasEvolucao(ev, antEvolucao?.meta);
     if (diffs.length) {
       aviso.append(
@@ -121,8 +165,15 @@ export function renderEvolucao(alvo, p) {
       );
     }
   };
+  // Mudar um campo refaz o texto: guarda o que foi escrito à mão para poder voltar.
+  const guardarManual = () => {
+    if (ev.texto) ev.textoManual = ev.texto;
+  };
   const atualizarSaida = ({ manterManual = false } = {}) => {
-    if (!manterManual) ev.texto = '';
+    if (!manterManual) {
+      guardarManual();
+      ev.texto = '';
+    }
     saida.value = ev.texto || gerar();
     atualizarAviso();
     app.salvar();
@@ -133,7 +184,12 @@ export function renderEvolucao(alvo, p) {
   };
   saida.addEventListener('input', () => {
     ev.mexido = true;
+    if (!ev.texto) ev.identTexto = linhaIdentificacao(p, hoje);
     ev.texto = saida.value;
+    if (ev.textoManual) {
+      delete ev.textoManual;
+      atualizarAviso();
+    }
     app.salvar();
   });
 
@@ -287,6 +343,7 @@ export function renderEvolucao(alvo, p) {
     await ocupado(btnFoto, async () => {
       try {
         const r = await transcreverEvolucao(app.config, await imagemParaBloco(f));
+        if (app.paciente(p.id) !== p) throw new ErroIA('mudou', 'Os dados mudaram em outra aba enquanto a foto era lida. Envie a foto de novo.');
         const faltando = [...(r.faltando || [])];
         const escolhas = escolhasPadrao();
         for (const c of CAMPOS_EVOLUCAO) {
@@ -296,6 +353,7 @@ export function renderEvolucao(alvo, p) {
             if (!faltando.some((x) => x.toLowerCase().startsWith(c.titulo.toLowerCase()))) faltando.push(`${c.titulo}: não identificado na foto`);
           }
         }
+        guardarManual();
         Object.assign(ev, {
           escolhas,
           obs: r.obs || '',
@@ -310,8 +368,8 @@ export function renderEvolucao(alvo, p) {
           texto: '',
         });
         salvar({ silencioso: true });
-        toast('Evolução transcrita e salva. Revise os itens FALTANDO.', 'ok', 4500);
-        app.render();
+        const aqui = app.redesenharSe(p.id, 'evolucao');
+        toast(`Evolução ${aqui ? '' : `de ${p.nome || 'paciente sem nome'} `}transcrita e salva. Revise os itens FALTANDO.`, 'ok', 5000);
       } catch (e) {
         toast(e instanceof ErroIA ? e.message : 'Falha ao transcrever a foto.', 'erro', 5000);
       }
@@ -438,10 +496,57 @@ export function renderEvolucao(alvo, p) {
         ev.checar = (itens ?? checarLocal(p, ev, hoje)).slice(0, 5);
         if (!ev.checar.length) toast('Nada para checar.');
         mudou();
+        if (!saida.isConnected) app.redesenharSe(p.id, 'evolucao');
       }),
   });
 
   const { proximo, faltam } = proximoPacienteVisita(app.estado, p.id, hoje);
+
+  // Nome, leito ou cirurgia antigos não podem ir para o Tasy sem aviso (no celular o alerta fica fora da tela).
+  const dadosConferidos = async () => {
+    const velha = identVelha();
+    if (!velha) return true;
+    const troca = ev.texto.includes(velha);
+    const ok = await confirmar({
+      titulo: 'Os dados do paciente mudaram',
+      texto: `No texto está: ${velha}. No cadastro: ${linhaIdentificacao(p, hoje)}.${troca ? '' : ' Você mudou essa linha à mão: confira.'}`,
+      ok: troca ? 'Atualizar e copiar' : 'Copiar assim',
+    });
+    if (ok && troca) atualizarIdentificacao();
+    return ok;
+  };
+  const copiarESalvar = async () => {
+    if (!(await dadosConferidos())) return;
+    await copiar(saida.value, { aviso: 'Evolução copiada e salva' });
+    salvar({ silencioso: true });
+    app.render();
+  };
+  const salvarEProximo = async () => {
+    if (!(await dadosConferidos())) return;
+    const copiou = await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
+    salvar({ silencioso: true });
+    // Sem cópia, fica neste paciente: senão o próximo "colar" no Tasy seria o texto de outro.
+    if (copiou) app.abrirPaciente(proximo.id, 'evolucao');
+    else app.render();
+  };
+  // Na barra fixa o texto pode nem ter aparecido na tela: confirma se ainda é o padrão.
+  const seFoiFeita = (fn) => async () => {
+    const pergunta = {
+      titulo: 'Evolução ainda no padrão',
+      texto: `Nada foi marcado na evolução de ${app.rotuloHoje()}: o texto diz que está tudo normal. Copiar e salvar assim?`,
+      ok: 'Está tudo normal',
+    };
+    if (ev.mexido || (await confirmar(pergunta))) await fn();
+  };
+  const barraFixa = ativo
+    ? h(
+        'div',
+        { class: 'barra-fixa', role: 'group', 'aria-label': 'Ações da evolução' },
+        botao('Copiar e salvar', { icone: 'copiar', classe: 'primario', onClick: seFoiFeita(copiarESalvar) }),
+        proximo ? botao(`Próximo (${proximo.leito || 'leito'})`, { icone: 'proximo', titulo: 'Copia, salva e abre o próximo leito', onClick: seFoiFeita(salvarEProximo) }) : null,
+        botao('Ver texto', { onClick: () => saida.scrollIntoView({ behavior: 'smooth', block: 'center' }) }),
+      )
+    : null;
 
   const acoes = h(
     'div',
@@ -451,11 +556,7 @@ export function renderEvolucao(alvo, p) {
       classe: 'pequeno primario',
       titulo: 'Copia para o Tasy e salva no histórico em 1 clique',
       disabled: !ativo,
-      onClick: async () => {
-        await copiar(saida.value, { aviso: 'Evolução copiada e salva' });
-        salvar({ silencioso: true });
-        app.render();
-      },
+      onClick: copiarESalvar,
     }),
     proximo
       ? botao(`Salvar e próximo (${proximo.leito || 'leito'})`, {
@@ -464,16 +565,10 @@ export function renderEvolucao(alvo, p) {
           id: 'btn-proximo-leito',
           titulo: `Copia, salva e abre ${proximo.nome || 'próximo paciente'} na Evolução`,
           disabled: !ativo,
-          onClick: async () => {
-            const copiou = await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
-            salvar({ silencioso: true });
-            // Sem cópia, fica neste paciente: senão o próximo "colar" no Tasy seria o texto de outro.
-            if (copiou) app.abrirPaciente(proximo.id, 'evolucao');
-            else app.render();
-          },
+          onClick: salvarEProximo,
         })
       : null,
-    botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Evolução copiada' }) }),
+    botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: async () => (await dadosConferidos()) && copiar(saida.value, { aviso: 'Evolução copiada' }) }),
     botao('Salvar no histórico', {
       icone: 'salvar',
       classe: 'pequeno',
@@ -493,6 +588,7 @@ export function renderEvolucao(alvo, p) {
           toast('Nenhuma evolução anterior salva.', 'erro');
           return;
         }
+        guardarManual();
         Object.assign(ev, {
           escolhas: { ...escolhasPadrao(), ...ant.meta.escolhas },
           incluirExame: ant.meta.incluirExame !== undefined ? Boolean(ant.meta.incluirExame) : true,
@@ -573,11 +669,12 @@ export function renderEvolucao(alvo, p) {
           acoes,
           h('div', { style: { marginTop: '0.6rem' } }, aviso),
           h('div', { style: { marginTop: '0.6rem' } }, saida),
-          h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto.'),
+          h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto (dá para desfazer).'),
         ),
         painelDividido,
       ),
     ),
+    barraFixa,
   ]);
   autoAltura(saida);
 }

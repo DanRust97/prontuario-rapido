@@ -1,7 +1,7 @@
-import { textoDoDia } from '../core/dias.js';
-import { labsTendencia } from '../core/evolucao.js';
+import { novaInternacao, textoDoDia } from '../core/dias.js';
+import { identificacaoAntiga, labsTendencia } from '../core/evolucao.js';
 import { CIRURGIAS_ALTA, gerarRascunhoAlta } from '../core/modelos.js';
-import { alertasAlergia, alertasAlergiaTexto, diaATB, ehAntibioticoTerapeutico, prescricaoPre } from '../core/prescricao.js';
+import { alertasAlergia, alertasAlergiaTexto, alertasAnticoagulante, clearanceCreatinina, diaATB, ehAntibioticoTerapeutico, prescricaoPre, textoClearance } from '../core/prescricao.js';
 import { importarTextoTasy } from '../core/resumo.js';
 import {
   adicionarHistorico,
@@ -14,9 +14,9 @@ import {
   restaurarDaLixeira,
   ultimoDoTipo,
 } from '../core/store.js';
-import { calcDPO, fmtData, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } from '../core/util.js';
+import { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } from '../core/util.js';
 import { app } from './app.js';
-import { botao, campo, confirmar, copiar, h, icone, imprimir, modal, toast } from './dom.js';
+import { botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, toast } from './dom.js';
 
 const CAMPOS = [
   ['nome', 'Nome', 'text', { required: true, autocomplete: 'off', classe: 'largo' }],
@@ -24,6 +24,7 @@ const CAMPOS = [
   ['idade', 'Idade', 'text', { inputmode: 'numeric', placeholder: 'anos' }],
   ['sexo', 'Sexo', 'select', {}],
   ['peso', 'Peso (kg)', 'text', { inputmode: 'decimal' }],
+  ['creatinina', 'Creatinina (mg/dL)', 'text', { inputmode: 'decimal', placeholder: 'ex.: 1,2' }],
   ['dataInternacao', 'Data da internação', 'date', {}],
   ['diagnostico', 'Diagnóstico', 'text', { classe: 'largo' }],
   ['cirurgia', 'Cirurgia realizada', 'text', { classe: 'largo' }],
@@ -58,6 +59,7 @@ export async function abrirEdicaoPaciente(p, iniciais = null) {
   });
   if (!r) return null;
   const dados = Object.fromEntries(Object.entries(entradas).map(([k, el]) => [k, el.value.trim()]));
+  if (dados.creatinina !== (p?.creatinina || '')) dados.creatininaEm = dados.creatinina ? app.hojeReal() : '';
   if (p) {
     app.store.atualizarPaciente(p.id, dados);
     toast('Dados atualizados.');
@@ -125,8 +127,11 @@ export async function copiarTudo(p) {
   const avisos = [];
   const alergias = alertasAlergia(p, p.prescricao || prescricaoPre());
   if (alergias.length) avisos.push(`Há medicação incompatível com a alergia cadastrada (${alergias.join('; ')}).`);
+  avisos.push(...alertasAnticoagulante(p.prescricao));
   if (!p.evolucao?.mexido && !evoluidoHoje(app.estado, p.id, app.hoje()))
     avisos.push(`A evolução de ${app.rotuloHoje()} ainda não foi feita: o texto é o padrão, com tudo normal.`);
+  const velha = identificacaoAntiga(p, p.evolucao, app.hoje());
+  if (velha) avisos.push(`A evolução foi escrita com dados antigos (${velha}). Corrija na aba Evolução.`);
   if (avisos.length && !(await confirmar({ titulo: 'Conferir antes de copiar', texto: avisos.join(' '), ok: 'Copiar assim mesmo', perigo: true }))) return;
   await copiar(texto, { aviso: 'Evolução + prescrição copiadas' });
 }
@@ -235,20 +240,63 @@ export async function darAlta(p) {
 }
 
 export async function reinternar(p) {
-  const ok = await confirmar({
+  const hoje = app.hojeReal();
+  // Alta de hoje costuma ser engano; alta de outro dia costuma ser internação nova.
+  let tipo = p.altaEm && hojeISO(new Date(p.altaEm)) === hoje ? 'mesma' : 'nova';
+  const dia = h('input', { type: 'date', value: hoje, max: hoje, id: 'reinternar-dia' });
+  const outro = h('input', { type: 'checkbox', id: 'reinternar-outro' });
+  const detalhes = h(
+    'div',
+    { class: 'pilha' },
+    campo('Data da nova internação', dia),
+    h('label', { class: 'check' }, outro, 'É outro problema: limpar diagnóstico e cirurgia'),
+    h('p', { class: 'dica' }, 'A prescrição volta ao pré-operatório, mantendo o uso contínuo. A anterior fica no Histórico.'),
+  );
+  const host = h('div');
+  const desenhar = () => {
+    detalhes.classList.toggle('ocultar', tipo === 'mesma');
+    host.replaceChildren(
+      escolhas(
+        [
+          { id: 'nova', rotulo: 'Nova internação' },
+          { id: 'mesma', rotulo: 'Desfazer a alta (mesma internação)' },
+        ],
+        tipo,
+        (v) => ((tipo = v), desenhar()),
+        { rotulo: 'Tipo de reinternação' },
+      ),
+    );
+  };
+  desenhar();
+  const validar = () => {
+    if (tipo === 'mesma' || (dia.value && dia.value <= hoje)) return true;
+    toast('Informe a data da internação (até hoje).', 'erro');
+    return false;
+  };
+  const ok = await modal({
     titulo: 'Reinternar',
-    texto: `Devolver "${p.nome || 'sem nome'}" à lista de pacientes internados?`,
-    ok: 'Reinternar',
+    corpo: h('div', { class: 'pilha' }, h('p', null, `Devolver "${p.nome || 'sem nome'}" à lista de pacientes internados?`), host, detalhes),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Reinternar', valor: true, classe: 'primario', submit: true, validar },
+    ],
   });
   if (!ok) return;
+  if (tipo === 'nova') {
+    novaInternacao(app.estado, p, { dia: dia.value, outroProblema: outro.checked }, hoje);
+    app.salvar();
+    toast('Nova internação aberta. Confira diagnóstico, peso e alergias.', 'ok', 5000);
+    app.abrirPaciente(p.id, 'resumo');
+    return;
+  }
   p.status = 'ativo';
   p.altaEm = null;
   adicionarHistorico(app.estado, {
     pacienteId: p.id,
     pacienteNome: p.nome,
     tipo: 'alta',
-    titulo: 'Reinternação',
-    texto: `REINTERNAÇÃO - ${fmtData(app.hoje())}\n${ph(p.nome, 'nome')}`,
+    titulo: 'Alta desfeita',
+    texto: `ALTA DESFEITA - ${fmtData(app.hoje())}\n${ph(p.nome, 'nome')}`,
   });
   app.salvar();
   toast('Paciente de volta à lista.');
@@ -376,10 +424,10 @@ export function renderCabecalho(p) {
     );
   } else {
     botoes.append(
-      botao('Copiar tudo para o Tasy', {
+      botao('Copiar tudo', {
         icone: 'copiar',
         classe: 'pequeno primario',
-        titulo: 'Evolução do dia + prescrição',
+        titulo: 'Evolução do dia + prescrição, para colar no Tasy',
         onClick: () => copiarTudo(p),
       }),
       botao('Editar dados', {
@@ -389,14 +437,24 @@ export function renderCabecalho(p) {
           if (await abrirEdicaoPaciente(p)) app.render();
         },
       }),
-      ativo
-        ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) })
-        : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
-      botao('Mover para a lixeira', { icone: 'lixo', classe: 'pequeno perigo', onClick: () => paraLixeira(p) }),
+      ativo ? '' : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
+      // Longe do "Copiar tudo", para não dar alta nem apagar sem querer no celular.
+      h(
+        'details',
+        { class: 'menu-mais' },
+        h('summary', { class: 'btn pequeno', title: 'Alta e lixeira', 'aria-label': 'Mais ações: alta e lixeira' }, '⋯', h('span', { class: 'so-computador' }, ' Mais')),
+        h(
+          'div',
+          { class: 'acoes' },
+          ativo ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) }) : null,
+          botao('Mover para a lixeira', { icone: 'lixo', classe: 'pequeno perigo', onClick: () => paraLixeira(p) }),
+        ),
+      ),
     );
   }
 
   const dih = diasInternacao(p, hoje);
+  const clcr = clearanceCreatinina(p);
   const clinicos = ativo ? alertasClinicos(p, hoje) : [];
   const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
   const atbs = (p.prescricao?.meds || [])
@@ -473,6 +531,7 @@ export function renderCabecalho(p) {
       item('Cirurgia realizada', p.cirurgia ? `${p.cirurgia}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}` : '[não informado]'),
       item('Alergias', textoAlergias(p.alergias).replace('<alergias>', '[não informado]'), alergico ? 'alergia-texto' : ''),
       item('Comorbidades', p.comorbidades || '[não informado]'),
+      item('Função renal', clcr ? textoClearance(clcr) : '[falta creatinina, peso, idade ou sexo]'),
     ),
     extras,
   );

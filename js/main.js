@@ -7,7 +7,7 @@ import {
   PROVEDORES_IA,
   ZOOM,
 } from './core/config.js';
-import { backupEmTexto, estadoParaBackup, lerBackupTexto } from './core/backup.js';
+import { SENHA_MINIMA, backupEmTexto, backupTemSenha, estadoParaBackup, lerBackupTexto, quantosBackups, senhaSuportada } from './core/backup.js';
 import { semear } from './core/seed.js';
 import { CHAVE_STORAGE, Store } from './core/store.js';
 import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
@@ -405,9 +405,41 @@ function marcarBackupFeito() {
   renderTopo();
 }
 
-function baixarBackup() {
-  const blob = new Blob([JSON.stringify(estadoParaBackup(app.estado), null, 2)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.json` });
+/** Texto do backup, já com a senha configurada. O erro aparece só quando for usado. */
+function prepararBackup() {
+  const pronto = backupEmTexto(app.estado, app.config.backupSenha);
+  pronto.catch(() => {});
+  return pronto;
+}
+
+/** Abre o backup; se tiver senha, tenta a deste aparelho e depois pergunta. null = inválido, undefined = desistiu. */
+async function abrirBackup(texto) {
+  if (!backupTemSenha(texto)) return lerBackupTexto(texto);
+  let senha = app.config.backupSenha;
+  while (true) {
+    const novo = senha ? await lerBackupTexto(texto, senha) : null;
+    if (novo) return novo;
+    const inp = h('input', { type: 'password', id: 'backup-senha-abrir', autocomplete: 'off' });
+    const dica = senha ? 'A senha não abriu este backup. Confira e tente de novo (ou o texto veio cortado).' : 'Digite a senha usada quando este backup foi feito.';
+    const ok = await modal({
+      titulo: 'Backup com senha',
+      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, dica), campo('Senha do backup', inp)),
+      acoes: [
+        { rotulo: 'Cancelar', valor: false },
+        { rotulo: 'Abrir backup', valor: true, classe: 'primario', submit: true, validar: () => Boolean(inp.value) },
+      ],
+      aoAbrir: () => inp.focus(),
+    });
+    if (!ok) return undefined;
+    senha = inp.value.trim();
+  }
+}
+
+async function baixarBackup() {
+  const comSenha = Boolean(app.config.backupSenha);
+  const conteudo = comSenha ? await prepararBackup() : JSON.stringify(estadoParaBackup(app.estado), null, 2);
+  const blob = new Blob([conteudo], { type: comSenha ? 'text/plain' : 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.${comSenha ? 'txt' : 'json'}` });
   document.body.append(a);
   a.click();
   setTimeout(() => {
@@ -415,13 +447,24 @@ function baixarBackup() {
     a.remove();
   }, 500);
   marcarBackupFeito();
-  toast('Arquivo de backup gerado (sem chaves de IA nem PIN).');
+  toast(`Arquivo de backup gerado ${comSenha ? 'com senha' : '(sem chaves de IA nem PIN)'}.`);
 }
 
 async function aplicarBackup(novo) {
+  const { geradoEm } = novo;
+  delete novo.geradoEm;
+  const daqui = app.estado;
+  const maisNovo = geradoEm && [...daqui.pacientes, ...daqui.historico].some((x) => x.atualizadoEm > geradoEm);
   const ok = await confirmar({
     titulo: 'Restaurar backup',
-    texto: `Substituir os dados atuais por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
+    texto: [
+      `Backup ${geradoEm ? `feito em ${fmtData(geradoEm)} às ${fmtHora(geradoEm)}` : 'sem data'}: ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s).`,
+      `Neste aparelho: ${daqui.pacientes.length} paciente(s) e ${daqui.historico.length} registro(s).`,
+      maisNovo ? 'ATENÇÃO: há alterações neste aparelho mais novas que o backup.' : '',
+      'Substituir os dados atuais pelos do backup? Dá para desfazer em Configurações.',
+    ]
+      .filter(Boolean)
+      .join(' '),
     ok: 'Substituir',
     perigo: true,
   });
@@ -432,18 +475,51 @@ async function aplicarBackup(novo) {
   if (!novo.config.iaChave && atualCfg.iaChave) novo.config.iaChave = atualCfg.iaChave;
   if (!novo.config.iaChaveOpenAI && atualCfg.iaChaveOpenAI) novo.config.iaChaveOpenAI = atualCfg.iaChaveOpenAI;
   if (!novo.config.pinHash && atualCfg.pinHash) novo.config.pinHash = atualCfg.pinHash;
+  novo.config.backupSenha = atualCfg.backupSenha || '';
   novo.config.ultimoBackupEm = new Date().toISOString();
   novo.config.lembreteBackupAdiadoAte = '';
-  store.estado = novo;
-  store.salvarAgora();
+  if (!store.substituir(novo)) {
+    toast('O backup não coube neste navegador. Nada foi trocado: seus dados continuam como estavam.', 'erro', 8000);
+    return;
+  }
   aplicarAparencia();
   renderTopo();
   app.navegar('#/lista/todos');
-  toast('Backup restaurado.');
+  toast('Backup restaurado. Para voltar atrás: Configurações, "Desfazer restauração".', 'ok', 6000);
 }
 
+async function desfazerRestauracao() {
+  const c = store.copiaAnterior();
+  if (!c) return;
+  const ok = await confirmar({
+    titulo: 'Desfazer restauração',
+    texto: `Voltar aos dados de antes da restauração de ${fmtData(c.em)} às ${fmtHora(c.em)} (${c.estado.pacientes.length} paciente(s))? O que foi feito depois dela será perdido.`,
+    ok: 'Voltar aos dados anteriores',
+    perigo: true,
+  });
+  if (!ok) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  if (!store.desfazerSubstituicao()) {
+    toast('Não foi possível desfazer. Nada foi trocado.', 'erro', 6000);
+    return;
+  }
+  aplicarAparencia();
+  renderTopo();
+  app.navegar('#/lista/todos');
+  toast('Dados anteriores de volta.');
+}
+
+const avisarBackupRepetido = (texto) => {
+  const n = quantosBackups(texto);
+  if (n > 1) toast(`Há ${n} backups nesse texto. Use só o mais recente.`, 'erro', 7000);
+  return n > 1;
+};
+
 async function importarBackup(arquivo) {
-  const novo = await lerBackupTexto(await arquivo.text());
+  const texto = await arquivo.text();
+  if (avisarBackupRepetido(texto)) return;
+  const novo = await abrirBackup(texto);
+  if (novo === undefined) return;
   if (novo) await aplicarBackup(novo);
   else toast('Arquivo inválido.', 'erro');
 }
@@ -451,7 +527,7 @@ async function importarBackup(arquivo) {
 // O texto já vem pronto: no celular a cópia só é aceita colada ao toque no botão.
 async function copiarBackup(textoPronto) {
   const texto = await textoPronto;
-  if (await copiar(texto, { bruto: true, aviso: 'Backup copiado (sem chaves de IA nem PIN). Cole no app de notas.' })) {
+  if (await copiar(texto, { bruto: true, aviso: `Backup copiado ${app.config.backupSenha ? 'com senha' : '(sem chaves de IA nem PIN)'}. Cole no app de notas.` })) {
     marcarBackupFeito();
     return;
   }
@@ -476,13 +552,15 @@ async function colarBackup() {
     aoAbrir: () => area.focus(),
   });
   if (!ok) return;
-  const novo = await lerBackupTexto(area.value);
+  if (avisarBackupRepetido(area.value)) return;
+  const novo = await abrirBackup(area.value);
+  if (novo === undefined) return;
   if (novo) await aplicarBackup(novo);
   else toast('Esse texto não é um backup inteiro. Copie de novo, do começo ao :FIM.', 'erro', 6000);
 }
 
 async function abrirBackupRapido() {
-  const pronto = backupEmTexto(app.estado);
+  const pronto = prepararBackup();
   const r = await modal({
     titulo: 'Backup',
     corpo: h(
@@ -556,10 +634,32 @@ async function abrirConfiguracoes() {
     { id: 'cfg-pin-timeout', value: String(c.pinTimeoutMin ?? 5) },
     pinTimeoutOpcoes.map(([v, r]) => h('option', { value: String(v) }, r)),
   );
+  const textoEspaco = `Espaço usado: ${Math.round(store.ocupacao() * 100)}%.`;
   const textoUltimoBackup = c.ultimoBackupEm ? `Último backup: ${fmtData(hojeISO(new Date(c.ultimoBackupEm)))}.` : 'Nenhum backup registrado ainda.';
 
-  const backupPronto = backupEmTexto(app.estado);
-  const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
+  let backupPronto = prepararBackup();
+  const senhaBackup = h('input', {
+    type: 'password',
+    value: c.backupSenha || '',
+    autocomplete: 'off',
+    placeholder: senhaSuportada() ? 'Opcional' : 'Só funciona no endereço https',
+    disabled: !senhaSuportada(),
+    id: 'cfg-senha-backup',
+  });
+  // Vale na hora (sem esperar "Salvar"): o botão Copiar backup fica logo abaixo.
+  senhaBackup.addEventListener('change', () => {
+    const nova = senhaBackup.value.trim();
+    if (nova && nova.length < SENHA_MINIMA) {
+      senhaBackup.value = c.backupSenha || '';
+      toast(`Use uma senha de backup com pelo menos ${SENHA_MINIMA} caracteres. Nada mudou.`, 'erro', 6000);
+      return;
+    }
+    c.backupSenha = nova;
+    app.salvar();
+    backupPronto = prepararBackup();
+    toast(c.backupSenha ? 'Senha do backup guardada. Anote: sem ela o backup não abre em outro aparelho.' : 'Backup voltou a ser sem senha.', 'ok', 6000);
+  });
+  const arquivo = h('input', { type: 'file', accept: 'application/json,text/plain,.json,.txt', class: 'ocultar' });
   arquivo.addEventListener('change', () => arquivo.files[0] && importarBackup(arquivo.files[0]));
   const corpo = h(
     'div',
@@ -578,9 +678,10 @@ async function abrirConfiguracoes() {
       'p',
       { class: 'dica' },
       store.persistente
-        ? `Os dados ficam só neste navegador. ${textoUltimoBackup} As chaves de IA e o PIN não entram no backup (ficam só neste aparelho).`
+        ? `Os dados ficam só neste navegador. ${textoUltimoBackup} ${textoEspaco} As chaves de IA e o PIN não entram no backup (ficam só neste aparelho).`
         : 'Aqui (artefato do Claude) nada fica salvo ao fechar. Antes de sair, copie o backup e cole no app de notas; ao voltar, cole o backup aqui. As chaves de IA e o PIN não entram no backup.',
     ),
+    campo('Senha do backup', senhaBackup, { dica: 'Com senha, quem achar o texto ou o arquivo não lê os dados dos pacientes. Se esquecer a senha, não há como recuperar.' }),
     h(
       'div',
       { class: 'acoes' },
@@ -588,6 +689,8 @@ async function abrirConfiguracoes() {
       botao('Colar backup', { icone: 'restaurar', id: 'btn-colar-backup', onClick: colarBackup }),
       store.persistente ? botao('Exportar arquivo', { icone: 'baixar', onClick: baixarBackup }) : null,
       store.persistente ? botao('Importar arquivo', { icone: 'subir', onClick: () => arquivo.click() }) : null,
+      store.copiaIlegivel() ? botao('Copiar dados ilegíveis', { icone: 'copiar', id: 'btn-copiar-ilegivel', titulo: 'Cópia guardada quando os dados não abriram; pode servir para recuperação', onClick: () => copiar(store.copiaIlegivel(), { bruto: true, aviso: 'Dados ilegíveis copiados' }) }) : null,
+      store.copiaAnterior() ? botao('Desfazer restauração', { icone: 'restaurar', id: 'btn-desfazer-restauracao', onClick: desfazerRestauracao }) : null,
       botao('Adicionar pacientes de teste', {
         icone: 'mais',
         onClick: () => {
@@ -620,7 +723,19 @@ async function abrirConfiguracoes() {
     corpo,
     acoes: [
       { rotulo: 'Cancelar', valor: false },
-      { rotulo: 'Salvar', valor: true, classe: 'primario', submit: true },
+      {
+        rotulo: 'Salvar',
+        valor: true,
+        classe: 'primario',
+        submit: true,
+        validar: () => {
+          const pin = pinInput.value.trim();
+          if (!pin || removerPin?.checked || /^\d{4,8}$/.test(pin)) return true;
+          toast('O PIN precisa ter de 4 a 8 números.', 'erro', 5000);
+          pinInput.focus();
+          return false;
+        },
+      },
     ],
   });
   if (r) {
@@ -833,6 +948,7 @@ if (location.hash === '#/novo') {
 render();
 if (app.config.pinHash) exigirPin();
 if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; restaure seu último backup em Configurações.', 'erro', 12000);
+if (store.persistente && store.ocupacao() > 0.8) toast(`O espaço do navegador está ${Math.round(store.ocupacao() * 100)}% cheio. Faça um backup e apague altas antigas.`, 'erro', 10000);
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

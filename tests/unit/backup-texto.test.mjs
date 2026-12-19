@@ -24,9 +24,14 @@ test('backup em texto volta idêntico, mesmo colado com quebras de linha e texto
   const texto = await backupEmTexto(estado);
   assert.match(texto, /^PRONTUARIO-BACKUP-1:[A-Za-z0-9+/=]+:FIM$/);
   assert.ok(texto.length < JSON.stringify(estado).length, 'texto compactado');
-  assert.deepEqual(await lerBackupTexto(texto), estado);
+  const lerSemData = async (t) => {
+    const { geradoEm, ...lido } = await lerBackupTexto(t);
+    assert.ok(geradoEm);
+    return lido;
+  };
+  assert.deepEqual(await lerSemData(texto), estado);
   const quebrado = `Backup de ontem:\n${texto.replace(/(.{40})/g, '$1\n ')}\n\nenviado do celular`;
-  assert.deepEqual(await lerBackupTexto(quebrado), estado);
+  assert.deepEqual(await lerSemData(quebrado), estado);
 });
 
 test('aceita o JSON do arquivo de backup antigo e recusa texto que não é backup', async () => {

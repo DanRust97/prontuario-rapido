@@ -351,18 +351,40 @@ export function textoPrescricao(p, rx, hoje = hojeISO()) {
 /** Compara prescrição atual com a última salva, retornando itens adicionados, suspensos/removidos e dieta alterada. */
 export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
   if (!anteriorRx) return { adicionados: [], suspensos: [], alterados: [] };
-  const ativos = (rx) => (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim());
-  const antMapa = new Map(ativos(anteriorRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
-  const atuMapa = new Map(ativos(atualRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
+  // O mesmo remédio pode aparecer duas vezes (fixo e se necessário): compara linha a linha.
+  const porNome = (rx) => {
+    const mapa = new Map();
+    for (const m of (rx.meds || []).filter((x) => !x.suspensa && (x.nome || '').trim())) {
+      const k = normMed(m.nome);
+      mapa.set(k, [...(mapa.get(k) || []), linhaMed(m, hoje)]);
+    }
+    return mapa;
+  };
+  const antMapa = porNome(anteriorRx);
+  const atuMapa = porNome(atualRx);
   const adicionados = [];
   const suspensos = [];
   const alterados = [];
-  for (const [k, txt] of atuMapa) {
-    if (!antMapa.has(k)) adicionados.push(txt);
-    else if (antMapa.get(k) !== txt) alterados.push(`${antMapa.get(k)} -> ${txt}`);
+  for (const k of new Set([...atuMapa.keys(), ...antMapa.keys()])) {
+    const antes = [...(antMapa.get(k) || [])];
+    const agora = (atuMapa.get(k) || []).filter((txt) => {
+      const i = antes.indexOf(txt);
+      if (i >= 0) antes.splice(i, 1);
+      return i < 0;
+    });
+    while (antes.length && agora.length) alterados.push(`${antes.shift()} -> ${agora.shift()}`);
+    adicionados.push(...agora);
+    suspensos.push(...antes);
   }
-  for (const [k, txt] of antMapa) {
-    if (!atuMapa.has(k)) suspensos.push(txt);
+  for (const [rotulo, lista] of [
+    ['Soluções', (rx) => linhas(rx.hidratacao)],
+    ['Uso contínuo', (rx) => linhas(rx.usoContinuo)],
+    ['Recomendações', recomendacoes],
+  ]) {
+    const antes = lista(anteriorRx);
+    const agora = lista(atualRx);
+    adicionados.push(...agora.filter((x) => !antes.includes(x)).map((x) => `${rotulo}: ${x}`));
+    suspensos.push(...antes.filter((x) => !agora.includes(x)).map((x) => `${rotulo}: ${x}`));
   }
   if ((anteriorRx.dieta || '').trim() !== (atualRx.dieta || '').trim()) {
     alterados.unshift(`Dieta: ${anteriorRx.dieta || 'vazia'} -> ${atualRx.dieta || 'vazia'}`);
@@ -372,19 +394,22 @@ export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
 
 /* ---------------------------- Alergias ---------------------------- */
 
+const PENICILINAS = ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'];
 const CEFALOSPORINAS = ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima', 'cefoxitina', 'cefadroxila', 'ceftazidima', 'cefotaxima', 'keflex', 'rocefin', 'kefazol'];
+const CARBAPENEMICOS = ['meropenem', 'ertapenem', 'imipenem', 'doripenem'];
 
 // Inclui nomes comerciais: é assim que aparecem no uso contínuo e nas receitas.
 // Alergia a qualquer remédio de `meds` vale para o grupo todo; `nomes` são só os nomes da classe.
 const GRUPOS_ALERGIA = [
   {
     nomes: ['penicilinas', 'betalactamico', 'betalactamicos', 'beta lactamico', 'beta lactamicos'],
-    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'],
-    cruzada: CEFALOSPORINAS,
+    meds: PENICILINAS,
+    cruzada: [...CEFALOSPORINAS, ...CARBAPENEMICOS],
   },
   {
     nomes: ['cefalosporina', 'cefalosporinas'],
     meds: CEFALOSPORINAS,
+    cruzada: [...PENICILINAS, ...CARBAPENEMICOS],
   },
   // Compostos de farmácia que levam dipirona entram aqui (aparecem no uso contínuo).
   { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'lisador', 'magnopyrol', 'buscopan composto'] },
@@ -527,21 +552,93 @@ export function itensTasy(rx, hoje = hojeISO()) {
   return itens;
 }
 
+/* ------------------ Anticoagulante de casa e função renal ------------------ */
+
+const ANTICOAGULANTES_CASA = ['rivaroxabana', 'xarelto', 'apixabana', 'eliquis', 'dabigatrana', 'pradaxa', 'edoxabana', 'lixiana', 'varfarina', 'marevan', 'coumadin', 'femprocumona', 'marcoumar'];
+const ANTICOAGULANTES_HOSPITAL = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina', 'fondaparinux'];
+const AINES = ['cetoprofeno', 'profenid', 'ibuprofeno', 'alivium', 'advil', 'diclofenaco', 'voltaren', 'cataflam', 'cetorolaco', 'toragesic', 'toradol', 'tenoxicam', 'tilatil', 'meloxicam', 'nimesulida', 'nisulid', 'naproxeno'];
+
+/** Creatinina mais recente da internação atual: a do cadastro ou a do comparativo de exames. null se não houver valor plausível em mg/dL. */
+export function creatininaAtual(p) {
+  const corte = p?.dataInternacao || '';
+  const achadas = [
+    { valor: p?.creatinina, dia: p?.creatininaEm || '' },
+    ...(p?.labs || [])
+      .filter((l) => /^(cr|creat|creatinina)( serica)?$/.test(normalizar(l.nome)))
+      .filter((l) => !corte || (l.dia && l.dia >= corte))
+      .map((l) => ({ valor: l.valor, dia: l.dia || '' })),
+  ]
+    .map((x) => ({ valor: num(String(x.valor ?? '').replace(/\s*mg\s*\/\s*dl\s*$/i, '')), dia: x.dia }))
+    .filter((x) => x.valor >= 0.1 && x.valor <= 20)
+    .sort((a, b) => b.dia.localeCompare(a.dia));
+  return achadas[0] || null;
+}
+
+/** ClCr por Cockcroft-Gault (mL/min, peso real). null se faltar dado ou se não for adulto. */
+export function clearanceCreatinina(p) {
+  const cr = creatininaAtual(p);
+  const idade = num(String(p?.idade ?? '').replace(/\s*anos?$/i, ''));
+  const peso = pesoKg(p);
+  if (!cr || !(idade >= 18 && idade <= 120) || !(peso > 0) || !['F', 'M'].includes(p?.sexo)) return null;
+  return { valor: Math.round((((140 - idade) * peso) / (72 * cr.valor)) * (p.sexo === 'F' ? 0.85 : 1)), creatinina: cr.valor, dia: cr.dia };
+}
+
+export function textoClearance(c) {
+  return `ClCr ${c.valor} mL/min (creatinina ${String(c.creatinina).replace('.', ',')}${c.dia ? ` de ${fmtData(c.dia)}` : ''})`;
+}
+
+// Faixas em mL/min. Só avisa; a dose quem decide é o médico, conferindo a bula.
+const AJUSTE_RENAL = [
+  { termos: AINES, abaixo: 30, aviso: 'evitar anti-inflamatório' },
+  { termos: AINES, abaixo: 60, aviso: 'anti-inflamatório com cautela, pode piorar a função renal' },
+  { termos: ['enoxaparina', 'clexane', 'cutenox'], abaixo: 30, aviso: 'reduzir a dose ou considerar heparina não fracionada' },
+  { termos: ['tramadol', 'tramal'], abaixo: 30, aviso: 'aumentar o intervalo e reduzir a dose diária' },
+  { termos: ['morfina', 'dimorf'], abaixo: 30, aviso: 'risco de acúmulo; reduzir a dose ou trocar o opioide' },
+  { termos: ['ciprofloxacino', 'levofloxacino', 'cipro'], abaixo: 30, aviso: 'ajustar dose/intervalo' },
+  { termos: ['cefazolina', 'cefalexina', 'cefepime'], abaixo: 35, aviso: 'ajustar dose/intervalo' },
+  { termos: ['vancomicina', 'gentamicina', 'amicacina', 'meropenem', 'ertapenem', 'piperacilina', 'tazocin'], abaixo: 50, aviso: 'conferir ajuste de dose' },
+];
+
+const semSuspensos = (texto) => linhas(texto).filter((l) => !/suspen/.test(normalizar(l)));
+
+/** Anticoagulante de casa junto com enoxaparina/heparina (ou dois de casa). Linha com "suspenso" não conta. */
+export function alertasAnticoagulante(rx) {
+  const ativos = (rx?.meds || []).filter((m) => !m.suspensa).map((m) => m.nome);
+  const nomes = [...ativos, ...semSuspensos(rx?.usoContinuo)];
+  const com = (termos) => nomes.filter((n) => termos.some((t) => contemPalavra(normMed(n), t)));
+  const casa = com(ANTICOAGULANTES_CASA);
+  const hospital = com(ANTICOAGULANTES_HOSPITAL);
+  if (!casa.length || (!hospital.length && casa.length < 2)) return [];
+  return [`Dois anticoagulantes juntos (${[...casa, ...hospital].join(' + ')}): risco de sangramento. Definir qual suspender.`];
+}
+
+/** Avisos de função renal para o que está prescrito. Vazio se não dá para calcular o ClCr. */
+export function alertasRenais(p, rx) {
+  const c = clearanceCreatinina(p);
+  if (!c) return [];
+  const out = [];
+  for (const m of (rx?.meds || []).filter((x) => !x.suspensa && !/profilax/.test(normalizar(x.nome)) && !/indu/.test(normalizar(x.freq)))) {
+    const regra = AJUSTE_RENAL.find((r) => c.valor < r.abaixo && r.termos.some((t) => contemPalavra(normMed(m.nome), t)));
+    if (regra) out.push(`${m.nome}: ${regra.aviso}. ${textoClearance(c)}.`);
+  }
+  return out;
+}
+
 /* ---------------------- Revisão (sem IA: só aponta) ---------------------- */
 
 const CLASSE = [
-  ['analgesico-opioide', ['tramadol', 'morfina', 'codeina', 'fentanil', 'metadona', 'oxicodona']],
-  ['aine', ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'cetorolaco', 'nimesulida']],
-  ['antiemetico-dopaminergico', ['metoclopramida', 'bromoprida']],
-  ['anticoagulante', ['enoxaparina', 'heparina']],
-  ['ibp', ['omeprazol', 'pantoprazol', 'esomeprazol']],
-  ['cefalosporina', ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefepime']],
-  ['quinolona', ['ciprofloxacino', 'levofloxacino']],
+  ['analgesico-opioide', ['tramadol', 'tramal', 'morfina', 'dimorf', 'codeina', 'tylex', 'paco', 'fentanil', 'metadona', 'oxicodona']],
+  ['aine', [...AINES, 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia']],
+  ['antiemetico-dopaminergico', ['metoclopramida', 'plasil', 'bromoprida', 'digesan']],
+  ['anticoagulante', ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina']],
+  ['ibp', ['omeprazol', 'losec', 'pantoprazol', 'pantozol', 'esomeprazol', 'nexium']],
+  ['cefalosporina', ['cefazolina', 'kefazol', 'ceftriaxona', 'rocefin', 'cefalexina', 'keflex', 'cefepime']],
+  ['quinolona', ['ciprofloxacino', 'cipro', 'levofloxacino', 'levaquin', 'tavanic']],
 ];
 
-const ANALGESICOS = ['dipirona', 'paracetamol', 'cetoprofeno', 'tramadol', 'morfina', 'ibuprofeno', 'cetorolaco'];
-const ANTIEMETICOS = ['ondansetrona', 'metoclopramida', 'bromoprida'];
-const TEV = ['enoxaparina', 'heparina'];
+const ANALGESICOS = ['dipirona', 'novalgina', 'dorflex', 'paracetamol', 'tylenol', 'cetoprofeno', 'profenid', 'tramadol', 'tramal', 'morfina', 'dimorf', 'ibuprofeno', 'advil', 'alivium', 'diclofenaco', 'voltaren', 'cataflam', 'cetorolaco', 'toragesic', 'nimesulida', 'nisulid'];
+const ANTIEMETICOS = ['ondansetrona', 'vonau', 'nausedron', 'metoclopramida', 'plasil', 'bromoprida', 'digesan'];
+const TEV = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina'];
 
 const MULT_DIA = { '4/4h': 6, '6/6h': 4, '8/8h': 3, '12/12h': 2, '1x/dia': 1, '24/24h': 1 };
 
@@ -575,6 +672,8 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
 
   for (const a of alertasAlergia(p, rx)) add('alergia', a);
 
+  for (const a of alertasAnticoagulante(rx)) add('interacao', a);
+
   const vistos = new Map();
   for (const m of meds) {
     const f = farmaco(m);
@@ -589,7 +688,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
       const nomes = [...distintos].join(' + ');
       const msg =
         classe === 'anticoagulante'
-          ? `Enoxaparina e heparina juntas (${nomes}): usar apenas uma.`
+          ? `Anticoagulantes juntos (${nomes}): usar apenas um.`
           : `Duas drogas da mesma classe (${classe.replace(/-/g, ' ')}): ${nomes}.`;
       add('duplicidade', msg);
     }
@@ -613,7 +712,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
       add('dose', `Metoclopramida acima de 10 mg/dose: ${linhaMed(m)}.`);
     if (contemPalavra(n, 'cefazolina') && /indu/.test(normalizar(m.freq)) && Number.isFinite(peso) && peso >= 120 && mg !== null && mg < 3000)
       add('dose', `Cefazolina profilaxia: paciente com ${peso} kg, usar 3 g (≥ 120 kg).`);
-    if (contemPalavra(n, 'enoxaparina') && Number.isFinite(peso) && (peso < 50 || peso > 120))
+    if (['enoxaparina', 'clexane', 'cutenox'].some((t) => contemPalavra(n, t)) && Number.isFinite(peso) && (peso < 50 || peso > 120))
       add('ajuste', `Enoxaparina 40 mg com peso ${peso} kg: considerar ajuste por peso.`);
     const dAtb = diaATB(m, hoje);
     if (dAtb !== null && dAtb >= 7) {
@@ -622,19 +721,20 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
   }
 
   const renais = meds.filter((m) =>
-    ['enoxaparina', 'cetoprofeno', 'ciprofloxacino', 'morfina', 'tramadol', 'cefazolina'].some((t) =>
+    ['enoxaparina', 'clexane', 'cutenox', ...AINES, 'ciprofloxacino', 'cipro', 'morfina', 'dimorf', 'tramadol', 'tramal', 'cefazolina', 'kefazol'].some((t) =>
       contemPalavra(normMed(m.nome), t),
     ),
   );
-  if (renais.length)
+  for (const a of alertasRenais(p, rx)) add('ajuste', a);
+  if (renais.length && !clearanceCreatinina(p))
     add('ajuste', `Conferir função renal (creatinina/ClCr) para: ${[...new Set(renais.map(farmaco))].join(', ')}.`);
   if (!Number.isFinite(peso) && meds.length) add('ajuste', 'Peso não informado: necessário para ajuste de doses.');
 
-  if (tem(meds, ['tramadol']) && tem(meds, ['ondansetrona']))
+  if (tem(meds, ['tramadol', 'tramal']) && tem(meds, ['ondansetrona', 'vonau', 'nausedron']))
     add('interacao', 'Tramadol + ondansetrona: pode reduzir a analgesia; risco de síndrome serotoninérgica.');
-  if (tem(meds, ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'cetorolaco']) && tem(meds, TEV))
+  if (tem(meds, AINES) && tem(meds, TEV))
     add('interacao', 'AINE + anticoagulante: maior risco de sangramento.');
-  if (tem(meds, ['ciprofloxacino', 'levofloxacino']) && tem(meds, ['ondansetrona']))
+  if (tem(meds, ['ciprofloxacino', 'cipro', 'levofloxacino', 'levaquin', 'tavanic']) && tem(meds, ['ondansetrona', 'vonau', 'nausedron']))
     add('interacao', 'Quinolona + ondansetrona: risco de prolongamento do QT.');
 
   const operado = calcDPO(p.dataCirurgia, hoje) !== null;

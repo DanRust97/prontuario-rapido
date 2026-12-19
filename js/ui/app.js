@@ -32,6 +32,13 @@ export const app = {
   salvar() {
     this.store.salvar();
   },
+  /** Resposta que demorou (IA): redesenha só se o médico ainda estiver nessa tela desse paciente. */
+  redesenharSe(pacienteId, aba) {
+    const r = this.rota;
+    const aqui = r.tela === 'paciente' && r.id === pacienteId && r.aba === aba;
+    if (aqui) this.render();
+    return aqui;
+  },
   navegar(hash) {
     if (location.hash === hash) this.render();
     else location.hash = hash;

@@ -5,7 +5,7 @@
  */
 import { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } from './core/config.js';
 import { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } from './core/resumo.js';
-import { calcDPO, idadeSexo, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
+import { calcDPO, idadeSexo, normalizar, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
@@ -259,19 +259,34 @@ function contexto(p, hoje) {
   return [
     `Idade/sexo: ${idadeSexo(p) || '[não informado]'}`,
     `Peso: ${p.peso ? `${p.peso} kg` : '[não informado]'}`,
-    `Diagnóstico: ${p.diagnostico || '[não informado]'}`,
-    `Cirurgia: ${p.cirurgia || '[não informado]'}${dpo !== null ? ` (${rotuloDPO(dpo)})` : ''}`,
+    `Diagnóstico: ${semNome(p.diagnostico || '[não informado]', p)}`,
+    `Cirurgia: ${semNome(p.cirurgia || '[não informado]', p)}${dpo !== null ? ` (${rotuloDPO(dpo)})` : ''}`,
     `Alergias: ${textoAlergias(p.alergias)}`,
-    `Comorbidades: ${p.comorbidades || '[não informado]'}`,
-    `Pendências abertas: ${(p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto).join('; ') || 'nenhuma'}`,
+    `Comorbidades: ${semNome(p.comorbidades || '[não informado]', p)}`,
+    `Pendências abertas: ${semNome((p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto).join('; ') || 'nenhuma', p)}`,
   ].join('\n');
 }
 
+const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
+
+/**
+ * Tira do texto o nome do paciente (inteiro ou em parte, com ou sem acento), CPF e telefone.
+ * Um sobrenome sozinho fica: pode ser palavra clínica ("Costa", "Rosa").
+ */
 export function semNome(texto, p) {
-  const nome = (p?.nome || '').trim();
-  if (!nome) return texto;
-  const re = new RegExp(nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  return String(texto).replace(re, '<nome>');
+  const s = String(texto ?? '')
+    .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '<cpf>')
+    .replace(/(?:\(\d{2}\)\s*\d{4,5}|\b9\d{4})-\d{4}\b/g, '<telefone>');
+  const partes = normalizar(p?.nome)
+    .split(' ')
+    .filter((x) => x.length > 1 && !/^(?:d[aeo]s?|e)$/.test(x));
+  if (!partes.length) return s;
+  const parte = `(?:${partes.map((x) => [...x].map((c) => ACENTOS[c] || c).join('')).join('|')})`;
+  const fim = '(?![\\p{L}\\p{N}])';
+  const resto = `(?:[\\s.]+(?:(?:d[aeo]s?|e)\\s+)?${parte}${fim})`;
+  return s
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])${parte}${fim}${resto}${partes.length > 1 ? '+' : '*'}`, 'giu'), '<nome>')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])((?:d\\.|dona|sra?\\.?|senhora?|seu)\\s+)${parte}${fim}`, 'giu'), '$1<nome>');
 }
 
 const str = { type: 'string' };

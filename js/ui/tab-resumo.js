@@ -4,11 +4,12 @@ import { fmtData, validaISO } from '../core/util.js';
 import { app } from './app.js';
 import { anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } from './dom.js';
 
-// Fotos e propostas valem só para o paciente aberto (não vazam entre pacientes).
-let sessao = { pid: null, fotos: [], propostas: null };
+// Fotos e propostas de cada paciente: a resposta da IA pode chegar com outro paciente já aberto.
+const sessoes = new Map();
 
 export function renderResumo(alvo, p) {
-  if (sessao.pid !== p.id) sessao = { pid: p.id, fotos: [], propostas: null };
+  if (!sessoes.has(p.id)) sessoes.set(p.id, { fotos: [], propostas: null });
+  const sessao = sessoes.get(p.id);
   if (!p.resumo) p.resumo = { texto: '', organizado: '' };
   const entrada = autoAltura(
     h('textarea', {
@@ -109,10 +110,17 @@ export function renderResumo(alvo, p) {
   };
 
   const concluir = (r, origem) => {
-    p.resumo.organizado = textoResumo(r);
-    organizado.value = p.resumo.organizado;
+    const dono = app.paciente(p.id);
+    if (!dono) return;
+    dono.resumo = { ...dono.resumo, organizado: textoResumo(r) };
+    sessao.propostas = propostasCabecalho(dono, r.cabecalho);
+    app.salvar();
+    if (!organizado.isConnected || dono !== p) {
+      if (!app.redesenharSe(p.id, 'resumo')) toast(`Resumo de ${dono.nome || 'paciente sem nome'} pronto: revise na aba Resumo.`, 'ok', 5000);
+      return;
+    }
+    organizado.value = dono.resumo.organizado;
     organizado.dispatchEvent(new Event('input'));
-    sessao.propostas = propostasCabecalho(p, r.cabecalho);
     desenharPropostas();
     toast(origem === 'ia' ? 'Organizado pela IA: revise antes de usar.' : 'Organizado sem IA (por palavras-chave): revise.');
   };

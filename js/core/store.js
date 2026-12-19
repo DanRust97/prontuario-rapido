@@ -3,6 +3,7 @@ import { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid
 
 export const CHAVE_STORAGE = 'prontuario-rapido:v1';
 export const VERSAO = 1;
+const LIMITE_STORAGE = 5 * 1024 * 1024;
 
 export function configPadrao() {
   return {
@@ -15,6 +16,7 @@ export function configPadrao() {
     iaModelo: MODELO_IA_PADRAO,
     iaModeloOpenAI: MODELO_OPENAI_PADRAO,
     pinHash: '',
+    backupSenha: '',
     pinTimeoutMin: 5,
     ultimoBackupEm: '',
     lembreteBackupAdiadoAte: '',
@@ -35,6 +37,8 @@ export function novoPaciente(dados = {}, agora = new Date()) {
     idade: '',
     sexo: '',
     peso: '',
+    creatinina: '',
+    creatininaEm: '',
     diagnostico: '',
     cirurgia: '',
     dataCirurgia: '',
@@ -297,15 +301,22 @@ export function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
  * para a barra superior ("Salvando…", "Salvo às HH:MM", erro de armazenamento).
  */
 export function storageSeguro(fonte) {
+  let s = null;
   try {
-    const s = fonte ?? globalThis.localStorage;
+    s = fonte ?? globalThis.localStorage;
     const k = '__pr_test';
     s.setItem(k, '1');
     s.removeItem(k);
     return s;
   } catch {
+    // Cheio não é o mesmo que bloqueado: se dá para ler o que já existe, os pacientes têm de aparecer.
+    try {
+      if (s && s.getItem(CHAVE_STORAGE) !== null) return s;
+    } catch {
+      /* armazenamento bloqueado pelo navegador */
+    }
     const mem = new Map();
-    return { memoria: true, getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+    return { memoria: true, getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
   }
 }
 
@@ -329,10 +340,18 @@ export class Store {
     } catch {
       // Guarda o original antes que o app comece do zero e grave por cima.
       corrompido = true;
-      this.storage.setItem(`${this.chave}:ilegivel`, txt);
+      try {
+        this.storage.setItem(`${this.chave}:ilegivel`, txt);
+      } catch {
+        // Sem espaço para duas cópias: muda a original de lugar.
+        this.storage.removeItem?.(this.chave);
+        this.storage.setItem('pr:ilegivel', txt);
+      }
     }
     this.estado = migrar(bruto);
     const removidos = purgarLixeira(this.estado);
+    const antes = this.copiaAnterior();
+    if (antes && !(diasEntre(hojeISO(new Date(antes.em)), hojeISO()) < LIXEIRA_DIAS)) this.storage.removeItem?.(`${this.chave}:antes`);
     return { novo: bruto === null, removidos, corrompido };
   }
 
@@ -362,6 +381,66 @@ export class Store {
     this.emitir('salvando');
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.salvarAgora(), this.atraso);
+  }
+
+  /** Cópia dos dados que não abriram, se houver (texto cru). */
+  copiaIlegivel() {
+    return this.storage.getItem(`${this.chave}:ilegivel`) ?? this.storage.getItem('pr:ilegivel');
+  }
+
+  /** O que havia antes da última restauração de backup ({ em, estado }), ou null. */
+  copiaAnterior() {
+    if (this.antes) return this.antes;
+    try {
+      const c = JSON.parse(this.storage.getItem(`${this.chave}:antes`));
+      return c?.estado && c.em ? c : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Troca todos os dados guardando os atuais para desfazer. false = não coube e nada mudou. */
+  substituir(novo) {
+    const anterior = { em: new Date().toISOString(), estado: this.estado };
+    const chaveAntes = `${this.chave}:antes`;
+    this.storage.removeItem?.(chaveAntes);
+    this.estado = novo;
+    if (!this.salvarAgora()) {
+      this.estado = anterior.estado;
+      return false;
+    }
+    this.antes = null;
+    try {
+      this.storage.setItem(chaveAntes, JSON.stringify(anterior));
+    } catch {
+      this.antes = anterior; // não coube: dá para desfazer só até fechar o app
+    }
+    return true;
+  }
+
+  desfazerSubstituicao() {
+    const c = this.copiaAnterior();
+    if (!c) return false;
+    const atual = this.estado;
+    this.estado = migrar(c.estado);
+    if (!this.salvarAgora()) {
+      this.estado = atual;
+      return false;
+    }
+    this.antes = null;
+    this.storage.removeItem?.(`${this.chave}:antes`);
+    return true;
+  }
+
+  /** Parte do espaço do navegador já usada (0 a 1). Os navegadores dão cerca de 5 milhões de caracteres. */
+  ocupacao() {
+    const s = this.storage;
+    let total = 0;
+    for (let i = 0; i < (s.length || 0); i++) {
+      const k = s.key(i);
+      total += k.length + (s.getItem(k)?.length || 0);
+    }
+    return total / LIMITE_STORAGE;
   }
 
   paciente(id) {

@@ -11,13 +11,14 @@ import {
   objetivoPadrao,
 } from '../core/encaminhamento.js';
 import { adicionarHistorico } from '../core/store.js';
-import { fmtData } from '../core/util.js';
+import { digital, fmtData } from '../core/util.js';
 import { app } from './app.js';
 import { anexar, autoAltura, botao, campo, copiar, escolhas, h, imprimir, ocupado, toast } from './dom.js';
 import { botaoDitado } from './voz.js';
 
 export function renderEncaminhamento(alvo, p) {
-  p.encaminhamento = { ...encaminhamentoVazio(), ...(p.encaminhamento || {}) };
+  // No mesmo objeto: a IA que responde depois de trocar de aba ainda grava aqui.
+  p.encaminhamento = Object.assign(p.encaminhamento || {}, { ...encaminhamentoVazio(), ...p.encaminhamento });
   const enc = p.encaminhamento;
   const ctx = () => ({ hoje: app.hoje(), local: app.config.local });
 
@@ -26,7 +27,9 @@ export function renderEncaminhamento(alvo, p) {
   const avisoAntigo =
     enc.texto && enc.textoDia !== app.hoje()
       ? h('div', { class: 'alerta ambar', id: 'encaminhamento-antigo' }, `Texto guardado de ${enc.textoDia ? fmtData(enc.textoDia) : 'outro dia'}: confira a data e os dados, ou toque em "Montar".`)
-      : null;
+      : enc.texto && enc.baseTexto && enc.baseTexto !== digital(montarEncaminhamento(p, enc, ctx()))
+        ? h('div', { class: 'alerta', role: 'alert', id: 'encaminhamento-antigo' }, 'Os dados do paciente mudaram depois que você editou este texto: confira, ou toque em "Montar".')
+        : null;
   const montar = () => {
     enc.texto = '';
     avisoAntigo?.remove();
@@ -36,9 +39,9 @@ export function renderEncaminhamento(alvo, p) {
   };
   saida.value = enc.texto || montarEncaminhamento(p, enc, ctx());
   saida.addEventListener('input', () => {
+    if (!enc.texto) enc.baseTexto = digital(montarEncaminhamento(p, enc, ctx()));
     enc.texto = saida.value;
     enc.textoDia = app.hoje();
-    avisoAntigo?.remove();
     app.salvar();
   });
   const mudou = () => {
@@ -123,9 +126,9 @@ export function renderEncaminhamento(alvo, p) {
         try {
           const r = await melhorarEncaminhamento(app.config, p, enc, app.hoje());
           Object.assign(enc, r, { texto: '' });
-          toast('Texto melhorado pela IA: revise antes de usar.');
           app.salvar();
-          app.render();
+          const aqui = app.redesenharSe(p.id, 'encaminhamento');
+          toast(`Encaminhamento ${aqui ? '' : `de ${p.nome || 'paciente sem nome'} `}melhorado pela IA: revise antes de usar.`, 'ok', 4500);
         } catch (e) {
           toast(e instanceof ErroIA ? e.message : 'Falha na IA.', 'erro', 4500);
         }

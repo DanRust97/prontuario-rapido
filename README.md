@@ -35,10 +35,10 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 | Tela | O que faz |
 | --- | --- |
 | Lista | Filtros (todos, pós-op, alergia, sem resumo), lista do plantão por leito com quem já foi evoluído hoje, lixeira (apaga sozinha em 10 dias) e históricos de altas |
-| Cabeçalho | Dados do paciente, DPO, alergia em destaque, pendências, alta prevista, copiar tudo para o Tasy, dar alta |
+| Cabeçalho | Dados do paciente, DPO, alergia em destaque, pendências, alta prevista, função renal (ClCr por Cockcroft-Gault), copiar tudo para o Tasy; alta e lixeira em "⋯" |
 | Resumo | Cola o texto (ou fotos) do prontuário e organiza por seções; propõe dados para o cabeçalho |
 | Evolução | Escolha rápida em um toque, formato curto, UTI (PAM e Glasgow calculados), ditado por voz, foto de papel transcrita pela IA |
-| Prescrição | Pré e pós-operatório, atalhos de medicamentos, alerta de alergia (direta, por classe e cruzada), grupos do Tasy, Modo Tasy item por item, revisão |
+| Prescrição | Pré e pós-operatório, atalhos de medicamentos, alerta de alergia (direta, por classe e cruzada), de anticoagulante de casa e de função renal, grupos do Tasy, Modo Tasy item por item, revisão |
 | Modelos | Admissão, descrição cirúrgica, passagem de plantão, resumo de alta, receita simples, alta de apendicectomia, controle especial |
 | Encaminhamento | 55 especialidades do CFM e outros serviços, com tipo, prioridade, objetivo e CID |
 | Histórico | Tudo que foi salvo, por dia e por tipo |
@@ -63,7 +63,7 @@ Use apenas em computador de uso pessoal. O nome do paciente é retirado dos text
 
 ## Privacidade e dados
 
-Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há backup por texto (copiar e colar, compactado, começa com `PRONTUARIO-BACKUP-1:` e termina com `:FIM`) e por arquivo (JSON).
+Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há backup por texto (copiar e colar, compactado, começa com `PRONTUARIO-BACKUP-1:` e termina com `:FIM`) e por arquivo (JSON). Com senha (mínimo de 6 caracteres) o backup sai criptografado (`PRONTUARIO-BACKUP-2:`). Restaurar guarda os dados anteriores por até 10 dias: Configurações, "Desfazer restauração". O PIN só esconde a tela; não criptografa o que está guardado no aparelho.
 
 No artefato do Claude não há `localStorage`: o app avisa com uma faixa vermelha e o botão Backup copia e cola os dados. Passo a passo em `COMO-USAR-NO-CLAUDE.txt`.
 

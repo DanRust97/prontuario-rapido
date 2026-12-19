@@ -1,6 +1,6 @@
 import { MODELOS, aplicarCamposModelo, gerarModelo, textoReceitaEOrientacoes } from '../core/modelos.js';
 import { adicionarHistorico } from '../core/store.js';
-import { contarPlaceholders, fmtData, proximoPlaceholder, uid } from '../core/util.js';
+import { contarPlaceholders, digital, fmtData, proximoPlaceholder, uid } from '../core/util.js';
 import { app } from './app.js';
 import { avisoAlergiaTexto } from './cabecalho.js';
 import { anexar, autoAltura, botao, campo, confirmar, copiar, h, imprimir, modal, toast } from './dom.js';
@@ -9,6 +9,7 @@ function rascunhos(p) {
   if (!p.modelos || typeof p.modelos !== 'object') p.modelos = { atual: MODELOS[0].id, textos: {} };
   p.modelos.textos ||= {};
   p.modelos.dias ||= {};
+  p.modelos.bases ||= {};
   return p.modelos;
 }
 
@@ -78,13 +79,16 @@ export function renderModelos(alvo, p) {
   const esquecerEdicao = (id) => {
     delete r.textos[id];
     delete r.dias[id];
+    delete r.bases[id];
   };
   // Só o que foi editado à mão fica guardado; o resto é refeito com a data e os dados atuais.
   const editado = r.textos[modelo.id];
   const avisoAntigo =
     editado && r.dias[modelo.id] !== app.hoje()
       ? h('div', { class: 'alerta ambar', id: 'modelo-antigo' }, `Texto guardado de ${r.dias[modelo.id] ? fmtData(r.dias[modelo.id]) : 'outro dia'}: confira a data e os dados, ou toque em "Preencher de novo".`)
-      : null;
+      : editado && r.bases[modelo.id] && r.bases[modelo.id] !== digital(gerar())
+        ? h('div', { class: 'alerta', role: 'alert', id: 'modelo-antigo' }, 'Os dados do paciente mudaram depois que você editou este texto: confira, ou toque em "Preencher de novo".')
+        : null;
 
   const texto = h('textarea', { class: 'saida', value: editado || gerar(), id: 'texto-modelo', spellcheck: 'false', 'aria-label': modelo.titulo });
   const contador = h('span', { class: 'etiqueta ambar', 'aria-live': 'polite' });
@@ -96,9 +100,9 @@ export function renderModelos(alvo, p) {
   const alergia = avisoAlergiaTexto(p, 'alerta-alergia-modelo');
   alergia.atualizar(texto.value);
   texto.addEventListener('input', () => {
+    if (!r.textos[modelo.id]) r.bases[modelo.id] = digital(gerar());
     r.textos[modelo.id] = texto.value;
     r.dias[modelo.id] = app.hoje();
-    avisoAntigo?.remove();
     alergia.atualizar(texto.value);
     atualizarContador();
     app.salvar();

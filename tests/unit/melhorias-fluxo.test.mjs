@@ -73,7 +73,7 @@ test('alertas clínicos, visita rápida por leito e migração de modelos pessoa
   assert.ok(alertas.some((t) => t.includes('Alergias não informadas')));
   assert.ok(alertas.some((t) => t.includes('Peso não informado')));
   assert.ok(alertas.some((t) => t.includes('ATB profilático em 2º DPO')));
-  assert.ok(alertas.some((t) => t.includes('2º DPO') || true));
+  assert.ok(!alertas.some((t) => t.includes('sem evacuação')), 'no 2º DPO ainda não avisa');
 
   const pEvac = novoPaciente({ dataCirurgia: '2026-12-14', alergias: 'Nega', peso: '70', evolucao: { dia: '2026-12-17', escolhas: { evacuacao: 'ausente' } } });
   assert.ok(alertasClinicos(pEvac, '2026-12-17').some((a) => a.texto.includes('3º DPO sem evacuação')));

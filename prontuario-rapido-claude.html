@@ -1684,6 +1684,194 @@ dialog.modal footer {
   }
 }
 
+/* Alta e lixeira ficam recolhidas, longe do "Copiar tudo" */
+.menu-mais > summary {
+  list-style: none;
+}
+.menu-mais > summary::-webkit-details-marker {
+  display: none;
+}
+.menu-mais > .acoes {
+  margin-top: 0.4rem;
+}
+
+/* Barra de ações e remédio em uma linha: só no celular */
+.barra-fixa,
+.resumo-med {
+  display: none;
+}
+@media (max-width: 820px) {
+  .barra-fixa {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(3.85rem + env(safe-area-inset-bottom));
+    z-index: 39;
+    display: flex;
+    gap: 0.35rem;
+    padding: 0.4rem 0.6rem;
+    background: var(--superficie);
+    border-top: 1px solid var(--borda);
+    box-shadow: 0 -4px 14px rgba(10, 40, 48, 0.08);
+  }
+  .barra-fixa .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0.4rem 0.5rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+  /* Com o teclado aberto a barra taparia o campo. */
+  :root:has(textarea:focus, input:focus:not([type='checkbox'])) .barra-fixa {
+    display: none;
+  }
+  :root:has(.barra-fixa) .principal {
+    padding-bottom: 10rem;
+  }
+  :root:has(.barra-fixa) .toasts {
+    bottom: 8.6rem;
+  }
+
+  /* Alvos de toque de 44px */
+  .btn,
+  .cabecalho .acoes-cab .btn,
+  .opcao,
+  .pilula,
+  .check,
+  .abas a {
+    min-height: 2.75rem;
+  }
+  .btn.icone {
+    min-width: 2.75rem;
+    justify-content: center;
+  }
+  .pendencias input[type='checkbox'],
+  .check input[type='checkbox'] {
+    width: 1.35rem;
+    height: 1.35rem;
+    flex: none;
+  }
+
+  .tabela-meds tbody,
+  .tabela-meds td.resumo-med {
+    display: block;
+  }
+  .tabela-meds tr {
+    padding: 0.2rem 0.6rem;
+  }
+  .tabela-meds tr.aberta {
+    padding-bottom: 0.6rem;
+  }
+  .tabela-meds tr:not(.aberta) td:not(.resumo-med) {
+    display: none;
+  }
+  .tabela-meds td:first-child,
+  .tabela-meds td:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  .resumo-med button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.3rem 0;
+    border: 0;
+    background: none;
+    color: var(--texto);
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .resumo-med button::after {
+    content: '▾';
+    color: var(--petroleo);
+  }
+  .tabela-meds tr.aberta .resumo-med button::after {
+    content: '▴';
+  }
+  .tabela-meds tr.alergico .resumo-med button {
+    color: var(--vermelho);
+  }
+  .tabela-meds tr.suspensa .resumo-med button span {
+    text-decoration: line-through;
+  }
+}
+
+/* Com botões de 44px, o topo e as ações do paciente continuam cabendo em uma linha */
+@media (max-width: 820px) {
+  .topbar .ferramentas {
+    gap: 0;
+  }
+  .topbar .ferramentas .btn {
+    min-width: 2.6rem;
+    padding: 0.3rem;
+    justify-content: center;
+  }
+  .topbar .btn-voltar {
+    margin: 0 -0.4rem 0 -0.5rem;
+  }
+  .topbar .btn-data[data-preparando='false'] {
+    border-color: transparent;
+  }
+  .menu-mais > summary {
+    min-width: 2.6rem;
+    justify-content: center;
+  }
+  .menu-mais .so-computador {
+    display: none;
+  }
+  .menu-mais[open] {
+    flex-basis: 100%;
+  }
+  .tabela-meds .check {
+    width: 100%;
+  }
+  .tabela-meds .check input[type='text'] {
+    width: auto;
+    height: auto;
+    flex: 1;
+  }
+  /* Tabela vira bloco: senão os campos do remédio aberto alargam a lista além da tela */
+  .tabela-meds {
+    display: block;
+    min-width: 0;
+  }
+  .tabela-meds tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .tabela-meds td,
+  .tabela-meds td input[type='text'],
+  .tabela-meds td input[type='date'] {
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+  .tabela-meds td input[type='date'] {
+    width: 100%;
+  }
+  .tabela-meds td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 380px) {
+  /* Salvo = só o ✓; erro continua escrito */
+  .status-salvo:not([data-estado='erro']) > span:last-child {
+    display: none;
+  }
+  .barra-fixa {
+    padding: 0.4rem;
+  }
+  .barra-fixa .btn {
+    padding: 0.4rem 0.3rem;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+    min-width: 0;
+  }
+}
+
 </style>
     <script>
       // Aplica tema e zoom salvos antes da primeira pintura (evita piscar).
@@ -1901,7 +2089,8 @@ const MAPA_SUB = {
  */
 function paraTasy(texto, { markdown = true } = {}) {
   let s = String(texto ?? '').replace(/\r\n?/g, '\n');
-  s = s.replace(/[₀-₉⁰¹²³⁴-⁹₊₋⁺⁻]/g, (c) => MAPA_SUB[c] ?? c);
+  // Expoente depois de número vira ^: "10⁵" não pode chegar ao Tasy como "105".
+  s = s.replace(/(\d)(?=[⁰¹²³⁴-⁹⁺⁻])/g, '$1^').replace(/[₀-₉⁰¹²³⁴-⁹₊₋⁺⁻]/g, (c) => MAPA_SUB[c] ?? c);
   s = s.replace(/[\u200D\uFE0E\uFE0F\u20E3]/g, '').replace(/[ \t]?\p{Extended_Pictographic}/gu, '');
   if (markdown) {
     s = s
@@ -1916,6 +2105,25 @@ function paraTasy(texto, { markdown = true } = {}) {
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** Texto estável de um valor (não depende da ordem das chaves), para comparar conteúdo. */
+function canonico(v) {
+  if (Array.isArray(v)) return `[${v.map(canonico).join(',')}]`;
+  if (v && typeof v === 'object')
+    return `{${Object.keys(v)
+      .filter((k) => v[k] !== undefined)
+      .sort()
+      .map((k) => `${k}:${canonico(v[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** Impressão digital curta de um texto: só para saber se ele mudou. */
+function digital(texto) {
+  let n = 5381;
+  for (const c of String(texto ?? '')) n = (Math.imul(n, 33) ^ c.codePointAt(0)) >>> 0;
+  return n.toString(36);
 }
 
 const RE_PLACEHOLDER = /<[^<>\n]{1,80}>/g;
@@ -1959,7 +2167,7 @@ function compararLeito(a, b) {
   return la.localeCompare(lb, 'pt-BR', { numeric: true, sensitivity: 'base' });
 }
 
-__exp.uid = uid; __exp.hojeISO = hojeISO; __exp.validaISO = validaISO; __exp.fmtData = fmtData; __exp.fmtHora = fmtHora; __exp.somarDias = somarDias; __exp.diasEntre = diasEntre; __exp.calcDPO = calcDPO; __exp.rotuloDPO = rotuloDPO; __exp.textoDPO = textoDPO; __exp.normalizar = normalizar; __exp.ph = ph; __exp.listaAlergias = listaAlergias; __exp.temAlergia = temAlergia; __exp.textoAlergias = textoAlergias; __exp.idadeSexo = idadeSexo; __exp.paraTasy = paraTasy; __exp.contarPlaceholders = contarPlaceholders; __exp.proximoPlaceholder = proximoPlaceholder; __exp.num = num; __exp.linhas = linhas; __exp.compararLeito = compararLeito;
+__exp.uid = uid; __exp.hojeISO = hojeISO; __exp.validaISO = validaISO; __exp.fmtData = fmtData; __exp.fmtHora = fmtHora; __exp.somarDias = somarDias; __exp.diasEntre = diasEntre; __exp.calcDPO = calcDPO; __exp.rotuloDPO = rotuloDPO; __exp.textoDPO = textoDPO; __exp.normalizar = normalizar; __exp.ph = ph; __exp.listaAlergias = listaAlergias; __exp.temAlergia = temAlergia; __exp.textoAlergias = textoAlergias; __exp.idadeSexo = idadeSexo; __exp.paraTasy = paraTasy; __exp.canonico = canonico; __exp.digital = digital; __exp.contarPlaceholders = contarPlaceholders; __exp.proximoPlaceholder = proximoPlaceholder; __exp.num = num; __exp.linhas = linhas; __exp.compararLeito = compararLeito;
 });
 
 __def('js/core/store.js', (__exp, __req) => {
@@ -1968,6 +2176,7 @@ const { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid,
 
 const CHAVE_STORAGE = __exp.CHAVE_STORAGE = 'prontuario-rapido:v1';
 const VERSAO = __exp.VERSAO = 1;
+const LIMITE_STORAGE = 5 * 1024 * 1024;
 
 function configPadrao() {
   return {
@@ -1980,6 +2189,7 @@ function configPadrao() {
     iaModelo: MODELO_IA_PADRAO,
     iaModeloOpenAI: MODELO_OPENAI_PADRAO,
     pinHash: '',
+    backupSenha: '',
     pinTimeoutMin: 5,
     ultimoBackupEm: '',
     lembreteBackupAdiadoAte: '',
@@ -2000,6 +2210,8 @@ function novoPaciente(dados = {}, agora = new Date()) {
     idade: '',
     sexo: '',
     peso: '',
+    creatinina: '',
+    creatininaEm: '',
     diagnostico: '',
     cirurgia: '',
     dataCirurgia: '',
@@ -2262,15 +2474,22 @@ function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
  * para a barra superior ("Salvando…", "Salvo às HH:MM", erro de armazenamento).
  */
 function storageSeguro(fonte) {
+  let s = null;
   try {
-    const s = fonte ?? globalThis.localStorage;
+    s = fonte ?? globalThis.localStorage;
     const k = '__pr_test';
     s.setItem(k, '1');
     s.removeItem(k);
     return s;
   } catch {
+    // Cheio não é o mesmo que bloqueado: se dá para ler o que já existe, os pacientes têm de aparecer.
+    try {
+      if (s && s.getItem(CHAVE_STORAGE) !== null) return s;
+    } catch {
+      /* armazenamento bloqueado pelo navegador */
+    }
     const mem = new Map();
-    return { memoria: true, getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+    return { memoria: true, getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
   }
 }
 
@@ -2294,10 +2513,18 @@ class Store {
     } catch {
       // Guarda o original antes que o app comece do zero e grave por cima.
       corrompido = true;
-      this.storage.setItem(`${this.chave}:ilegivel`, txt);
+      try {
+        this.storage.setItem(`${this.chave}:ilegivel`, txt);
+      } catch {
+        // Sem espaço para duas cópias: muda a original de lugar.
+        this.storage.removeItem?.(this.chave);
+        this.storage.setItem('pr:ilegivel', txt);
+      }
     }
     this.estado = migrar(bruto);
     const removidos = purgarLixeira(this.estado);
+    const antes = this.copiaAnterior();
+    if (antes && !(diasEntre(hojeISO(new Date(antes.em)), hojeISO()) < LIXEIRA_DIAS)) this.storage.removeItem?.(`${this.chave}:antes`);
     return { novo: bruto === null, removidos, corrompido };
   }
 
@@ -2329,6 +2556,66 @@ class Store {
     this.timer = setTimeout(() => this.salvarAgora(), this.atraso);
   }
 
+  /** Cópia dos dados que não abriram, se houver (texto cru). */
+  copiaIlegivel() {
+    return this.storage.getItem(`${this.chave}:ilegivel`) ?? this.storage.getItem('pr:ilegivel');
+  }
+
+  /** O que havia antes da última restauração de backup ({ em, estado }), ou null. */
+  copiaAnterior() {
+    if (this.antes) return this.antes;
+    try {
+      const c = JSON.parse(this.storage.getItem(`${this.chave}:antes`));
+      return c?.estado && c.em ? c : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Troca todos os dados guardando os atuais para desfazer. false = não coube e nada mudou. */
+  substituir(novo) {
+    const anterior = { em: new Date().toISOString(), estado: this.estado };
+    const chaveAntes = `${this.chave}:antes`;
+    this.storage.removeItem?.(chaveAntes);
+    this.estado = novo;
+    if (!this.salvarAgora()) {
+      this.estado = anterior.estado;
+      return false;
+    }
+    this.antes = null;
+    try {
+      this.storage.setItem(chaveAntes, JSON.stringify(anterior));
+    } catch {
+      this.antes = anterior; // não coube: dá para desfazer só até fechar o app
+    }
+    return true;
+  }
+
+  desfazerSubstituicao() {
+    const c = this.copiaAnterior();
+    if (!c) return false;
+    const atual = this.estado;
+    this.estado = migrar(c.estado);
+    if (!this.salvarAgora()) {
+      this.estado = atual;
+      return false;
+    }
+    this.antes = null;
+    this.storage.removeItem?.(`${this.chave}:antes`);
+    return true;
+  }
+
+  /** Parte do espaço do navegador já usada (0 a 1). Os navegadores dão cerca de 5 milhões de caracteres. */
+  ocupacao() {
+    const s = this.storage;
+    let total = 0;
+    for (let i = 0; i < (s.length || 0); i++) {
+      const k = s.key(i);
+      total += k.length + (s.getItem(k)?.length || 0);
+    }
+    return total / LIMITE_STORAGE;
+  }
+
   paciente(id) {
     return this.estado.pacientes.find((p) => p.id === id) || null;
   }
@@ -2350,8 +2637,11 @@ const { migrar } = __req('js/core/store.js');
 const { diasEntre, hojeISO } = __req('js/core/util.js');
 
 const INICIO = 'PRONTUARIO-BACKUP-1:';
+const INICIO_SENHA = 'PRONTUARIO-BACKUP-2:';
 const FIM = ':FIM';
+const ITERACOES = 600000;
 const BACKUP_LEMBRETE_DIAS = __exp.BACKUP_LEMBRETE_DIAS = 7;
+const SENHA_MINIMA = __exp.SENHA_MINIMA = 6;
 
 /** Cópia segura do estado para backup: remove chaves de IA e PIN (ficam só neste aparelho). */
 function estadoParaBackup(estado) {
@@ -2359,7 +2649,8 @@ function estadoParaBackup(estado) {
   config.iaChave = '';
   config.iaChaveOpenAI = '';
   config.pinHash = '';
-  return { ...estado, config };
+  config.backupSenha = '';
+  return { ...estado, config, geradoEm: new Date().toISOString() };
 }
 
 /** Quantos dias se passaram desde o último backup (ou desde o paciente mais antigo). null se não houver dados. */
@@ -2400,35 +2691,70 @@ function paraBase64(bytes) {
   return btoa(bin);
 }
 
-/** Backup compactado em uma linha de texto, para copiar e colar onde arquivo não funciona (artefato do Claude). */
-async function backupEmTexto(estado) {
-  const json = new TextEncoder().encode(JSON.stringify(estadoParaBackup(estado)));
-  return `${INICIO}${paraBase64(await transformar(json, new CompressionStream('gzip')))}${FIM}`;
+/** Criptografia do navegador; só existe em https (ou localhost). */
+const senhaSuportada = __exp.senhaSuportada = () => Boolean(globalThis.crypto?.subtle);
+
+async function chaveDaSenha(senha, sal) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: ITERACOES }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-/** Lê o texto do backup (ou o JSON do arquivo). Retorna o estado migrado ou null se não for um backup inteiro. */
-async function lerBackupTexto(texto) {
+/** Acha o miolo do backup no texto colado. null se não houver um inteiro. */
+function miolo(texto, inicio) {
+  // Apps de mensagem quebram linhas longas: fora do JSON, espaço nunca faz parte do backup.
+  const corrido = String(texto ?? '').replace(/\s+/g, '');
+  const i = corrido.indexOf(inicio);
+  const f = i < 0 ? -1 : corrido.indexOf(FIM, i + inicio.length);
+  return f < 0 ? null : corrido.slice(i + inicio.length, f);
+}
+
+const deBase64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+/** Quantos backups há no texto: uma nota com o antigo e o novo não pode restaurar o antigo calada. */
+const quantosBackups = __exp.quantosBackups = (texto) => (String(texto ?? '').replace(/\s+/g, '').match(/PRONTUARIO-BACKUP-[12]:/g) || []).length;
+
+const backupTemSenha = __exp.backupTemSenha = (texto) => miolo(texto, INICIO_SENHA) !== null;
+
+/** Backup compactado em uma linha de texto, para copiar e colar onde arquivo não funciona (artefato do Claude). */
+async function backupEmTexto(estado, senha = '') {
+  const json = new TextEncoder().encode(JSON.stringify(estadoParaBackup(estado)));
+  const compacto = await transformar(json, new CompressionStream('gzip'));
+  if (!senha) return `${INICIO}${paraBase64(compacto)}${FIM}`;
+  const sal = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await chaveDaSenha(senha, sal), compacto));
+  const tudo = new Uint8Array(28 + cifrado.length);
+  tudo.set(sal);
+  tudo.set(iv, 16);
+  tudo.set(cifrado, 28);
+  return `${INICIO_SENHA}${paraBase64(tudo)}${FIM}`;
+}
+
+/** Lê o texto do backup (ou o JSON do arquivo). Retorna o estado migrado ou null se não for um backup inteiro (ou a senha não servir). */
+async function lerBackupTexto(texto, senha = '') {
   const t = String(texto ?? '');
   try {
     let dados;
-    // Apps de mensagem quebram linhas longas: fora do JSON, espaço nunca faz parte do backup.
-    const corrido = t.replace(/\s+/g, '');
-    const i = corrido.indexOf(INICIO);
-    if (i >= 0) {
-      const f = corrido.indexOf(FIM, i + INICIO.length);
-      if (f < 0) return null;
-      const bytes = Uint8Array.from(atob(corrido.slice(i + INICIO.length, f)), (c) => c.charCodeAt(0));
+    const cifrado = miolo(t, INICIO_SENHA);
+    const aberto = cifrado === null ? miolo(t, INICIO) : null;
+    if (cifrado !== null || aberto !== null) {
+      let bytes = deBase64(cifrado ?? aberto);
+      if (cifrado !== null)
+        bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(16, 28) }, await chaveDaSenha(senha, bytes.slice(0, 16)), bytes.slice(28)));
       dados = JSON.parse(new TextDecoder().decode(await transformar(bytes, new DecompressionStream('gzip'))));
     } else {
       dados = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
     }
-    return Array.isArray(dados?.pacientes) ? migrar(dados) : null;
+    if (!Array.isArray(dados?.pacientes)) return null;
+    const estado = migrar(dados);
+    if (Number.isFinite(Date.parse(dados.geradoEm))) estado.geradoEm = dados.geradoEm;
+    return estado;
   } catch {
     return null;
   }
 }
 
-__exp.BACKUP_LEMBRETE_DIAS = BACKUP_LEMBRETE_DIAS; __exp.estadoParaBackup = estadoParaBackup; __exp.diasSemBackup = diasSemBackup; __exp.precisaBackupSemanal = precisaBackupSemanal; __exp.backupEmTexto = backupEmTexto; __exp.lerBackupTexto = lerBackupTexto;
+__exp.BACKUP_LEMBRETE_DIAS = BACKUP_LEMBRETE_DIAS; __exp.SENHA_MINIMA = SENHA_MINIMA; __exp.senhaSuportada = senhaSuportada; __exp.quantosBackups = quantosBackups; __exp.backupTemSenha = backupTemSenha; __exp.estadoParaBackup = estadoParaBackup; __exp.diasSemBackup = diasSemBackup; __exp.precisaBackupSemanal = precisaBackupSemanal; __exp.backupEmTexto = backupEmTexto; __exp.lerBackupTexto = lerBackupTexto;
 });
 
 __def('js/core/evolucao.js', (__exp, __req) => {
@@ -2595,6 +2921,14 @@ function linhaIdentificacao(p, hoje = hojeISO()) {
   if (dpo) partes.push(dpo);
   else partes.push(ph(p.diagnostico, 'diagnóstico'));
   return partes.join(' - ');
+}
+
+/** Identificação antiga dentro de um texto editado ou salvo, se o cadastro mudou depois. '' se está em dia. */
+function identificacaoAntiga(p, ev, hoje = hojeISO()) {
+  if (!ev?.texto) return '';
+  // Texto que veio do histórico não traz identTexto: a identificação é a segunda linha dele.
+  const noTexto = ev.identTexto || (ev.texto.startsWith('EVOLUÇÃO') ? ev.texto.split('\n')[1]?.trim() : '');
+  return noTexto && noTexto !== linhaIdentificacao(p, hoje) ? noTexto : '';
 }
 
 function semUnidade(v, re) {
@@ -2807,7 +3141,7 @@ function montarUti(u) {
   return paraTasy(linhasUti.join('\n'), { markdown: false });
 }
 
-__exp.PROCEDIMENTOS_EVOLUCAO = PROCEDIMENTOS_EVOLUCAO; __exp.CONDUTAS_ALTA = CONDUTAS_ALTA; __exp.CAMPOS_EVOLUCAO = CAMPOS_EVOLUCAO; __exp.CAMPOS_EVOLUCAO_SALVOS = CAMPOS_EVOLUCAO_SALVOS; __exp.EXAME_FISICO_PADRAO = EXAME_FISICO_PADRAO; __exp.UTI_OPCOES = UTI_OPCOES; __exp.exameFisicoPadrao = exameFisicoPadrao; __exp.escolhasPadrao = escolhasPadrao; __exp.opcaoValida = opcaoValida; __exp.rascunhoEvolucao = rascunhoEvolucao; __exp.linhaIdentificacao = linhaIdentificacao; __exp.linhaSSVV = linhaSSVV; __exp.montarEvolucao = montarEvolucao; __exp.entradaEvolucao = entradaEvolucao; __exp.diferencasEvolucao = diferencasEvolucao; __exp.labsTendencia = labsTendencia; __exp.checarLocal = checarLocal; __exp.turnoPorHora = turnoPorHora; __exp.utiPadrao = utiPadrao; __exp.calcPAM = calcPAM; __exp.calcGlasgow = calcGlasgow; __exp.montarUti = montarUti;
+__exp.PROCEDIMENTOS_EVOLUCAO = PROCEDIMENTOS_EVOLUCAO; __exp.CONDUTAS_ALTA = CONDUTAS_ALTA; __exp.CAMPOS_EVOLUCAO = CAMPOS_EVOLUCAO; __exp.CAMPOS_EVOLUCAO_SALVOS = CAMPOS_EVOLUCAO_SALVOS; __exp.EXAME_FISICO_PADRAO = EXAME_FISICO_PADRAO; __exp.UTI_OPCOES = UTI_OPCOES; __exp.exameFisicoPadrao = exameFisicoPadrao; __exp.escolhasPadrao = escolhasPadrao; __exp.opcaoValida = opcaoValida; __exp.rascunhoEvolucao = rascunhoEvolucao; __exp.linhaIdentificacao = linhaIdentificacao; __exp.identificacaoAntiga = identificacaoAntiga; __exp.linhaSSVV = linhaSSVV; __exp.montarEvolucao = montarEvolucao; __exp.entradaEvolucao = entradaEvolucao; __exp.diferencasEvolucao = diferencasEvolucao; __exp.labsTendencia = labsTendencia; __exp.checarLocal = checarLocal; __exp.turnoPorHora = turnoPorHora; __exp.utiPadrao = utiPadrao; __exp.calcPAM = calcPAM; __exp.calcGlasgow = calcGlasgow; __exp.montarUti = montarUti;
 });
 
 __def('js/core/prescricao.js', (__exp, __req) => {
@@ -3150,18 +3484,40 @@ function textoPrescricao(p, rx, hoje = hojeISO()) {
 /** Compara prescrição atual com a última salva, retornando itens adicionados, suspensos/removidos e dieta alterada. */
 function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
   if (!anteriorRx) return { adicionados: [], suspensos: [], alterados: [] };
-  const ativos = (rx) => (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim());
-  const antMapa = new Map(ativos(anteriorRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
-  const atuMapa = new Map(ativos(atualRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
+  // O mesmo remédio pode aparecer duas vezes (fixo e se necessário): compara linha a linha.
+  const porNome = (rx) => {
+    const mapa = new Map();
+    for (const m of (rx.meds || []).filter((x) => !x.suspensa && (x.nome || '').trim())) {
+      const k = normMed(m.nome);
+      mapa.set(k, [...(mapa.get(k) || []), linhaMed(m, hoje)]);
+    }
+    return mapa;
+  };
+  const antMapa = porNome(anteriorRx);
+  const atuMapa = porNome(atualRx);
   const adicionados = [];
   const suspensos = [];
   const alterados = [];
-  for (const [k, txt] of atuMapa) {
-    if (!antMapa.has(k)) adicionados.push(txt);
-    else if (antMapa.get(k) !== txt) alterados.push(`${antMapa.get(k)} -> ${txt}`);
+  for (const k of new Set([...atuMapa.keys(), ...antMapa.keys()])) {
+    const antes = [...(antMapa.get(k) || [])];
+    const agora = (atuMapa.get(k) || []).filter((txt) => {
+      const i = antes.indexOf(txt);
+      if (i >= 0) antes.splice(i, 1);
+      return i < 0;
+    });
+    while (antes.length && agora.length) alterados.push(`${antes.shift()} -> ${agora.shift()}`);
+    adicionados.push(...agora);
+    suspensos.push(...antes);
   }
-  for (const [k, txt] of antMapa) {
-    if (!atuMapa.has(k)) suspensos.push(txt);
+  for (const [rotulo, lista] of [
+    ['Soluções', (rx) => linhas(rx.hidratacao)],
+    ['Uso contínuo', (rx) => linhas(rx.usoContinuo)],
+    ['Recomendações', recomendacoes],
+  ]) {
+    const antes = lista(anteriorRx);
+    const agora = lista(atualRx);
+    adicionados.push(...agora.filter((x) => !antes.includes(x)).map((x) => `${rotulo}: ${x}`));
+    suspensos.push(...antes.filter((x) => !agora.includes(x)).map((x) => `${rotulo}: ${x}`));
   }
   if ((anteriorRx.dieta || '').trim() !== (atualRx.dieta || '').trim()) {
     alterados.unshift(`Dieta: ${anteriorRx.dieta || 'vazia'} -> ${atualRx.dieta || 'vazia'}`);
@@ -3171,19 +3527,22 @@ function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
 
 /* ---------------------------- Alergias ---------------------------- */
 
+const PENICILINAS = ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'];
 const CEFALOSPORINAS = ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima', 'cefoxitina', 'cefadroxila', 'ceftazidima', 'cefotaxima', 'keflex', 'rocefin', 'kefazol'];
+const CARBAPENEMICOS = ['meropenem', 'ertapenem', 'imipenem', 'doripenem'];
 
 // Inclui nomes comerciais: é assim que aparecem no uso contínuo e nas receitas.
 // Alergia a qualquer remédio de `meds` vale para o grupo todo; `nomes` são só os nomes da classe.
 const GRUPOS_ALERGIA = [
   {
     nomes: ['penicilinas', 'betalactamico', 'betalactamicos', 'beta lactamico', 'beta lactamicos'],
-    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'],
-    cruzada: CEFALOSPORINAS,
+    meds: PENICILINAS,
+    cruzada: [...CEFALOSPORINAS, ...CARBAPENEMICOS],
   },
   {
     nomes: ['cefalosporina', 'cefalosporinas'],
     meds: CEFALOSPORINAS,
+    cruzada: [...PENICILINAS, ...CARBAPENEMICOS],
   },
   // Compostos de farmácia que levam dipirona entram aqui (aparecem no uso contínuo).
   { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'lisador', 'magnopyrol', 'buscopan composto'] },
@@ -3326,21 +3685,93 @@ function itensTasy(rx, hoje = hojeISO()) {
   return itens;
 }
 
+/* ------------------ Anticoagulante de casa e função renal ------------------ */
+
+const ANTICOAGULANTES_CASA = ['rivaroxabana', 'xarelto', 'apixabana', 'eliquis', 'dabigatrana', 'pradaxa', 'edoxabana', 'lixiana', 'varfarina', 'marevan', 'coumadin', 'femprocumona', 'marcoumar'];
+const ANTICOAGULANTES_HOSPITAL = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina', 'fondaparinux'];
+const AINES = ['cetoprofeno', 'profenid', 'ibuprofeno', 'alivium', 'advil', 'diclofenaco', 'voltaren', 'cataflam', 'cetorolaco', 'toragesic', 'toradol', 'tenoxicam', 'tilatil', 'meloxicam', 'nimesulida', 'nisulid', 'naproxeno'];
+
+/** Creatinina mais recente da internação atual: a do cadastro ou a do comparativo de exames. null se não houver valor plausível em mg/dL. */
+function creatininaAtual(p) {
+  const corte = p?.dataInternacao || '';
+  const achadas = [
+    { valor: p?.creatinina, dia: p?.creatininaEm || '' },
+    ...(p?.labs || [])
+      .filter((l) => /^(cr|creat|creatinina)( serica)?$/.test(normalizar(l.nome)))
+      .filter((l) => !corte || (l.dia && l.dia >= corte))
+      .map((l) => ({ valor: l.valor, dia: l.dia || '' })),
+  ]
+    .map((x) => ({ valor: num(String(x.valor ?? '').replace(/\s*mg\s*\/\s*dl\s*$/i, '')), dia: x.dia }))
+    .filter((x) => x.valor >= 0.1 && x.valor <= 20)
+    .sort((a, b) => b.dia.localeCompare(a.dia));
+  return achadas[0] || null;
+}
+
+/** ClCr por Cockcroft-Gault (mL/min, peso real). null se faltar dado ou se não for adulto. */
+function clearanceCreatinina(p) {
+  const cr = creatininaAtual(p);
+  const idade = num(String(p?.idade ?? '').replace(/\s*anos?$/i, ''));
+  const peso = pesoKg(p);
+  if (!cr || !(idade >= 18 && idade <= 120) || !(peso > 0) || !['F', 'M'].includes(p?.sexo)) return null;
+  return { valor: Math.round((((140 - idade) * peso) / (72 * cr.valor)) * (p.sexo === 'F' ? 0.85 : 1)), creatinina: cr.valor, dia: cr.dia };
+}
+
+function textoClearance(c) {
+  return `ClCr ${c.valor} mL/min (creatinina ${String(c.creatinina).replace('.', ',')}${c.dia ? ` de ${fmtData(c.dia)}` : ''})`;
+}
+
+// Faixas em mL/min. Só avisa; a dose quem decide é o médico, conferindo a bula.
+const AJUSTE_RENAL = [
+  { termos: AINES, abaixo: 30, aviso: 'evitar anti-inflamatório' },
+  { termos: AINES, abaixo: 60, aviso: 'anti-inflamatório com cautela, pode piorar a função renal' },
+  { termos: ['enoxaparina', 'clexane', 'cutenox'], abaixo: 30, aviso: 'reduzir a dose ou considerar heparina não fracionada' },
+  { termos: ['tramadol', 'tramal'], abaixo: 30, aviso: 'aumentar o intervalo e reduzir a dose diária' },
+  { termos: ['morfina', 'dimorf'], abaixo: 30, aviso: 'risco de acúmulo; reduzir a dose ou trocar o opioide' },
+  { termos: ['ciprofloxacino', 'levofloxacino', 'cipro'], abaixo: 30, aviso: 'ajustar dose/intervalo' },
+  { termos: ['cefazolina', 'cefalexina', 'cefepime'], abaixo: 35, aviso: 'ajustar dose/intervalo' },
+  { termos: ['vancomicina', 'gentamicina', 'amicacina', 'meropenem', 'ertapenem', 'piperacilina', 'tazocin'], abaixo: 50, aviso: 'conferir ajuste de dose' },
+];
+
+const semSuspensos = (texto) => linhas(texto).filter((l) => !/suspen/.test(normalizar(l)));
+
+/** Anticoagulante de casa junto com enoxaparina/heparina (ou dois de casa). Linha com "suspenso" não conta. */
+function alertasAnticoagulante(rx) {
+  const ativos = (rx?.meds || []).filter((m) => !m.suspensa).map((m) => m.nome);
+  const nomes = [...ativos, ...semSuspensos(rx?.usoContinuo)];
+  const com = (termos) => nomes.filter((n) => termos.some((t) => contemPalavra(normMed(n), t)));
+  const casa = com(ANTICOAGULANTES_CASA);
+  const hospital = com(ANTICOAGULANTES_HOSPITAL);
+  if (!casa.length || (!hospital.length && casa.length < 2)) return [];
+  return [`Dois anticoagulantes juntos (${[...casa, ...hospital].join(' + ')}): risco de sangramento. Definir qual suspender.`];
+}
+
+/** Avisos de função renal para o que está prescrito. Vazio se não dá para calcular o ClCr. */
+function alertasRenais(p, rx) {
+  const c = clearanceCreatinina(p);
+  if (!c) return [];
+  const out = [];
+  for (const m of (rx?.meds || []).filter((x) => !x.suspensa && !/profilax/.test(normalizar(x.nome)) && !/indu/.test(normalizar(x.freq)))) {
+    const regra = AJUSTE_RENAL.find((r) => c.valor < r.abaixo && r.termos.some((t) => contemPalavra(normMed(m.nome), t)));
+    if (regra) out.push(`${m.nome}: ${regra.aviso}. ${textoClearance(c)}.`);
+  }
+  return out;
+}
+
 /* ---------------------- Revisão (sem IA: só aponta) ---------------------- */
 
 const CLASSE = [
-  ['analgesico-opioide', ['tramadol', 'morfina', 'codeina', 'fentanil', 'metadona', 'oxicodona']],
-  ['aine', ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'cetorolaco', 'nimesulida']],
-  ['antiemetico-dopaminergico', ['metoclopramida', 'bromoprida']],
-  ['anticoagulante', ['enoxaparina', 'heparina']],
-  ['ibp', ['omeprazol', 'pantoprazol', 'esomeprazol']],
-  ['cefalosporina', ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefepime']],
-  ['quinolona', ['ciprofloxacino', 'levofloxacino']],
+  ['analgesico-opioide', ['tramadol', 'tramal', 'morfina', 'dimorf', 'codeina', 'tylex', 'paco', 'fentanil', 'metadona', 'oxicodona']],
+  ['aine', [...AINES, 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia']],
+  ['antiemetico-dopaminergico', ['metoclopramida', 'plasil', 'bromoprida', 'digesan']],
+  ['anticoagulante', ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina']],
+  ['ibp', ['omeprazol', 'losec', 'pantoprazol', 'pantozol', 'esomeprazol', 'nexium']],
+  ['cefalosporina', ['cefazolina', 'kefazol', 'ceftriaxona', 'rocefin', 'cefalexina', 'keflex', 'cefepime']],
+  ['quinolona', ['ciprofloxacino', 'cipro', 'levofloxacino', 'levaquin', 'tavanic']],
 ];
 
-const ANALGESICOS = ['dipirona', 'paracetamol', 'cetoprofeno', 'tramadol', 'morfina', 'ibuprofeno', 'cetorolaco'];
-const ANTIEMETICOS = ['ondansetrona', 'metoclopramida', 'bromoprida'];
-const TEV = ['enoxaparina', 'heparina'];
+const ANALGESICOS = ['dipirona', 'novalgina', 'dorflex', 'paracetamol', 'tylenol', 'cetoprofeno', 'profenid', 'tramadol', 'tramal', 'morfina', 'dimorf', 'ibuprofeno', 'advil', 'alivium', 'diclofenaco', 'voltaren', 'cataflam', 'cetorolaco', 'toragesic', 'nimesulida', 'nisulid'];
+const ANTIEMETICOS = ['ondansetrona', 'vonau', 'nausedron', 'metoclopramida', 'plasil', 'bromoprida', 'digesan'];
+const TEV = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina'];
 
 const MULT_DIA = { '4/4h': 6, '6/6h': 4, '8/8h': 3, '12/12h': 2, '1x/dia': 1, '24/24h': 1 };
 
@@ -3374,6 +3805,8 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
 
   for (const a of alertasAlergia(p, rx)) add('alergia', a);
 
+  for (const a of alertasAnticoagulante(rx)) add('interacao', a);
+
   const vistos = new Map();
   for (const m of meds) {
     const f = farmaco(m);
@@ -3388,7 +3821,7 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
       const nomes = [...distintos].join(' + ');
       const msg =
         classe === 'anticoagulante'
-          ? `Enoxaparina e heparina juntas (${nomes}): usar apenas uma.`
+          ? `Anticoagulantes juntos (${nomes}): usar apenas um.`
           : `Duas drogas da mesma classe (${classe.replace(/-/g, ' ')}): ${nomes}.`;
       add('duplicidade', msg);
     }
@@ -3412,7 +3845,7 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
       add('dose', `Metoclopramida acima de 10 mg/dose: ${linhaMed(m)}.`);
     if (contemPalavra(n, 'cefazolina') && /indu/.test(normalizar(m.freq)) && Number.isFinite(peso) && peso >= 120 && mg !== null && mg < 3000)
       add('dose', `Cefazolina profilaxia: paciente com ${peso} kg, usar 3 g (≥ 120 kg).`);
-    if (contemPalavra(n, 'enoxaparina') && Number.isFinite(peso) && (peso < 50 || peso > 120))
+    if (['enoxaparina', 'clexane', 'cutenox'].some((t) => contemPalavra(n, t)) && Number.isFinite(peso) && (peso < 50 || peso > 120))
       add('ajuste', `Enoxaparina 40 mg com peso ${peso} kg: considerar ajuste por peso.`);
     const dAtb = diaATB(m, hoje);
     if (dAtb !== null && dAtb >= 7) {
@@ -3421,19 +3854,20 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
   }
 
   const renais = meds.filter((m) =>
-    ['enoxaparina', 'cetoprofeno', 'ciprofloxacino', 'morfina', 'tramadol', 'cefazolina'].some((t) =>
+    ['enoxaparina', 'clexane', 'cutenox', ...AINES, 'ciprofloxacino', 'cipro', 'morfina', 'dimorf', 'tramadol', 'tramal', 'cefazolina', 'kefazol'].some((t) =>
       contemPalavra(normMed(m.nome), t),
     ),
   );
-  if (renais.length)
+  for (const a of alertasRenais(p, rx)) add('ajuste', a);
+  if (renais.length && !clearanceCreatinina(p))
     add('ajuste', `Conferir função renal (creatinina/ClCr) para: ${[...new Set(renais.map(farmaco))].join(', ')}.`);
   if (!Number.isFinite(peso) && meds.length) add('ajuste', 'Peso não informado: necessário para ajuste de doses.');
 
-  if (tem(meds, ['tramadol']) && tem(meds, ['ondansetrona']))
+  if (tem(meds, ['tramadol', 'tramal']) && tem(meds, ['ondansetrona', 'vonau', 'nausedron']))
     add('interacao', 'Tramadol + ondansetrona: pode reduzir a analgesia; risco de síndrome serotoninérgica.');
-  if (tem(meds, ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'cetorolaco']) && tem(meds, TEV))
+  if (tem(meds, AINES) && tem(meds, TEV))
     add('interacao', 'AINE + anticoagulante: maior risco de sangramento.');
-  if (tem(meds, ['ciprofloxacino', 'levofloxacino']) && tem(meds, ['ondansetrona']))
+  if (tem(meds, ['ciprofloxacino', 'cipro', 'levofloxacino', 'levaquin', 'tavanic']) && tem(meds, ['ondansetrona', 'vonau', 'nausedron']))
     add('interacao', 'Quinolona + ondansetrona: risco de prolongamento do QT.');
 
   const operado = calcDPO(p.dataCirurgia, hoje) !== null;
@@ -3464,7 +3898,7 @@ const ROTULO_REVISAO = __exp.ROTULO_REVISAO = {
   faltando: 'FALTANDO NO PÓS-OP',
 };
 
-__exp.DIETAS = DIETAS; __exp.CUIDADOS = CUIDADOS; __exp.CATEGORIAS_MED = CATEGORIAS_MED; __exp.ATALHOS = ATALHOS; __exp.PACOTES_CIRURGIA = PACOTES_CIRURGIA; __exp.HORARIOS = HORARIOS; __exp.ROTULO_REVISAO = ROTULO_REVISAO; __exp.med = med; __exp.buscarAtalhos = buscarAtalhos; __exp.ehAntibioticoTerapeutico = ehAntibioticoTerapeutico; __exp.diaATB = diaATB; __exp.prescricaoVazia = prescricaoVazia; __exp.prescricaoPre = prescricaoPre; __exp.prescricaoPos = prescricaoPos; __exp.substituirAlergiasRx = substituirAlergiasRx; __exp.prescricaoPacote = prescricaoPacote; __exp.linhaMed = linhaMed; __exp.recomendacoes = recomendacoes; __exp.textoPrescricao = textoPrescricao; __exp.diferencasPrescricao = diferencasPrescricao; __exp.checarAlergia = checarAlergia; __exp.descreverAlergia = descreverAlergia; __exp.alertasAlergia = alertasAlergia; __exp.alertasAlergiaTexto = alertasAlergiaTexto; __exp.horariosSugeridos = horariosSugeridos; __exp.quebrarDose = quebrarDose; __exp.camposTasy = camposTasy; __exp.itensTasy = itensTasy; __exp.revisarPrescricao = revisarPrescricao;
+__exp.DIETAS = DIETAS; __exp.CUIDADOS = CUIDADOS; __exp.CATEGORIAS_MED = CATEGORIAS_MED; __exp.ATALHOS = ATALHOS; __exp.PACOTES_CIRURGIA = PACOTES_CIRURGIA; __exp.HORARIOS = HORARIOS; __exp.ROTULO_REVISAO = ROTULO_REVISAO; __exp.med = med; __exp.buscarAtalhos = buscarAtalhos; __exp.ehAntibioticoTerapeutico = ehAntibioticoTerapeutico; __exp.diaATB = diaATB; __exp.prescricaoVazia = prescricaoVazia; __exp.prescricaoPre = prescricaoPre; __exp.prescricaoPos = prescricaoPos; __exp.substituirAlergiasRx = substituirAlergiasRx; __exp.prescricaoPacote = prescricaoPacote; __exp.linhaMed = linhaMed; __exp.recomendacoes = recomendacoes; __exp.textoPrescricao = textoPrescricao; __exp.diferencasPrescricao = diferencasPrescricao; __exp.checarAlergia = checarAlergia; __exp.descreverAlergia = descreverAlergia; __exp.alertasAlergia = alertasAlergia; __exp.alertasAlergiaTexto = alertasAlergiaTexto; __exp.horariosSugeridos = horariosSugeridos; __exp.quebrarDose = quebrarDose; __exp.camposTasy = camposTasy; __exp.itensTasy = itensTasy; __exp.creatininaAtual = creatininaAtual; __exp.clearanceCreatinina = clearanceCreatinina; __exp.textoClearance = textoClearance; __exp.alertasAnticoagulante = alertasAnticoagulante; __exp.alertasRenais = alertasRenais; __exp.revisarPrescricao = revisarPrescricao;
 });
 
 __def('js/core/seed.js', (__exp, __req) => {
@@ -3570,11 +4004,206 @@ function semear(estado, agora = new Date()) {
 __exp.semear = semear;
 });
 
+__def('js/core/encaminhamento.js', (__exp, __req) => {
+const { ASSINATURA, MEDICO, enderecoLocal } = __req('js/core/config.js');
+const { fmtData, hojeISO, idadeSexo, linhas, paraTasy, ph, textoAlergias, textoDPO } = __req('js/core/util.js');
+
+/** As 55 especialidades médicas reconhecidas pelo CFM. */
+const ESPECIALIDADES_CFM = __exp.ESPECIALIDADES_CFM = [
+  'Acupuntura',
+  'Alergia e Imunologia',
+  'Anestesiologia',
+  'Angiologia',
+  'Cardiologia',
+  'Cirurgia Cardiovascular',
+  'Cirurgia da Mão',
+  'Cirurgia de Cabeça e Pescoço',
+  'Cirurgia do Aparelho Digestivo',
+  'Cirurgia Geral',
+  'Cirurgia Oncológica',
+  'Cirurgia Pediátrica',
+  'Cirurgia Plástica',
+  'Cirurgia Torácica',
+  'Cirurgia Vascular',
+  'Clínica Médica',
+  'Coloproctologia',
+  'Dermatologia',
+  'Endocrinologia e Metabologia',
+  'Endoscopia',
+  'Gastroenterologia',
+  'Genética Médica',
+  'Geriatria',
+  'Ginecologia e Obstetrícia',
+  'Hematologia e Hemoterapia',
+  'Homeopatia',
+  'Infectologia',
+  'Mastologia',
+  'Medicina de Emergência',
+  'Medicina de Família e Comunidade',
+  'Medicina do Trabalho',
+  'Medicina de Tráfego',
+  'Medicina Esportiva',
+  'Medicina Física e Reabilitação',
+  'Medicina Intensiva',
+  'Medicina Legal e Perícia Médica',
+  'Medicina Nuclear',
+  'Medicina Preventiva e Social',
+  'Nefrologia',
+  'Neurocirurgia',
+  'Neurologia',
+  'Nutrologia',
+  'Oftalmologia',
+  'Oncologia Clínica',
+  'Ortopedia e Traumatologia',
+  'Otorrinolaringologia',
+  'Patologia',
+  'Patologia Clínica/Medicina Laboratorial',
+  'Pediatria',
+  'Pneumologia',
+  'Psiquiatria',
+  'Radiologia e Diagnóstico por Imagem',
+  'Radioterapia',
+  'Reumatologia',
+  'Urologia',
+];
+
+const OUTROS_SERVICOS = __exp.OUTROS_SERVICOS = [
+  'Fisioterapia',
+  'Nutrição',
+  'Psicologia',
+  'Fonoaudiologia',
+  'Estomaterapia',
+  'Serviço Social',
+  'Bucomaxilofacial',
+  'UBS / Contrarreferência',
+  'Outra',
+];
+
+const TIPOS = __exp.TIPOS = ['Ambulatorial', 'Interconsulta hospitalar', 'Urgência', 'Transferência', 'Contrarreferência'];
+const PRIORIDADES = __exp.PRIORIDADES = ['Eletivo', 'Prioritário', 'Urgente'];
+const OBJETIVOS = __exp.OBJETIVOS = [
+  'Avaliação e conduta',
+  'Risco cirúrgico pré-operatório',
+  'Parecer',
+  'Acompanhamento conjunto',
+  'Seguimento após alta',
+  'Exame/procedimento',
+];
+
+function objetivoPadrao(especialidade) {
+  return especialidade === 'Cardiologia' ? 'Risco cirúrgico pré-operatório' : 'Avaliação e conduta';
+}
+
+function encaminhamentoVazio() {
+  return {
+    modo: 'ambulatorial',
+    especialidade: 'Cardiologia',
+    outra: '',
+    tipo: TIPOS[0],
+    prioridade: PRIORIDADES[0],
+    objetivo: objetivoPadrao('Cardiologia'),
+    motivo: '',
+    cid: '',
+    exames: '',
+    pedido: '',
+    texto: '',
+  };
+}
+
+function nomeEspecialidade(enc) {
+  if (enc.especialidade === 'Outra') return ph(enc.outra, 'especialidade / serviço');
+  return enc.especialidade || '<especialidade>';
+}
+
+function montarParecer(p, enc, { hoje = hojeISO(), local = 'HP' } = {}) {
+  const dpo = textoDPO(p, hoje);
+  const uso = linhas(p.prescricao?.usoContinuo);
+  const out = [
+    enderecoLocal(local),
+    '',
+    `SOLICITAÇÃO DE PARECER HOSPITALAR - ${nomeEspecialidade(enc).toUpperCase()}`,
+    `Data: ${fmtData(hoje)} - Prioridade: ${String(enc.prioridade || 'Prioritário').toUpperCase()}`,
+    '',
+    `Paciente: ${ph(p.nome, 'nome')} | ${idadeSexo(p) || '<idade, sexo>'} | Leito ${ph(p.leito, 'x')}`,
+    `Diagnóstico: ${ph(p.diagnostico, 'diagnóstico')}`,
+  ];
+  if (dpo) out.push(`Cirurgia / DPO: ${dpo}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}`);
+  out.push(
+    `Comorbidades: ${ph(p.comorbidades, 'comorbidades')}`,
+    `Alergias: ${textoAlergias(p.alergias)}`,
+    `Em uso: ${uso.length ? uso.join('; ') : '<medicações em uso>'}`,
+    '',
+    `Quadro resumido / motivo do parecer: ${ph(enc.motivo, 'motivo')}`,
+  );
+  if ((enc.cid || '').trim()) out.push(`CID-10: ${enc.cid.trim().toUpperCase()}`);
+  out.push(
+    `Exames relevantes: ${ph(enc.exames, 'exames relevantes')}`,
+    `Dúvida / solicitação pontual: ${ph(enc.pedido, 'pedido ao colega')}`,
+    '',
+    'Agradeço a avaliação conjunta e coloco-me à disposição.',
+    '',
+    `${MEDICO.cidade}, ${fmtData(hoje)}`,
+    '',
+    '__________________________________',
+    ASSINATURA,
+    MEDICO.especialidade,
+  );
+  return paraTasy(out.join('\n'), { markdown: false });
+}
+
+function montarEncaminhamento(p, enc, { hoje = hojeISO(), local = 'HP' } = {}) {
+  if (enc?.modo === 'parecer') return montarParecer(p, enc, { hoje, local });
+  const dpo = textoDPO(p, hoje);
+  const uso = linhas(p.prescricao?.usoContinuo);
+  const ident = [ph(p.nome, 'nome'), idadeSexo(p) || '<idade, sexo>'];
+  if ((p.leito || '').trim()) ident.push(`leito ${p.leito.trim()}`);
+  const out = [
+    enderecoLocal(local),
+    '',
+    `ENCAMINHAMENTO - ${String(enc.tipo || '<tipo>').toUpperCase()}`,
+    `Data: ${fmtData(hoje)} - Prioridade: ${String(enc.prioridade || '<prioridade>').toUpperCase()}`,
+    '',
+    `Ao(À) colega de ${nomeEspecialidade(enc)}`,
+    '',
+    'Prezado(a) colega,',
+    '',
+    `Encaminho o(a) paciente ${ident.join(', ')}.`,
+    `Diagnóstico: ${ph(p.diagnostico, 'diagnóstico')}`,
+  ];
+  if (dpo) out.push(`Cirurgia: ${dpo}${p.dataCirurgia ? ` (realizada em ${fmtData(p.dataCirurgia)})` : ''}`);
+  out.push(
+    `Comorbidades: ${ph(p.comorbidades, 'comorbidades')}`,
+    `Alergias: ${textoAlergias(p.alergias)}`,
+    `Uso contínuo: ${uso.length ? uso.join('; ') : '<medicações de uso contínuo>'}`,
+    '',
+    `Motivo do encaminhamento: ${ph(enc.motivo, 'motivo')}`,
+  );
+  if ((enc.cid || '').trim()) out.push(`CID-10: ${enc.cid.trim().toUpperCase()}`);
+  out.push(
+    `Exames relevantes: ${ph(enc.exames, 'exames relevantes')}`,
+    `Objetivo: ${enc.objetivo || '<objetivo>'}`,
+    `Solicitação: ${ph(enc.pedido, 'pedido ao colega')}`,
+    '',
+    'Agradeço a atenção e coloco-me à disposição.',
+    '',
+    `${MEDICO.cidade}, ${fmtData(hoje)}`,
+    '',
+    '__________________________________',
+    ASSINATURA,
+    MEDICO.especialidade,
+  );
+  return paraTasy(out.join('\n'), { markdown: false });
+}
+
+__exp.ESPECIALIDADES_CFM = ESPECIALIDADES_CFM; __exp.OUTROS_SERVICOS = OUTROS_SERVICOS; __exp.TIPOS = TIPOS; __exp.PRIORIDADES = PRIORIDADES; __exp.OBJETIVOS = OBJETIVOS; __exp.objetivoPadrao = objetivoPadrao; __exp.encaminhamentoVazio = encaminhamentoVazio; __exp.nomeEspecialidade = nomeEspecialidade; __exp.montarParecer = montarParecer; __exp.montarEncaminhamento = montarEncaminhamento;
+});
+
 __def('js/core/dias.js', (__exp, __req) => {
 const { CAMPOS_EVOLUCAO_SALVOS, entradaEvolucao, montarEvolucao, rascunhoEvolucao } = __req('js/core/evolucao.js');
+const { montarEncaminhamento } = __req('js/core/encaminhamento.js');
 const { prescricaoPre, textoPrescricao } = __req('js/core/prescricao.js');
-const { adicionarHistorico } = __req('js/core/store.js');
-const { diasEntre, fmtData, validaISO } = __req('js/core/util.js');
+const { adicionarHistorico, ultimoDoTipo } = __req('js/core/store.js');
+const { canonico, diasEntre, fmtData, hojeISO, somarDias, validaISO } = __req('js/core/util.js');
 
 /** Data escolhida para preparar; expira quando o dia real muda e nunca é hoje ou passado. */
 function dataTrabalhoValida(config, hojeReal) {
@@ -3595,6 +4224,20 @@ function evolucaoSalva(estado, pacienteId, dia) {
   return { ...Object.fromEntries(campos), dia, texto: h.texto || '' };
 }
 
+/** Evolução escrita e nunca salva (ou mudada depois de salva) vai para o histórico em vez de sumir. */
+function arquivarEvolucao(estado, p, ev, dia = ev?.dia) {
+  if (!ev?.mexido || !ev.dia) return;
+  const nova = entradaEvolucao(p, ev);
+  const campos = (meta) => canonico(Object.fromEntries(CAMPOS_EVOLUCAO_SALVOS.map((c) => [c, meta?.[c]])));
+  const salvas = estado.historico.filter((h) => h.pacienteId === p.id && h.tipo === 'evolucao' && h.dia === ev.dia);
+  // Compara os campos, não o texto montado: ele muda quando o leito ou a cirurgia mudam no cadastro.
+  const jaEsta = salvas.some((h) => String(h.texto || '').trim() === nova.texto || (!ev.texto && campos(h.meta) === campos(nova.meta)));
+  if (jaEsta) return;
+  adicionarHistorico(estado, { ...nova, dia, titulo: salvas.length ? 'Evolução (alterações não salvas)' : 'Evolução (rascunho não salvo)' });
+}
+
+const conteudoRx = (rx) => canonico({ ...rx, dia: undefined, lancados: undefined });
+
 /**
  * Deixa p.evolucao e p.prescricao como os rascunhos de `dia`, guardando os de outros dias em
  * p.rascunhos. Devolve true se algo mudou (para a UI gravar).
@@ -3610,10 +4253,7 @@ function abrirDia(estado, p, dia, hojeReal) {
   if (p.evolucao?.dia !== dia) {
     const atual = p.evolucao;
     if (atual?.dia && atual.dia >= hojeReal) evs[atual.dia] = atual;
-    else if (atual?.mexido && !estado.historico.some((h) => h.pacienteId === p.id && h.tipo === 'evolucao' && h.dia === atual.dia)) {
-      // O dia virou com a evolução escrita e não salva: guarda no histórico em vez de descartar.
-      adicionarHistorico(estado, { ...entradaEvolucao(p, atual), titulo: 'Evolução (rascunho não salvo)' });
-    }
+    else arquivarEvolucao(estado, p, atual);
     const novo = evs[dia] ?? evolucaoSalva(estado, p.id, dia);
     delete evs[dia];
     if (atual || novo) mudou = true;
@@ -3629,7 +4269,10 @@ function abrirDia(estado, p, dia, hojeReal) {
       mudou = true;
     }
     if (rx.dia !== dia) {
-      rxs[rx.dia] = rx;
+      // Só espiou o dia futuro: não guarda a cópia. Guardada, ela traria de volta o que for suspenso hoje.
+      const anterior = rxs[Object.keys(rxs).filter((d) => d < rx.dia).sort().at(-1)];
+      const salva = estado.historico.some((h) => h.pacienteId === p.id && h.tipo === 'prescricao' && h.dia === rx.dia);
+      if (!(rx.dia > hojeReal && anterior && !salva && conteudoRx(rx) === conteudoRx(anterior))) rxs[rx.dia] = rx;
       let novo = rxs[dia];
       if (!novo) {
         const dias = Object.keys(rxs).sort();
@@ -3645,6 +4288,7 @@ function abrirDia(estado, p, dia, hojeReal) {
   for (const gaveta of [evs, rxs]) {
     for (const d of Object.keys(gaveta)) {
       if (d < hojeReal) {
+        if (gaveta === evs) arquivarEvolucao(estado, p, evs[d]);
         delete gaveta[d];
         mudou = true;
       }
@@ -3657,6 +4301,68 @@ function abrirDia(estado, p, dia, hojeReal) {
   return mudou;
 }
 
+/**
+ * Começa outra internação do mesmo paciente: data nova, prescrição volta ao pré-operatório (uso contínuo fica)
+ * e, se for outro problema, diagnóstico e cirurgia saem do cabeçalho. O que havia vai para o histórico.
+ */
+function novaInternacao(estado, p, { dia, outroProblema = false }, hojeReal) {
+  const diaAlta = p.altaEm ? hojeISO(new Date(p.altaEm)) : hojeReal;
+  // Nunca na data de hoje: senão o paciente apareceria como já evoluído e prescrito.
+  const diaAnterior = diaAlta < hojeReal ? diaAlta : somarDias(hojeReal, -1);
+  // Antes de trocar diagnóstico e cirurgia: o texto tem de sair com os dados daquela internação.
+  if (p.evolucao?.dia < hojeReal) {
+    arquivarEvolucao(estado, p, p.evolucao);
+    p.evolucao = null;
+  }
+  for (const [d, ev] of Object.entries(p.rascunhos?.evolucao || {})) arquivarEvolucao(estado, p, ev, d < hojeReal ? d : diaAnterior);
+  const enc = p.encaminhamento;
+  if (enc && (enc.texto || enc.motivo || enc.exames || enc.pedido)) {
+    const texto = enc.texto || montarEncaminhamento(p, enc, { hoje: diaAnterior, local: estado.config?.local });
+    if (!estado.historico.some((h) => h.pacienteId === p.id && h.tipo === 'encaminhamento' && h.texto === texto))
+      adicionarHistorico(estado, { pacienteId: p.id, pacienteNome: p.nome, tipo: 'encaminhamento', dia: diaAnterior, titulo: 'Encaminhamento da internação anterior', texto });
+  }
+  const rx = p.prescricao;
+  if (rx?.meds?.length) {
+    const salva = ultimoDoTipo(estado, p.id, 'prescricao')?.meta?.rx;
+    const resumo = (r) => JSON.stringify([r?.dieta, r?.hidratacao, r?.usoContinuo, r?.cuidados, r?.outrosCuidados, (r?.meds || []).map((m) => ({ ...m, id: '' }))]);
+    if (resumo(salva) !== resumo(rx))
+      adicionarHistorico(estado, {
+        pacienteId: p.id,
+        pacienteNome: p.nome,
+        tipo: 'prescricao',
+        dia: diaAnterior,
+        titulo: 'Prescrição da internação anterior',
+        texto: textoPrescricao(p, rx, diaAlta),
+        meta: { rx: structuredClone(rx) },
+      });
+  }
+  const cirurgia = p.cirurgia ? `${p.cirurgia}${p.dataCirurgia ? ` em ${fmtData(p.dataCirurgia)}` : ''}` : '';
+  const anterior = [p.diagnostico, cirurgia].filter(Boolean).join('; ');
+  adicionarHistorico(estado, {
+    pacienteId: p.id,
+    pacienteNome: p.nome,
+    tipo: 'alta',
+    titulo: 'Nova internação',
+    texto: [
+      `NOVA INTERNAÇÃO - ${fmtData(dia)}`,
+      p.nome,
+      `Internação anterior: ${p.dataInternacao ? fmtData(p.dataInternacao) : '<data>'} a ${fmtData(diaAlta)}${anterior ? ` - ${anterior}` : ''}`,
+    ].join('\n'),
+  });
+  Object.assign(p, {
+    status: 'ativo',
+    altaEm: null,
+    altaPrevista: '',
+    dataInternacao: dia,
+    creatinina: '',
+    creatininaEm: '',
+    encaminhamento: null,
+    prescricao: { ...prescricaoPre(rx || undefined), dia: hojeReal },
+    ...(outroProblema ? { diagnostico: '', cirurgia: '', dataCirurgia: '' } : {}),
+  });
+  p.rascunhos = { evolucao: {}, prescricao: {}, aberto: hojeReal };
+}
+
 /** Evolução + prescrição do dia, prontas para colar no Tasy ("Copiar tudo"), já com os rascunhos daquele dia. */
 function textoDoDia(estado, p, dia, hojeReal) {
   const mudou = abrirDia(estado, p, dia, hojeReal);
@@ -3665,7 +4371,7 @@ function textoDoDia(estado, p, dia, hojeReal) {
   return { texto: `${evolucao}\n\n${textoPrescricao(p, p.prescricao || prescricaoPre(), dia)}`, mudou };
 }
 
-__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.abrirDia = abrirDia; __exp.textoDoDia = textoDoDia;
+__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.abrirDia = abrirDia; __exp.novaInternacao = novaInternacao; __exp.textoDoDia = textoDoDia;
 });
 
 __def('js/ui/app.js', (__exp, __req) => {
@@ -3702,6 +4408,13 @@ const app = __exp.app = {
   },
   salvar() {
     this.store.salvar();
+  },
+  /** Resposta que demorou (IA): redesenha só se o médico ainda estiver nessa tela desse paciente. */
+  redesenharSe(pacienteId, aba) {
+    const r = this.rota;
+    const aqui = r.tela === 'paciente' && r.id === pacienteId && r.aba === aba;
+    if (aqui) this.render();
+    return aqui;
   },
   navegar(hash) {
     if (location.hash === hash) this.render();
@@ -4243,25 +4956,47 @@ function extrairUsoContinuo(texto) {
     .join('\n');
 }
 
+/** Peso: vale o que está escrito como "peso"; sem rótulo, ignora quilos perdidos ou ganhos. */
+function extrairPeso(t) {
+  const rotulado = pega(/\bpeso\b(?:\s+(?:atual|estimado|aferido|aproximado|de))*\s*[:=-]?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:kg|quilos?)\b/i, t);
+  if (rotulado) return rotulado;
+  for (const m of t.matchAll(/(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*kg\b/gi)) {
+    if (!/(?:perd|ganh|emagre|engord|reduz|aument)[^\n.;]*$/i.test(t.slice(Math.max(0, m.index - 40), m.index))) return m[1];
+  }
+  return '';
+}
+
+/** Idade: pula "há 40 anos" e "tabagista por 40 anos". */
+function extrairIdade(t) {
+  for (const m of t.matchAll(/(?<!\d)(\d{1,3})\s*anos\b(?!\s*(?:atr[áa]s|de\s+(?:tabag|etilis|evolu|doen)))/gi)) {
+    if (!/\b(?:h[áa]|por|durante|faz|dos|aos)\s+(?:cerca de |mais de |aproximadamente )?$/i.test(t.slice(Math.max(0, m.index - 30), m.index))) return m[1];
+  }
+  return '';
+}
+
 /** Dados para o cabeçalho encontrados no texto (só o que está escrito; nada é deduzido). */
 function extrairCabecalho(texto) {
   const t = String(texto ?? '');
   const out = {};
-  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b\d{1,3}\s*anos\b|$))/i, t);
+  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b(?:leito|idade|sexo|dn|prontu[áa]rio)\b|\b\d{1,3}\s*anos\b|$))/i, t);
   out.leito = pega(/\bleito\s*(?:n[ºo°]\.?|:)?\s*([A-Za-z]?\d+[A-Za-z0-9-]*)/i, t);
-  out.idade = pega(/\b(\d{1,3})\s*anos\b/i, t);
+  out.idade = extrairIdade(t);
   const sexo = t.match(/\b(masculin[oa]|feminin[oa]|sexo\s*:?\s*[MF])\b/i);
   if (sexo) out.sexo = /f/i.test(sexo[1].replace(/sexo\s*:?\s*/i, '').charAt(0)) ? 'F' : 'M';
-  out.peso = pega(/\b(?:peso\s*:?\s*)?(\d{2,3}(?:[.,]\d)?)\s*kg\b/i, t);
+  out.peso = extrairPeso(t);
   out.diagnostico = pega(/\b(?:hd|diagn[oó]stico|hip[oó]tese diagn[oó]stica)\s*:\s*([^\n;]+)/i, t);
   out.cirurgia = pega(/\b(?:submetid[oa] a|cirurgia realizada\s*:|cirurgia\s*:)\s*([^\n;.]+)/i, t);
-  const data = t.match(/\b(?:cirurgia|operad[oa]|submetid[oa])[^\n]*?\b(\d{2})\/(\d{2})\/(\d{4})\b/i);
+  // A data já vai no campo próprio.
+  if (out.cirurgia) out.cirurgia = out.cirurgia.replace(/\s*[-,(]?\s*\b(?:em|no dia|dia|na data de)\s+\d{1,2}(?:[/.].*)?$/i, '');
+  // "CIRURGIA GERAL - 18/12/2026" é o título do documento, não a data da operação; e a data tem de estar na mesma frase.
+  const data = t.match(/\b(?:cirurgia(?!\s+geral\b)|operad[oa]|submetid[oa])[^\n.;]*?\b(\d{2})[/.](\d{2})[/.](\d{4})\b/i);
   if (data) out.dataCirurgia = `${data[3]}-${data[2]}-${data[1]}`;
   out.alergias = extrairAlergias(t);
   const comorb = [];
   for (const tr of trechos(t)) if (classificarTrecho(tr) === 'comorbidades') comorb.push(tr.replace(/^comorbidades?\s*:\s*/i, ''));
   out.comorbidades = comorb.join(', ');
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
+  // "<comorbidades>" é campo em branco de um modelo, não dado.
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v && !/<[^<>\n]+>/.test(v)));
 }
 
 /** Organização sem IA: separa o texto por seções usando palavras-chave. */
@@ -4582,15 +5317,15 @@ __exp.h = h; __exp.anexar = anexar; __exp.icone = icone; __exp.botao = botao; __
 });
 
 __def('js/ui/cabecalho.js', (__exp, __req) => {
-const { textoDoDia } = __req('js/core/dias.js');
-const { labsTendencia } = __req('js/core/evolucao.js');
+const { novaInternacao, textoDoDia } = __req('js/core/dias.js');
+const { identificacaoAntiga, labsTendencia } = __req('js/core/evolucao.js');
 const { CIRURGIAS_ALTA, gerarRascunhoAlta } = __req('js/core/modelos.js');
-const { alertasAlergia, alertasAlergiaTexto, diaATB, ehAntibioticoTerapeutico, prescricaoPre } = __req('js/core/prescricao.js');
+const { alertasAlergia, alertasAlergiaTexto, alertasAnticoagulante, clearanceCreatinina, diaATB, ehAntibioticoTerapeutico, prescricaoPre, textoClearance } = __req('js/core/prescricao.js');
 const { importarTextoTasy } = __req('js/core/resumo.js');
 const { adicionarHistorico, alertasClinicos, diasInternacao, evoluidoHoje, moverParaLixeira, novoPaciente, prescritoHoje, restaurarDaLixeira, ultimoDoTipo } = __req('js/core/store.js');
-const { calcDPO, fmtData, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } = __req('js/core/util.js');
+const { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
-const { botao, campo, confirmar, copiar, h, icone, imprimir, modal, toast } = __req('js/ui/dom.js');
+const { botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, toast } = __req('js/ui/dom.js');
 
 const CAMPOS = [
   ['nome', 'Nome', 'text', { required: true, autocomplete: 'off', classe: 'largo' }],
@@ -4598,6 +5333,7 @@ const CAMPOS = [
   ['idade', 'Idade', 'text', { inputmode: 'numeric', placeholder: 'anos' }],
   ['sexo', 'Sexo', 'select', {}],
   ['peso', 'Peso (kg)', 'text', { inputmode: 'decimal' }],
+  ['creatinina', 'Creatinina (mg/dL)', 'text', { inputmode: 'decimal', placeholder: 'ex.: 1,2' }],
   ['dataInternacao', 'Data da internação', 'date', {}],
   ['diagnostico', 'Diagnóstico', 'text', { classe: 'largo' }],
   ['cirurgia', 'Cirurgia realizada', 'text', { classe: 'largo' }],
@@ -4632,6 +5368,7 @@ async function abrirEdicaoPaciente(p, iniciais = null) {
   });
   if (!r) return null;
   const dados = Object.fromEntries(Object.entries(entradas).map(([k, el]) => [k, el.value.trim()]));
+  if (dados.creatinina !== (p?.creatinina || '')) dados.creatininaEm = dados.creatinina ? app.hojeReal() : '';
   if (p) {
     app.store.atualizarPaciente(p.id, dados);
     toast('Dados atualizados.');
@@ -4699,8 +5436,11 @@ async function copiarTudo(p) {
   const avisos = [];
   const alergias = alertasAlergia(p, p.prescricao || prescricaoPre());
   if (alergias.length) avisos.push(`Há medicação incompatível com a alergia cadastrada (${alergias.join('; ')}).`);
+  avisos.push(...alertasAnticoagulante(p.prescricao));
   if (!p.evolucao?.mexido && !evoluidoHoje(app.estado, p.id, app.hoje()))
     avisos.push(`A evolução de ${app.rotuloHoje()} ainda não foi feita: o texto é o padrão, com tudo normal.`);
+  const velha = identificacaoAntiga(p, p.evolucao, app.hoje());
+  if (velha) avisos.push(`A evolução foi escrita com dados antigos (${velha}). Corrija na aba Evolução.`);
   if (avisos.length && !(await confirmar({ titulo: 'Conferir antes de copiar', texto: avisos.join(' '), ok: 'Copiar assim mesmo', perigo: true }))) return;
   await copiar(texto, { aviso: 'Evolução + prescrição copiadas' });
 }
@@ -4809,20 +5549,63 @@ async function darAlta(p) {
 }
 
 async function reinternar(p) {
-  const ok = await confirmar({
+  const hoje = app.hojeReal();
+  // Alta de hoje costuma ser engano; alta de outro dia costuma ser internação nova.
+  let tipo = p.altaEm && hojeISO(new Date(p.altaEm)) === hoje ? 'mesma' : 'nova';
+  const dia = h('input', { type: 'date', value: hoje, max: hoje, id: 'reinternar-dia' });
+  const outro = h('input', { type: 'checkbox', id: 'reinternar-outro' });
+  const detalhes = h(
+    'div',
+    { class: 'pilha' },
+    campo('Data da nova internação', dia),
+    h('label', { class: 'check' }, outro, 'É outro problema: limpar diagnóstico e cirurgia'),
+    h('p', { class: 'dica' }, 'A prescrição volta ao pré-operatório, mantendo o uso contínuo. A anterior fica no Histórico.'),
+  );
+  const host = h('div');
+  const desenhar = () => {
+    detalhes.classList.toggle('ocultar', tipo === 'mesma');
+    host.replaceChildren(
+      escolhas(
+        [
+          { id: 'nova', rotulo: 'Nova internação' },
+          { id: 'mesma', rotulo: 'Desfazer a alta (mesma internação)' },
+        ],
+        tipo,
+        (v) => ((tipo = v), desenhar()),
+        { rotulo: 'Tipo de reinternação' },
+      ),
+    );
+  };
+  desenhar();
+  const validar = () => {
+    if (tipo === 'mesma' || (dia.value && dia.value <= hoje)) return true;
+    toast('Informe a data da internação (até hoje).', 'erro');
+    return false;
+  };
+  const ok = await modal({
     titulo: 'Reinternar',
-    texto: `Devolver "${p.nome || 'sem nome'}" à lista de pacientes internados?`,
-    ok: 'Reinternar',
+    corpo: h('div', { class: 'pilha' }, h('p', null, `Devolver "${p.nome || 'sem nome'}" à lista de pacientes internados?`), host, detalhes),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Reinternar', valor: true, classe: 'primario', submit: true, validar },
+    ],
   });
   if (!ok) return;
+  if (tipo === 'nova') {
+    novaInternacao(app.estado, p, { dia: dia.value, outroProblema: outro.checked }, hoje);
+    app.salvar();
+    toast('Nova internação aberta. Confira diagnóstico, peso e alergias.', 'ok', 5000);
+    app.abrirPaciente(p.id, 'resumo');
+    return;
+  }
   p.status = 'ativo';
   p.altaEm = null;
   adicionarHistorico(app.estado, {
     pacienteId: p.id,
     pacienteNome: p.nome,
     tipo: 'alta',
-    titulo: 'Reinternação',
-    texto: `REINTERNAÇÃO - ${fmtData(app.hoje())}\n${ph(p.nome, 'nome')}`,
+    titulo: 'Alta desfeita',
+    texto: `ALTA DESFEITA - ${fmtData(app.hoje())}\n${ph(p.nome, 'nome')}`,
   });
   app.salvar();
   toast('Paciente de volta à lista.');
@@ -4950,10 +5733,10 @@ function renderCabecalho(p) {
     );
   } else {
     botoes.append(
-      botao('Copiar tudo para o Tasy', {
+      botao('Copiar tudo', {
         icone: 'copiar',
         classe: 'pequeno primario',
-        titulo: 'Evolução do dia + prescrição',
+        titulo: 'Evolução do dia + prescrição, para colar no Tasy',
         onClick: () => copiarTudo(p),
       }),
       botao('Editar dados', {
@@ -4963,14 +5746,24 @@ function renderCabecalho(p) {
           if (await abrirEdicaoPaciente(p)) app.render();
         },
       }),
-      ativo
-        ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) })
-        : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
-      botao('Mover para a lixeira', { icone: 'lixo', classe: 'pequeno perigo', onClick: () => paraLixeira(p) }),
+      ativo ? '' : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
+      // Longe do "Copiar tudo", para não dar alta nem apagar sem querer no celular.
+      h(
+        'details',
+        { class: 'menu-mais' },
+        h('summary', { class: 'btn pequeno', title: 'Alta e lixeira', 'aria-label': 'Mais ações: alta e lixeira' }, '⋯', h('span', { class: 'so-computador' }, ' Mais')),
+        h(
+          'div',
+          { class: 'acoes' },
+          ativo ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) }) : null,
+          botao('Mover para a lixeira', { icone: 'lixo', classe: 'pequeno perigo', onClick: () => paraLixeira(p) }),
+        ),
+      ),
     );
   }
 
   const dih = diasInternacao(p, hoje);
+  const clcr = clearanceCreatinina(p);
   const clinicos = ativo ? alertasClinicos(p, hoje) : [];
   const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
   const atbs = (p.prescricao?.meds || [])
@@ -5047,6 +5840,7 @@ function renderCabecalho(p) {
       item('Cirurgia realizada', p.cirurgia ? `${p.cirurgia}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}` : '[não informado]'),
       item('Alergias', textoAlergias(p.alergias).replace('<alergias>', '[não informado]'), alergico ? 'alergia-texto' : ''),
       item('Comorbidades', p.comorbidades || '[não informado]'),
+      item('Função renal', clcr ? textoClearance(clcr) : '[falta creatinina, peso, idade ou sexo]'),
     ),
     extras,
   );
@@ -5427,7 +6221,7 @@ __def('js/ai.js', (__exp, __req) => {
  */
 const { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } = __req('js/core/config.js');
 const { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } = __req('js/core/resumo.js');
-const { calcDPO, idadeSexo, paraTasy, rotuloDPO, textoAlergias } = __req('js/core/util.js');
+const { calcDPO, idadeSexo, normalizar, paraTasy, rotuloDPO, textoAlergias } = __req('js/core/util.js');
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
@@ -5681,19 +6475,34 @@ function contexto(p, hoje) {
   return [
     `Idade/sexo: ${idadeSexo(p) || '[não informado]'}`,
     `Peso: ${p.peso ? `${p.peso} kg` : '[não informado]'}`,
-    `Diagnóstico: ${p.diagnostico || '[não informado]'}`,
-    `Cirurgia: ${p.cirurgia || '[não informado]'}${dpo !== null ? ` (${rotuloDPO(dpo)})` : ''}`,
+    `Diagnóstico: ${semNome(p.diagnostico || '[não informado]', p)}`,
+    `Cirurgia: ${semNome(p.cirurgia || '[não informado]', p)}${dpo !== null ? ` (${rotuloDPO(dpo)})` : ''}`,
     `Alergias: ${textoAlergias(p.alergias)}`,
-    `Comorbidades: ${p.comorbidades || '[não informado]'}`,
-    `Pendências abertas: ${(p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto).join('; ') || 'nenhuma'}`,
+    `Comorbidades: ${semNome(p.comorbidades || '[não informado]', p)}`,
+    `Pendências abertas: ${semNome((p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto).join('; ') || 'nenhuma', p)}`,
   ].join('\n');
 }
 
+const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
+
+/**
+ * Tira do texto o nome do paciente (inteiro ou em parte, com ou sem acento), CPF e telefone.
+ * Um sobrenome sozinho fica: pode ser palavra clínica ("Costa", "Rosa").
+ */
 function semNome(texto, p) {
-  const nome = (p?.nome || '').trim();
-  if (!nome) return texto;
-  const re = new RegExp(nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  return String(texto).replace(re, '<nome>');
+  const s = String(texto ?? '')
+    .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '<cpf>')
+    .replace(/(?:\(\d{2}\)\s*\d{4,5}|\b9\d{4})-\d{4}\b/g, '<telefone>');
+  const partes = normalizar(p?.nome)
+    .split(' ')
+    .filter((x) => x.length > 1 && !/^(?:d[aeo]s?|e)$/.test(x));
+  if (!partes.length) return s;
+  const parte = `(?:${partes.map((x) => [...x].map((c) => ACENTOS[c] || c).join('')).join('|')})`;
+  const fim = '(?![\\p{L}\\p{N}])';
+  const resto = `(?:[\\s.]+(?:(?:d[aeo]s?|e)\\s+)?${parte}${fim})`;
+  return s
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])${parte}${fim}${resto}${partes.length > 1 ? '+' : '*'}`, 'giu'), '<nome>')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])((?:d\\.|dona|sra?\\.?|senhora?|seu)\\s+)${parte}${fim}`, 'giu'), '$1<nome>');
 }
 
 const str = { type: 'string' };
@@ -5850,200 +6659,6 @@ async function melhorarEncaminhamento(config, p, enc, hoje) {
 __exp.provedorIA = provedorIA; __exp.chaveAtiva = chaveAtiva; __exp.iaConfigurada = iaConfigurada; __exp.imagemParaBloco = imagemParaBloco; __exp.semNome = semNome; __exp.organizarResumo = organizarResumo; __exp.transcreverEvolucao = transcreverEvolucao; __exp.checarEvolucao = checarEvolucao; __exp.revisarPrescricaoIA = revisarPrescricaoIA; __exp.melhorarEncaminhamento = melhorarEncaminhamento; __exp.ErroIA = ErroIA;
 });
 
-__def('js/core/encaminhamento.js', (__exp, __req) => {
-const { ASSINATURA, MEDICO, enderecoLocal } = __req('js/core/config.js');
-const { fmtData, hojeISO, idadeSexo, linhas, paraTasy, ph, textoAlergias, textoDPO } = __req('js/core/util.js');
-
-/** As 55 especialidades médicas reconhecidas pelo CFM. */
-const ESPECIALIDADES_CFM = __exp.ESPECIALIDADES_CFM = [
-  'Acupuntura',
-  'Alergia e Imunologia',
-  'Anestesiologia',
-  'Angiologia',
-  'Cardiologia',
-  'Cirurgia Cardiovascular',
-  'Cirurgia da Mão',
-  'Cirurgia de Cabeça e Pescoço',
-  'Cirurgia do Aparelho Digestivo',
-  'Cirurgia Geral',
-  'Cirurgia Oncológica',
-  'Cirurgia Pediátrica',
-  'Cirurgia Plástica',
-  'Cirurgia Torácica',
-  'Cirurgia Vascular',
-  'Clínica Médica',
-  'Coloproctologia',
-  'Dermatologia',
-  'Endocrinologia e Metabologia',
-  'Endoscopia',
-  'Gastroenterologia',
-  'Genética Médica',
-  'Geriatria',
-  'Ginecologia e Obstetrícia',
-  'Hematologia e Hemoterapia',
-  'Homeopatia',
-  'Infectologia',
-  'Mastologia',
-  'Medicina de Emergência',
-  'Medicina de Família e Comunidade',
-  'Medicina do Trabalho',
-  'Medicina de Tráfego',
-  'Medicina Esportiva',
-  'Medicina Física e Reabilitação',
-  'Medicina Intensiva',
-  'Medicina Legal e Perícia Médica',
-  'Medicina Nuclear',
-  'Medicina Preventiva e Social',
-  'Nefrologia',
-  'Neurocirurgia',
-  'Neurologia',
-  'Nutrologia',
-  'Oftalmologia',
-  'Oncologia Clínica',
-  'Ortopedia e Traumatologia',
-  'Otorrinolaringologia',
-  'Patologia',
-  'Patologia Clínica/Medicina Laboratorial',
-  'Pediatria',
-  'Pneumologia',
-  'Psiquiatria',
-  'Radiologia e Diagnóstico por Imagem',
-  'Radioterapia',
-  'Reumatologia',
-  'Urologia',
-];
-
-const OUTROS_SERVICOS = __exp.OUTROS_SERVICOS = [
-  'Fisioterapia',
-  'Nutrição',
-  'Psicologia',
-  'Fonoaudiologia',
-  'Estomaterapia',
-  'Serviço Social',
-  'Bucomaxilofacial',
-  'UBS / Contrarreferência',
-  'Outra',
-];
-
-const TIPOS = __exp.TIPOS = ['Ambulatorial', 'Interconsulta hospitalar', 'Urgência', 'Transferência', 'Contrarreferência'];
-const PRIORIDADES = __exp.PRIORIDADES = ['Eletivo', 'Prioritário', 'Urgente'];
-const OBJETIVOS = __exp.OBJETIVOS = [
-  'Avaliação e conduta',
-  'Risco cirúrgico pré-operatório',
-  'Parecer',
-  'Acompanhamento conjunto',
-  'Seguimento após alta',
-  'Exame/procedimento',
-];
-
-function objetivoPadrao(especialidade) {
-  return especialidade === 'Cardiologia' ? 'Risco cirúrgico pré-operatório' : 'Avaliação e conduta';
-}
-
-function encaminhamentoVazio() {
-  return {
-    modo: 'ambulatorial',
-    especialidade: 'Cardiologia',
-    outra: '',
-    tipo: TIPOS[0],
-    prioridade: PRIORIDADES[0],
-    objetivo: objetivoPadrao('Cardiologia'),
-    motivo: '',
-    cid: '',
-    exames: '',
-    pedido: '',
-    texto: '',
-  };
-}
-
-function nomeEspecialidade(enc) {
-  if (enc.especialidade === 'Outra') return ph(enc.outra, 'especialidade / serviço');
-  return enc.especialidade || '<especialidade>';
-}
-
-function montarParecer(p, enc, { hoje = hojeISO(), local = 'HP' } = {}) {
-  const dpo = textoDPO(p, hoje);
-  const uso = linhas(p.prescricao?.usoContinuo);
-  const out = [
-    enderecoLocal(local),
-    '',
-    `SOLICITAÇÃO DE PARECER HOSPITALAR - ${nomeEspecialidade(enc).toUpperCase()}`,
-    `Data: ${fmtData(hoje)} - Prioridade: ${String(enc.prioridade || 'Prioritário').toUpperCase()}`,
-    '',
-    `Paciente: ${ph(p.nome, 'nome')} | ${idadeSexo(p) || '<idade, sexo>'} | Leito ${ph(p.leito, 'x')}`,
-    `Diagnóstico: ${ph(p.diagnostico, 'diagnóstico')}`,
-  ];
-  if (dpo) out.push(`Cirurgia / DPO: ${dpo}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}`);
-  out.push(
-    `Comorbidades: ${ph(p.comorbidades, 'comorbidades')}`,
-    `Alergias: ${textoAlergias(p.alergias)}`,
-    `Em uso: ${uso.length ? uso.join('; ') : '<medicações em uso>'}`,
-    '',
-    `Quadro resumido / motivo do parecer: ${ph(enc.motivo, 'motivo')}`,
-  );
-  if ((enc.cid || '').trim()) out.push(`CID-10: ${enc.cid.trim().toUpperCase()}`);
-  out.push(
-    `Exames relevantes: ${ph(enc.exames, 'exames relevantes')}`,
-    `Dúvida / solicitação pontual: ${ph(enc.pedido, 'pedido ao colega')}`,
-    '',
-    'Agradeço a avaliação conjunta e coloco-me à disposição.',
-    '',
-    `${MEDICO.cidade}, ${fmtData(hoje)}`,
-    '',
-    '__________________________________',
-    ASSINATURA,
-    MEDICO.especialidade,
-  );
-  return paraTasy(out.join('\n'), { markdown: false });
-}
-
-function montarEncaminhamento(p, enc, { hoje = hojeISO(), local = 'HP' } = {}) {
-  if (enc?.modo === 'parecer') return montarParecer(p, enc, { hoje, local });
-  const dpo = textoDPO(p, hoje);
-  const uso = linhas(p.prescricao?.usoContinuo);
-  const ident = [ph(p.nome, 'nome'), idadeSexo(p) || '<idade, sexo>'];
-  if ((p.leito || '').trim()) ident.push(`leito ${p.leito.trim()}`);
-  const out = [
-    enderecoLocal(local),
-    '',
-    `ENCAMINHAMENTO - ${String(enc.tipo || '<tipo>').toUpperCase()}`,
-    `Data: ${fmtData(hoje)} - Prioridade: ${String(enc.prioridade || '<prioridade>').toUpperCase()}`,
-    '',
-    `Ao(À) colega de ${nomeEspecialidade(enc)}`,
-    '',
-    'Prezado(a) colega,',
-    '',
-    `Encaminho o(a) paciente ${ident.join(', ')}.`,
-    `Diagnóstico: ${ph(p.diagnostico, 'diagnóstico')}`,
-  ];
-  if (dpo) out.push(`Cirurgia: ${dpo}${p.dataCirurgia ? ` (realizada em ${fmtData(p.dataCirurgia)})` : ''}`);
-  out.push(
-    `Comorbidades: ${ph(p.comorbidades, 'comorbidades')}`,
-    `Alergias: ${textoAlergias(p.alergias)}`,
-    `Uso contínuo: ${uso.length ? uso.join('; ') : '<medicações de uso contínuo>'}`,
-    '',
-    `Motivo do encaminhamento: ${ph(enc.motivo, 'motivo')}`,
-  );
-  if ((enc.cid || '').trim()) out.push(`CID-10: ${enc.cid.trim().toUpperCase()}`);
-  out.push(
-    `Exames relevantes: ${ph(enc.exames, 'exames relevantes')}`,
-    `Objetivo: ${enc.objetivo || '<objetivo>'}`,
-    `Solicitação: ${ph(enc.pedido, 'pedido ao colega')}`,
-    '',
-    'Agradeço a atenção e coloco-me à disposição.',
-    '',
-    `${MEDICO.cidade}, ${fmtData(hoje)}`,
-    '',
-    '__________________________________',
-    ASSINATURA,
-    MEDICO.especialidade,
-  );
-  return paraTasy(out.join('\n'), { markdown: false });
-}
-
-__exp.ESPECIALIDADES_CFM = ESPECIALIDADES_CFM; __exp.OUTROS_SERVICOS = OUTROS_SERVICOS; __exp.TIPOS = TIPOS; __exp.PRIORIDADES = PRIORIDADES; __exp.OBJETIVOS = OBJETIVOS; __exp.objetivoPadrao = objetivoPadrao; __exp.encaminhamentoVazio = encaminhamentoVazio; __exp.nomeEspecialidade = nomeEspecialidade; __exp.montarParecer = montarParecer; __exp.montarEncaminhamento = montarEncaminhamento;
-});
-
 __def('js/ui/voz.js', (__exp, __req) => {
 const { h, icone, toast } = __req('js/ui/dom.js');
 
@@ -6119,13 +6734,14 @@ __def('js/ui/tab-encaminhamento.js', (__exp, __req) => {
 const { ErroIA, iaConfigurada, melhorarEncaminhamento } = __req('js/ai.js');
 const { ESPECIALIDADES_CFM, OBJETIVOS, OUTROS_SERVICOS, PRIORIDADES, TIPOS, encaminhamentoVazio, montarEncaminhamento, nomeEspecialidade, objetivoPadrao } = __req('js/core/encaminhamento.js');
 const { adicionarHistorico } = __req('js/core/store.js');
-const { fmtData } = __req('js/core/util.js');
+const { digital, fmtData } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
 const { anexar, autoAltura, botao, campo, copiar, escolhas, h, imprimir, ocupado, toast } = __req('js/ui/dom.js');
 const { botaoDitado } = __req('js/ui/voz.js');
 
 function renderEncaminhamento(alvo, p) {
-  p.encaminhamento = { ...encaminhamentoVazio(), ...(p.encaminhamento || {}) };
+  // No mesmo objeto: a IA que responde depois de trocar de aba ainda grava aqui.
+  p.encaminhamento = Object.assign(p.encaminhamento || {}, { ...encaminhamentoVazio(), ...p.encaminhamento });
   const enc = p.encaminhamento;
   const ctx = () => ({ hoje: app.hoje(), local: app.config.local });
 
@@ -6134,7 +6750,9 @@ function renderEncaminhamento(alvo, p) {
   const avisoAntigo =
     enc.texto && enc.textoDia !== app.hoje()
       ? h('div', { class: 'alerta ambar', id: 'encaminhamento-antigo' }, `Texto guardado de ${enc.textoDia ? fmtData(enc.textoDia) : 'outro dia'}: confira a data e os dados, ou toque em "Montar".`)
-      : null;
+      : enc.texto && enc.baseTexto && enc.baseTexto !== digital(montarEncaminhamento(p, enc, ctx()))
+        ? h('div', { class: 'alerta', role: 'alert', id: 'encaminhamento-antigo' }, 'Os dados do paciente mudaram depois que você editou este texto: confira, ou toque em "Montar".')
+        : null;
   const montar = () => {
     enc.texto = '';
     avisoAntigo?.remove();
@@ -6144,9 +6762,9 @@ function renderEncaminhamento(alvo, p) {
   };
   saida.value = enc.texto || montarEncaminhamento(p, enc, ctx());
   saida.addEventListener('input', () => {
+    if (!enc.texto) enc.baseTexto = digital(montarEncaminhamento(p, enc, ctx()));
     enc.texto = saida.value;
     enc.textoDia = app.hoje();
-    avisoAntigo?.remove();
     app.salvar();
   });
   const mudou = () => {
@@ -6231,9 +6849,9 @@ function renderEncaminhamento(alvo, p) {
         try {
           const r = await melhorarEncaminhamento(app.config, p, enc, app.hoje());
           Object.assign(enc, r, { texto: '' });
-          toast('Texto melhorado pela IA: revise antes de usar.');
           app.salvar();
-          app.render();
+          const aqui = app.redesenharSe(p.id, 'encaminhamento');
+          toast(`Encaminhamento ${aqui ? '' : `de ${p.nome || 'paciente sem nome'} `}melhorado pela IA: revise antes de usar.`, 'ok', 4500);
         } catch (e) {
           toast(e instanceof ErroIA ? e.message : 'Falha na IA.', 'erro', 4500);
         }
@@ -6313,11 +6931,11 @@ __exp.renderEncaminhamento = renderEncaminhamento;
 
 __def('js/ui/tab-evolucao.js', (__exp, __req) => {
 const { checarEvolucao, ErroIA, iaConfigurada, imagemParaBloco, transcreverEvolucao } = __req('js/ai.js');
-const { CAMPOS_EVOLUCAO, CONDUTAS_ALTA, PROCEDIMENTOS_EVOLUCAO, UTI_OPCOES, calcGlasgow, calcPAM, checarLocal, diferencasEvolucao, entradaEvolucao, escolhasPadrao, exameFisicoPadrao, montarEvolucao, opcaoValida, rascunhoEvolucao, utiPadrao } = __req('js/core/evolucao.js');
+const { CAMPOS_EVOLUCAO, CONDUTAS_ALTA, PROCEDIMENTOS_EVOLUCAO, UTI_OPCOES, calcGlasgow, calcPAM, checarLocal, diferencasEvolucao, entradaEvolucao, escolhasPadrao, exameFisicoPadrao, identificacaoAntiga, linhaIdentificacao, montarEvolucao, opcaoValida, rascunhoEvolucao, utiPadrao } = __req('js/core/evolucao.js');
 const { historicoDe, proximoPacienteVisita, salvarDiario, ultimoDoTipo } = __req('js/core/store.js');
 const { fmtData } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
-const { anexar, autoAltura, botao, campo, copiar, h, icone, ocupado, toast } = __req('js/ui/dom.js');
+const { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } = __req('js/ui/dom.js');
 const { botaoDitado } = __req('js/ui/voz.js');
 
 /** Rascunho do dia (novo dia = rascunho novo; "Repetir" traz as escolhas anteriores). */
@@ -6334,15 +6952,15 @@ function rascunho(p) {
     const v = atual.escolhas?.[c.chave];
     if (v === '' || opcaoValida(c.chave, v)) escolhas[c.chave] = v;
   }
-  p.evolucao = {
+  // No mesmo objeto: foto e IA que respondem depois de trocar de aba ainda gravam aqui.
+  return Object.assign(atual, {
     ...base,
     ...atual,
     escolhas,
     condutaAlta: Array.isArray(atual.condutaAlta) ? atual.condutaAlta : [],
     sinais: { ...base.sinais, ...atual.sinais },
     uti: { ...utiPadrao(), ...atual.uti },
-  };
-  return p.evolucao;
+  });
 }
 
 /** Botões de um toque estilo segmented control que atualizam aria-pressed no lugar. */
@@ -6403,11 +7021,53 @@ function renderEvolucao(alvo, p) {
   const aviso = h('div', { class: 'pilha' });
 
   const gerar = () => montarEvolucao(p, ev, { hoje, uti: ev.incluirUti ? ev.uti : null });
+  const identVelha = () => identificacaoAntiga(p, ev, hoje);
+  const atualizarIdentificacao = () => {
+    const nova = linhaIdentificacao(p, hoje);
+    ev.texto = ev.texto.replace(identVelha(), () => nova);
+    ev.identTexto = nova;
+    atualizarSaida({ manterManual: true });
+  };
   const atualizarAviso = () => {
     aviso.replaceChildren();
     if (ev.origem === 'foto') aviso.append(h('div', { class: 'alerta ambar' }, icone('camera'), 'Montada a partir da foto. Revise e complete o que estiver em FALTANDO.'));
     if (ev.origem === 'repetida') aviso.append(h('div', { class: 'alerta ambar' }, icone('repetir'), 'Recuperada da evolução anterior — confirme cada campo alterado hoje antes de salvar.'));
     if (ev.checar?.length) aviso.append(h('div', { class: 'alerta info' }, icone('ia'), 'CHECAR é sugestão: revise antes de salvar.'));
+    if (ev.textoManual && !ev.texto)
+      aviso.append(
+        h(
+          'div',
+          { class: 'alerta ambar', id: 'desfazer-evolucao' },
+          h('span', { style: { flex: '1' } }, 'O texto que você editou à mão foi refeito ao mudar um campo.'),
+          botao('Desfazer', {
+            icone: 'restaurar',
+            classe: 'pequeno',
+            titulo: 'Volta ao seu texto editado (sem a última mudança de campo)',
+            onClick: () => {
+              ev.texto = ev.textoManual;
+              delete ev.textoManual;
+              atualizarSaida({ manterManual: true });
+              toast('Seu texto voltou. Ele não inclui os campos mudados depois.', 'ok', 4000);
+            },
+          }),
+        ),
+      );
+    const identAtual = linhaIdentificacao(p, hoje);
+    const velha = identVelha();
+    if (velha) {
+      const da = ev.texto.includes(velha);
+      aviso.append(
+        h(
+          'div',
+          { class: 'alerta', role: 'alert', id: 'dados-mudaram' },
+          icone('alerta'),
+          h('span', { style: { flex: '1' } }, `Os dados do paciente mudaram depois que você editou este texto. Agora: ${identAtual}.${da ? '' : ' Corrija no texto.'}`),
+          da
+            ? botao('Atualizar no texto', { classe: 'pequeno', onClick: atualizarIdentificacao })
+            : null,
+        ),
+      );
+    }
     const diffs = diferencasEvolucao(ev, antEvolucao?.meta);
     if (diffs.length) {
       aviso.append(
@@ -6419,8 +7079,15 @@ function renderEvolucao(alvo, p) {
       );
     }
   };
+  // Mudar um campo refaz o texto: guarda o que foi escrito à mão para poder voltar.
+  const guardarManual = () => {
+    if (ev.texto) ev.textoManual = ev.texto;
+  };
   const atualizarSaida = ({ manterManual = false } = {}) => {
-    if (!manterManual) ev.texto = '';
+    if (!manterManual) {
+      guardarManual();
+      ev.texto = '';
+    }
     saida.value = ev.texto || gerar();
     atualizarAviso();
     app.salvar();
@@ -6431,7 +7098,12 @@ function renderEvolucao(alvo, p) {
   };
   saida.addEventListener('input', () => {
     ev.mexido = true;
+    if (!ev.texto) ev.identTexto = linhaIdentificacao(p, hoje);
     ev.texto = saida.value;
+    if (ev.textoManual) {
+      delete ev.textoManual;
+      atualizarAviso();
+    }
     app.salvar();
   });
 
@@ -6585,6 +7257,7 @@ function renderEvolucao(alvo, p) {
     await ocupado(btnFoto, async () => {
       try {
         const r = await transcreverEvolucao(app.config, await imagemParaBloco(f));
+        if (app.paciente(p.id) !== p) throw new ErroIA('mudou', 'Os dados mudaram em outra aba enquanto a foto era lida. Envie a foto de novo.');
         const faltando = [...(r.faltando || [])];
         const escolhas = escolhasPadrao();
         for (const c of CAMPOS_EVOLUCAO) {
@@ -6594,6 +7267,7 @@ function renderEvolucao(alvo, p) {
             if (!faltando.some((x) => x.toLowerCase().startsWith(c.titulo.toLowerCase()))) faltando.push(`${c.titulo}: não identificado na foto`);
           }
         }
+        guardarManual();
         Object.assign(ev, {
           escolhas,
           obs: r.obs || '',
@@ -6608,8 +7282,8 @@ function renderEvolucao(alvo, p) {
           texto: '',
         });
         salvar({ silencioso: true });
-        toast('Evolução transcrita e salva. Revise os itens FALTANDO.', 'ok', 4500);
-        app.render();
+        const aqui = app.redesenharSe(p.id, 'evolucao');
+        toast(`Evolução ${aqui ? '' : `de ${p.nome || 'paciente sem nome'} `}transcrita e salva. Revise os itens FALTANDO.`, 'ok', 5000);
       } catch (e) {
         toast(e instanceof ErroIA ? e.message : 'Falha ao transcrever a foto.', 'erro', 5000);
       }
@@ -6736,10 +7410,57 @@ function renderEvolucao(alvo, p) {
         ev.checar = (itens ?? checarLocal(p, ev, hoje)).slice(0, 5);
         if (!ev.checar.length) toast('Nada para checar.');
         mudou();
+        if (!saida.isConnected) app.redesenharSe(p.id, 'evolucao');
       }),
   });
 
   const { proximo, faltam } = proximoPacienteVisita(app.estado, p.id, hoje);
+
+  // Nome, leito ou cirurgia antigos não podem ir para o Tasy sem aviso (no celular o alerta fica fora da tela).
+  const dadosConferidos = async () => {
+    const velha = identVelha();
+    if (!velha) return true;
+    const troca = ev.texto.includes(velha);
+    const ok = await confirmar({
+      titulo: 'Os dados do paciente mudaram',
+      texto: `No texto está: ${velha}. No cadastro: ${linhaIdentificacao(p, hoje)}.${troca ? '' : ' Você mudou essa linha à mão: confira.'}`,
+      ok: troca ? 'Atualizar e copiar' : 'Copiar assim',
+    });
+    if (ok && troca) atualizarIdentificacao();
+    return ok;
+  };
+  const copiarESalvar = async () => {
+    if (!(await dadosConferidos())) return;
+    await copiar(saida.value, { aviso: 'Evolução copiada e salva' });
+    salvar({ silencioso: true });
+    app.render();
+  };
+  const salvarEProximo = async () => {
+    if (!(await dadosConferidos())) return;
+    const copiou = await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
+    salvar({ silencioso: true });
+    // Sem cópia, fica neste paciente: senão o próximo "colar" no Tasy seria o texto de outro.
+    if (copiou) app.abrirPaciente(proximo.id, 'evolucao');
+    else app.render();
+  };
+  // Na barra fixa o texto pode nem ter aparecido na tela: confirma se ainda é o padrão.
+  const seFoiFeita = (fn) => async () => {
+    const pergunta = {
+      titulo: 'Evolução ainda no padrão',
+      texto: `Nada foi marcado na evolução de ${app.rotuloHoje()}: o texto diz que está tudo normal. Copiar e salvar assim?`,
+      ok: 'Está tudo normal',
+    };
+    if (ev.mexido || (await confirmar(pergunta))) await fn();
+  };
+  const barraFixa = ativo
+    ? h(
+        'div',
+        { class: 'barra-fixa', role: 'group', 'aria-label': 'Ações da evolução' },
+        botao('Copiar e salvar', { icone: 'copiar', classe: 'primario', onClick: seFoiFeita(copiarESalvar) }),
+        proximo ? botao(`Próximo (${proximo.leito || 'leito'})`, { icone: 'proximo', titulo: 'Copia, salva e abre o próximo leito', onClick: seFoiFeita(salvarEProximo) }) : null,
+        botao('Ver texto', { onClick: () => saida.scrollIntoView({ behavior: 'smooth', block: 'center' }) }),
+      )
+    : null;
 
   const acoes = h(
     'div',
@@ -6749,11 +7470,7 @@ function renderEvolucao(alvo, p) {
       classe: 'pequeno primario',
       titulo: 'Copia para o Tasy e salva no histórico em 1 clique',
       disabled: !ativo,
-      onClick: async () => {
-        await copiar(saida.value, { aviso: 'Evolução copiada e salva' });
-        salvar({ silencioso: true });
-        app.render();
-      },
+      onClick: copiarESalvar,
     }),
     proximo
       ? botao(`Salvar e próximo (${proximo.leito || 'leito'})`, {
@@ -6762,16 +7479,10 @@ function renderEvolucao(alvo, p) {
           id: 'btn-proximo-leito',
           titulo: `Copia, salva e abre ${proximo.nome || 'próximo paciente'} na Evolução`,
           disabled: !ativo,
-          onClick: async () => {
-            const copiou = await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
-            salvar({ silencioso: true });
-            // Sem cópia, fica neste paciente: senão o próximo "colar" no Tasy seria o texto de outro.
-            if (copiou) app.abrirPaciente(proximo.id, 'evolucao');
-            else app.render();
-          },
+          onClick: salvarEProximo,
         })
       : null,
-    botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Evolução copiada' }) }),
+    botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: async () => (await dadosConferidos()) && copiar(saida.value, { aviso: 'Evolução copiada' }) }),
     botao('Salvar no histórico', {
       icone: 'salvar',
       classe: 'pequeno',
@@ -6791,6 +7502,7 @@ function renderEvolucao(alvo, p) {
           toast('Nenhuma evolução anterior salva.', 'erro');
           return;
         }
+        guardarManual();
         Object.assign(ev, {
           escolhas: { ...escolhasPadrao(), ...ant.meta.escolhas },
           incluirExame: ant.meta.incluirExame !== undefined ? Boolean(ant.meta.incluirExame) : true,
@@ -6871,11 +7583,12 @@ function renderEvolucao(alvo, p) {
           acoes,
           h('div', { style: { marginTop: '0.6rem' } }, aviso),
           h('div', { style: { marginTop: '0.6rem' } }, saida),
-          h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto.'),
+          h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto (dá para desfazer).'),
         ),
         painelDividido,
       ),
     ),
+    barraFixa,
   ]);
   autoAltura(saida);
 }
@@ -6922,6 +7635,7 @@ const ROTULO = {
 
 let filtro = 'todos';
 let filtroData = '';
+let filtroDe = null;
 
 async function abrirRegistroEvento(p) {
   const tipo = h(
@@ -6996,6 +7710,12 @@ async function abrirRegistroEvento(p) {
 
 /** Linha do tempo única e cronológica com filtros por categoria e data, resumo atualizado e versões. */
 function renderHistorico(alvo, p) {
+  // Filtro é de cada paciente: senão o próximo aparece com o histórico vazio.
+  if (filtroDe !== p.id) {
+    filtroDe = p.id;
+    filtro = 'todos';
+    filtroData = '';
+  }
   const hoje = app.hoje();
   const todos = historicoDe(app.estado, p.id);
   const porTipo = filtro === 'todos' ? todos : todos.filter((x) => x.tipo === filtro);
@@ -7141,7 +7861,7 @@ __exp.renderHistorico = renderHistorico;
 __def('js/ui/tab-modelos.js', (__exp, __req) => {
 const { MODELOS, aplicarCamposModelo, gerarModelo, textoReceitaEOrientacoes } = __req('js/core/modelos.js');
 const { adicionarHistorico } = __req('js/core/store.js');
-const { contarPlaceholders, fmtData, proximoPlaceholder, uid } = __req('js/core/util.js');
+const { contarPlaceholders, digital, fmtData, proximoPlaceholder, uid } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
 const { avisoAlergiaTexto } = __req('js/ui/cabecalho.js');
 const { anexar, autoAltura, botao, campo, confirmar, copiar, h, imprimir, modal, toast } = __req('js/ui/dom.js');
@@ -7150,6 +7870,7 @@ function rascunhos(p) {
   if (!p.modelos || typeof p.modelos !== 'object') p.modelos = { atual: MODELOS[0].id, textos: {} };
   p.modelos.textos ||= {};
   p.modelos.dias ||= {};
+  p.modelos.bases ||= {};
   return p.modelos;
 }
 
@@ -7219,13 +7940,16 @@ function renderModelos(alvo, p) {
   const esquecerEdicao = (id) => {
     delete r.textos[id];
     delete r.dias[id];
+    delete r.bases[id];
   };
   // Só o que foi editado à mão fica guardado; o resto é refeito com a data e os dados atuais.
   const editado = r.textos[modelo.id];
   const avisoAntigo =
     editado && r.dias[modelo.id] !== app.hoje()
       ? h('div', { class: 'alerta ambar', id: 'modelo-antigo' }, `Texto guardado de ${r.dias[modelo.id] ? fmtData(r.dias[modelo.id]) : 'outro dia'}: confira a data e os dados, ou toque em "Preencher de novo".`)
-      : null;
+      : editado && r.bases[modelo.id] && r.bases[modelo.id] !== digital(gerar())
+        ? h('div', { class: 'alerta', role: 'alert', id: 'modelo-antigo' }, 'Os dados do paciente mudaram depois que você editou este texto: confira, ou toque em "Preencher de novo".')
+        : null;
 
   const texto = h('textarea', { class: 'saida', value: editado || gerar(), id: 'texto-modelo', spellcheck: 'false', 'aria-label': modelo.titulo });
   const contador = h('span', { class: 'etiqueta ambar', 'aria-live': 'polite' });
@@ -7237,9 +7961,9 @@ function renderModelos(alvo, p) {
   const alergia = avisoAlergiaTexto(p, 'alerta-alergia-modelo');
   alergia.atualizar(texto.value);
   texto.addEventListener('input', () => {
+    if (!r.textos[modelo.id]) r.bases[modelo.id] = digital(gerar());
     r.textos[modelo.id] = texto.value;
     r.dias[modelo.id] = app.hoje();
-    avisoAntigo?.remove();
     alergia.atualizar(texto.value);
     atualizarContador();
     app.salvar();
@@ -7445,7 +8169,7 @@ __exp.renderModelos = renderModelos;
 
 __def('js/ui/tab-prescricao.js', (__exp, __req) => {
 const { ErroIA, iaConfigurada, revisarPrescricaoIA } = __req('js/ai.js');
-const { CATEGORIAS_MED, CUIDADOS, DIETAS, PACOTES_CIRURGIA, ROTULO_REVISAO, alertasAlergia, buscarAtalhos, checarAlergia, diaATB, diferencasPrescricao, ehAntibioticoTerapeutico, itensTasy, med, prescricaoPacote, prescricaoPos, prescricaoPre, prescricaoVazia, revisarPrescricao, substituirAlergiasRx, textoPrescricao } = __req('js/core/prescricao.js');
+const { CATEGORIAS_MED, CUIDADOS, DIETAS, PACOTES_CIRURGIA, ROTULO_REVISAO, alertasAlergia, alertasAnticoagulante, alertasRenais, buscarAtalhos, checarAlergia, diaATB, diferencasPrescricao, ehAntibioticoTerapeutico, itensTasy, linhaMed, med, prescricaoPacote, prescricaoPos, prescricaoPre, prescricaoVazia, revisarPrescricao, substituirAlergiasRx, textoPrescricao } = __req('js/core/prescricao.js');
 const { adicionarHistorico, ultimoDoTipo } = __req('js/core/store.js');
 const { fmtData, uid } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
@@ -7454,6 +8178,8 @@ const { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, modal, oc
 let modoTasy = false;
 let categoriaMed = 'todas';
 let buscaMedTexto = '';
+// No celular cada remédio é uma linha; aqui ficam os que estão abertos para editar.
+const medsAbertas = new Set();
 
 function prescricao(p) {
   if (!p.prescricao) p.prescricao = { ...prescricaoPre(), dia: app.hoje() };
@@ -7517,7 +8243,13 @@ function renderPrescricao(alvo, p) {
           )
         : '',
     );
-    for (const { tr, m } of linhasTabela) {
+    const seguranca = [...alertasAnticoagulante(rx), ...alertasRenais(p, rx)];
+    if (seguranca.length)
+      alertaHost.append(
+        h('div', { class: 'alerta ambar', role: 'alert', id: 'alerta-seguranca', style: { marginTop: '0.5rem' } }, icone('alerta'), h('div', null, 'CONFERIR', h('ul', null, seguranca.map((a) => h('li', null, a))))),
+      );
+    for (const { tr, m, resumo } of linhasTabela) {
+      resumo.textContent = m.nome?.trim() ? `${m.suspensa ? 'SUSPENSO: ' : ''}${linhaMed(m, hoje)}` : 'Nova medicação';
       tr.classList.toggle('alergico', !m.suspensa && checarAlergia(m.nome, p.alergias).length > 0);
       tr.classList.toggle('suspensa', Boolean(m.suspensa));
     }
@@ -7760,9 +8492,18 @@ function renderPrescricao(alvo, p) {
         redesenhar();
       },
     });
+    const resumo = h('span');
+    const aberta = medsAbertas.has(m.id) || !m.nome;
+    const alternar = (e) => {
+      const abriu = tr.classList.toggle('aberta');
+      e.currentTarget.setAttribute('aria-expanded', String(abriu));
+      if (abriu) medsAbertas.add(m.id);
+      else medsAbertas.delete(m.id);
+    };
     const tr = h(
       'tr',
-      { 'data-med': m.id },
+      { 'data-med': m.id, class: aberta ? 'aberta' : '' },
+      h('td', { class: 'resumo-med' }, h('button', { type: 'button', 'aria-expanded': String(aberta), onclick: alternar }, resumo)),
       h('td', { style: { minWidth: '10.5rem' } }, entradaMed(m, 'nome', 'Medicamento')),
       h('td', null, entradaMed(m, 'dose', 'Dose')),
       h('td', { style: { width: '4.5rem' } }, entradaMed(m, 'via', 'Via')),
@@ -7809,7 +8550,7 @@ function renderPrescricao(alvo, p) {
         ),
       ),
     );
-    linhasTabela.push({ tr, m });
+    linhasTabela.push({ tr, m, resumo });
     corpoTabela.append(tr);
   }
   const buscaMed = h('input', {
@@ -7852,10 +8593,19 @@ function renderPrescricao(alvo, p) {
   });
   desenharAtalhos();
 
+  const novaMedicacao = () => {
+    const nova = med('', '', '', '');
+    medsAbertas.add(nova.id);
+    rx.meds.push(nova);
+    app.salvar();
+    redesenhar();
+    alvo.querySelector(`[data-med="${nova.id}"] [data-campo="nome"]`)?.focus();
+  };
+
   const cardMeds = h(
     'section',
     { class: 'card' },
-    h('header', null, h('h2', null, 'Medicamentos'), h('div', { class: 'acoes' }, botao('Medicação', { icone: 'mais', classe: 'pequeno', onClick: () => (rx.meds.push(med('', '', '', '')), app.salvar(), redesenhar()) }))),
+    h('header', null, h('h2', null, 'Medicamentos'), h('div', { class: 'acoes' }, botao('Medicação', { icone: 'mais', classe: 'pequeno', onClick: novaMedicacao }))),
     rx.meds.length
       ? h(
           'div',
@@ -7863,7 +8613,7 @@ function renderPrescricao(alvo, p) {
           h(
             'table',
             { class: 'tabela-meds' },
-            h('thead', null, h('tr', null, ['Medicamento', 'Dose', 'Via', 'Frequência', 'Diluição', 'Se necessário', 'Início ATB', 'Obs.', ''].map((t) => h('th', null, t)))),
+            h('thead', null, h('tr', null, h('th', { class: 'resumo-med' }), ['Medicamento', 'Dose', 'Via', 'Frequência', 'Diluição', 'Se necessário', 'Início ATB', 'Obs.', ''].map((t) => h('th', null, t)))),
             corpoTabela,
           ),
         )
@@ -8025,10 +8775,12 @@ function renderPrescricao(alvo, p) {
 
   const revisarAntesDeConcluir = async () => {
     const al = alertasAlergia(p, rx);
-    if (!al.length) return true;
+    const ac = alertasAnticoagulante(rx);
+    if (!al.length && !ac.length) return true;
+    const textoAlergia = al.length ? `Há medicação incompatível com a alergia cadastrada (${al.join('; ')}).` : '';
     return confirmar({
-      titulo: 'Revisão obrigatória de alergia',
-      texto: `Há medicação incompatível com a alergia cadastrada (${al.join('; ')}). Confirmar mesmo assim?`,
+      titulo: al.length ? 'Revisão obrigatória de alergia' : 'Conferir anticoagulantes',
+      texto: [textoAlergia, ...ac, 'Confirmar mesmo assim?'].filter(Boolean).join(' '),
       ok: 'Confirmar assim mesmo',
       perigo: true,
     });
@@ -8048,6 +8800,19 @@ function renderPrescricao(alvo, p) {
     if (!silencioso) toast('Prescrição salva no histórico.');
   };
 
+  const copiarESalvar = async () => {
+    if (!(await revisarAntesDeConcluir())) return;
+    await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
+    salvarRx({ silencioso: true });
+    app.render();
+  };
+  const barraFixa = h(
+    'div',
+    { class: 'barra-fixa', role: 'group', 'aria-label': 'Ações da prescrição' },
+    botao('Copiar e salvar', { icone: 'copiar', classe: 'primario', onClick: copiarESalvar }),
+    botao('Ver texto', { onClick: () => saida.scrollIntoView({ behavior: 'smooth', block: 'center' }) }),
+  );
+
   const cardSaida = h(
     'section',
     { class: 'card', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
@@ -8061,12 +8826,7 @@ function renderPrescricao(alvo, p) {
         botao('Copiar e salvar', {
           icone: 'copiar',
           classe: 'pequeno primario',
-          onClick: async () => {
-            if (!(await revisarAntesDeConcluir())) return;
-            await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
-            salvarRx({ silencioso: true });
-            app.render();
-          },
+          onClick: copiarESalvar,
         }),
         botao('Copiar', {
           icone: 'copiar',
@@ -8096,6 +8856,7 @@ function renderPrescricao(alvo, p) {
     topo,
     h('div', { style: { marginTop: '0.9rem' } }, revisaoHost),
     h('div', { class: 'grade-2', style: { marginTop: '0.9rem' } }, h('div', { class: 'pilha' }, cardBase, cardMeds, cardCuidados), h('div', { class: 'pilha' }, cardSaida, tasyHost)),
+    barraFixa,
   ]);
   atualizarDerivados();
 }
@@ -8110,11 +8871,12 @@ const { fmtData, validaISO } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
 const { anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } = __req('js/ui/dom.js');
 
-// Fotos e propostas valem só para o paciente aberto (não vazam entre pacientes).
-let sessao = { pid: null, fotos: [], propostas: null };
+// Fotos e propostas de cada paciente: a resposta da IA pode chegar com outro paciente já aberto.
+const sessoes = new Map();
 
 function renderResumo(alvo, p) {
-  if (sessao.pid !== p.id) sessao = { pid: p.id, fotos: [], propostas: null };
+  if (!sessoes.has(p.id)) sessoes.set(p.id, { fotos: [], propostas: null });
+  const sessao = sessoes.get(p.id);
   if (!p.resumo) p.resumo = { texto: '', organizado: '' };
   const entrada = autoAltura(
     h('textarea', {
@@ -8215,10 +8977,17 @@ function renderResumo(alvo, p) {
   };
 
   const concluir = (r, origem) => {
-    p.resumo.organizado = textoResumo(r);
-    organizado.value = p.resumo.organizado;
+    const dono = app.paciente(p.id);
+    if (!dono) return;
+    dono.resumo = { ...dono.resumo, organizado: textoResumo(r) };
+    sessao.propostas = propostasCabecalho(dono, r.cabecalho);
+    app.salvar();
+    if (!organizado.isConnected || dono !== p) {
+      if (!app.redesenharSe(p.id, 'resumo')) toast(`Resumo de ${dono.nome || 'paciente sem nome'} pronto: revise na aba Resumo.`, 'ok', 5000);
+      return;
+    }
+    organizado.value = dono.resumo.organizado;
     organizado.dispatchEvent(new Event('input'));
-    sessao.propostas = propostasCabecalho(p, r.cabecalho);
     desenharPropostas();
     toast(origem === 'ia' ? 'Organizado pela IA: revise antes de usar.' : 'Organizado sem IA (por palavras-chave): revise.');
   };
@@ -8348,7 +9117,7 @@ __exp.renderPaciente = renderPaciente;
 
 __def('js/main.js', (__exp, __req) => {
 const { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, MODELOS_IA_POR_PROVEDOR, PROVEDORES_IA, ZOOM } = __req('js/core/config.js');
-const { backupEmTexto, estadoParaBackup, lerBackupTexto } = __req('js/core/backup.js');
+const { SENHA_MINIMA, backupEmTexto, backupTemSenha, estadoParaBackup, lerBackupTexto, quantosBackups, senhaSuportada } = __req('js/core/backup.js');
 const { semear } = __req('js/core/seed.js');
 const { CHAVE_STORAGE, Store } = __req('js/core/store.js');
 const { fmtData, fmtHora, hojeISO, normalizar, somarDias } = __req('js/core/util.js');
@@ -8746,9 +9515,41 @@ function marcarBackupFeito() {
   renderTopo();
 }
 
-function baixarBackup() {
-  const blob = new Blob([JSON.stringify(estadoParaBackup(app.estado), null, 2)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.json` });
+/** Texto do backup, já com a senha configurada. O erro aparece só quando for usado. */
+function prepararBackup() {
+  const pronto = backupEmTexto(app.estado, app.config.backupSenha);
+  pronto.catch(() => {});
+  return pronto;
+}
+
+/** Abre o backup; se tiver senha, tenta a deste aparelho e depois pergunta. null = inválido, undefined = desistiu. */
+async function abrirBackup(texto) {
+  if (!backupTemSenha(texto)) return lerBackupTexto(texto);
+  let senha = app.config.backupSenha;
+  while (true) {
+    const novo = senha ? await lerBackupTexto(texto, senha) : null;
+    if (novo) return novo;
+    const inp = h('input', { type: 'password', id: 'backup-senha-abrir', autocomplete: 'off' });
+    const dica = senha ? 'A senha não abriu este backup. Confira e tente de novo (ou o texto veio cortado).' : 'Digite a senha usada quando este backup foi feito.';
+    const ok = await modal({
+      titulo: 'Backup com senha',
+      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, dica), campo('Senha do backup', inp)),
+      acoes: [
+        { rotulo: 'Cancelar', valor: false },
+        { rotulo: 'Abrir backup', valor: true, classe: 'primario', submit: true, validar: () => Boolean(inp.value) },
+      ],
+      aoAbrir: () => inp.focus(),
+    });
+    if (!ok) return undefined;
+    senha = inp.value.trim();
+  }
+}
+
+async function baixarBackup() {
+  const comSenha = Boolean(app.config.backupSenha);
+  const conteudo = comSenha ? await prepararBackup() : JSON.stringify(estadoParaBackup(app.estado), null, 2);
+  const blob = new Blob([conteudo], { type: comSenha ? 'text/plain' : 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.${comSenha ? 'txt' : 'json'}` });
   document.body.append(a);
   a.click();
   setTimeout(() => {
@@ -8756,13 +9557,24 @@ function baixarBackup() {
     a.remove();
   }, 500);
   marcarBackupFeito();
-  toast('Arquivo de backup gerado (sem chaves de IA nem PIN).');
+  toast(`Arquivo de backup gerado ${comSenha ? 'com senha' : '(sem chaves de IA nem PIN)'}.`);
 }
 
 async function aplicarBackup(novo) {
+  const { geradoEm } = novo;
+  delete novo.geradoEm;
+  const daqui = app.estado;
+  const maisNovo = geradoEm && [...daqui.pacientes, ...daqui.historico].some((x) => x.atualizadoEm > geradoEm);
   const ok = await confirmar({
     titulo: 'Restaurar backup',
-    texto: `Substituir os dados atuais por ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s) do backup?`,
+    texto: [
+      `Backup ${geradoEm ? `feito em ${fmtData(geradoEm)} às ${fmtHora(geradoEm)}` : 'sem data'}: ${novo.pacientes.length} paciente(s) e ${novo.historico.length} registro(s).`,
+      `Neste aparelho: ${daqui.pacientes.length} paciente(s) e ${daqui.historico.length} registro(s).`,
+      maisNovo ? 'ATENÇÃO: há alterações neste aparelho mais novas que o backup.' : '',
+      'Substituir os dados atuais pelos do backup? Dá para desfazer em Configurações.',
+    ]
+      .filter(Boolean)
+      .join(' '),
     ok: 'Substituir',
     perigo: true,
   });
@@ -8773,18 +9585,51 @@ async function aplicarBackup(novo) {
   if (!novo.config.iaChave && atualCfg.iaChave) novo.config.iaChave = atualCfg.iaChave;
   if (!novo.config.iaChaveOpenAI && atualCfg.iaChaveOpenAI) novo.config.iaChaveOpenAI = atualCfg.iaChaveOpenAI;
   if (!novo.config.pinHash && atualCfg.pinHash) novo.config.pinHash = atualCfg.pinHash;
+  novo.config.backupSenha = atualCfg.backupSenha || '';
   novo.config.ultimoBackupEm = new Date().toISOString();
   novo.config.lembreteBackupAdiadoAte = '';
-  store.estado = novo;
-  store.salvarAgora();
+  if (!store.substituir(novo)) {
+    toast('O backup não coube neste navegador. Nada foi trocado: seus dados continuam como estavam.', 'erro', 8000);
+    return;
+  }
   aplicarAparencia();
   renderTopo();
   app.navegar('#/lista/todos');
-  toast('Backup restaurado.');
+  toast('Backup restaurado. Para voltar atrás: Configurações, "Desfazer restauração".', 'ok', 6000);
 }
 
+async function desfazerRestauracao() {
+  const c = store.copiaAnterior();
+  if (!c) return;
+  const ok = await confirmar({
+    titulo: 'Desfazer restauração',
+    texto: `Voltar aos dados de antes da restauração de ${fmtData(c.em)} às ${fmtHora(c.em)} (${c.estado.pacientes.length} paciente(s))? O que foi feito depois dela será perdido.`,
+    ok: 'Voltar aos dados anteriores',
+    perigo: true,
+  });
+  if (!ok) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  if (!store.desfazerSubstituicao()) {
+    toast('Não foi possível desfazer. Nada foi trocado.', 'erro', 6000);
+    return;
+  }
+  aplicarAparencia();
+  renderTopo();
+  app.navegar('#/lista/todos');
+  toast('Dados anteriores de volta.');
+}
+
+const avisarBackupRepetido = (texto) => {
+  const n = quantosBackups(texto);
+  if (n > 1) toast(`Há ${n} backups nesse texto. Use só o mais recente.`, 'erro', 7000);
+  return n > 1;
+};
+
 async function importarBackup(arquivo) {
-  const novo = await lerBackupTexto(await arquivo.text());
+  const texto = await arquivo.text();
+  if (avisarBackupRepetido(texto)) return;
+  const novo = await abrirBackup(texto);
+  if (novo === undefined) return;
   if (novo) await aplicarBackup(novo);
   else toast('Arquivo inválido.', 'erro');
 }
@@ -8792,7 +9637,7 @@ async function importarBackup(arquivo) {
 // O texto já vem pronto: no celular a cópia só é aceita colada ao toque no botão.
 async function copiarBackup(textoPronto) {
   const texto = await textoPronto;
-  if (await copiar(texto, { bruto: true, aviso: 'Backup copiado (sem chaves de IA nem PIN). Cole no app de notas.' })) {
+  if (await copiar(texto, { bruto: true, aviso: `Backup copiado ${app.config.backupSenha ? 'com senha' : '(sem chaves de IA nem PIN)'}. Cole no app de notas.` })) {
     marcarBackupFeito();
     return;
   }
@@ -8817,13 +9662,15 @@ async function colarBackup() {
     aoAbrir: () => area.focus(),
   });
   if (!ok) return;
-  const novo = await lerBackupTexto(area.value);
+  if (avisarBackupRepetido(area.value)) return;
+  const novo = await abrirBackup(area.value);
+  if (novo === undefined) return;
   if (novo) await aplicarBackup(novo);
   else toast('Esse texto não é um backup inteiro. Copie de novo, do começo ao :FIM.', 'erro', 6000);
 }
 
 async function abrirBackupRapido() {
-  const pronto = backupEmTexto(app.estado);
+  const pronto = prepararBackup();
   const r = await modal({
     titulo: 'Backup',
     corpo: h(
@@ -8897,10 +9744,32 @@ async function abrirConfiguracoes() {
     { id: 'cfg-pin-timeout', value: String(c.pinTimeoutMin ?? 5) },
     pinTimeoutOpcoes.map(([v, r]) => h('option', { value: String(v) }, r)),
   );
+  const textoEspaco = `Espaço usado: ${Math.round(store.ocupacao() * 100)}%.`;
   const textoUltimoBackup = c.ultimoBackupEm ? `Último backup: ${fmtData(hojeISO(new Date(c.ultimoBackupEm)))}.` : 'Nenhum backup registrado ainda.';
 
-  const backupPronto = backupEmTexto(app.estado);
-  const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
+  let backupPronto = prepararBackup();
+  const senhaBackup = h('input', {
+    type: 'password',
+    value: c.backupSenha || '',
+    autocomplete: 'off',
+    placeholder: senhaSuportada() ? 'Opcional' : 'Só funciona no endereço https',
+    disabled: !senhaSuportada(),
+    id: 'cfg-senha-backup',
+  });
+  // Vale na hora (sem esperar "Salvar"): o botão Copiar backup fica logo abaixo.
+  senhaBackup.addEventListener('change', () => {
+    const nova = senhaBackup.value.trim();
+    if (nova && nova.length < SENHA_MINIMA) {
+      senhaBackup.value = c.backupSenha || '';
+      toast(`Use uma senha de backup com pelo menos ${SENHA_MINIMA} caracteres. Nada mudou.`, 'erro', 6000);
+      return;
+    }
+    c.backupSenha = nova;
+    app.salvar();
+    backupPronto = prepararBackup();
+    toast(c.backupSenha ? 'Senha do backup guardada. Anote: sem ela o backup não abre em outro aparelho.' : 'Backup voltou a ser sem senha.', 'ok', 6000);
+  });
+  const arquivo = h('input', { type: 'file', accept: 'application/json,text/plain,.json,.txt', class: 'ocultar' });
   arquivo.addEventListener('change', () => arquivo.files[0] && importarBackup(arquivo.files[0]));
   const corpo = h(
     'div',
@@ -8919,9 +9788,10 @@ async function abrirConfiguracoes() {
       'p',
       { class: 'dica' },
       store.persistente
-        ? `Os dados ficam só neste navegador. ${textoUltimoBackup} As chaves de IA e o PIN não entram no backup (ficam só neste aparelho).`
+        ? `Os dados ficam só neste navegador. ${textoUltimoBackup} ${textoEspaco} As chaves de IA e o PIN não entram no backup (ficam só neste aparelho).`
         : 'Aqui (artefato do Claude) nada fica salvo ao fechar. Antes de sair, copie o backup e cole no app de notas; ao voltar, cole o backup aqui. As chaves de IA e o PIN não entram no backup.',
     ),
+    campo('Senha do backup', senhaBackup, { dica: 'Com senha, quem achar o texto ou o arquivo não lê os dados dos pacientes. Se esquecer a senha, não há como recuperar.' }),
     h(
       'div',
       { class: 'acoes' },
@@ -8929,6 +9799,8 @@ async function abrirConfiguracoes() {
       botao('Colar backup', { icone: 'restaurar', id: 'btn-colar-backup', onClick: colarBackup }),
       store.persistente ? botao('Exportar arquivo', { icone: 'baixar', onClick: baixarBackup }) : null,
       store.persistente ? botao('Importar arquivo', { icone: 'subir', onClick: () => arquivo.click() }) : null,
+      store.copiaIlegivel() ? botao('Copiar dados ilegíveis', { icone: 'copiar', id: 'btn-copiar-ilegivel', titulo: 'Cópia guardada quando os dados não abriram; pode servir para recuperação', onClick: () => copiar(store.copiaIlegivel(), { bruto: true, aviso: 'Dados ilegíveis copiados' }) }) : null,
+      store.copiaAnterior() ? botao('Desfazer restauração', { icone: 'restaurar', id: 'btn-desfazer-restauracao', onClick: desfazerRestauracao }) : null,
       botao('Adicionar pacientes de teste', {
         icone: 'mais',
         onClick: () => {
@@ -8961,7 +9833,19 @@ async function abrirConfiguracoes() {
     corpo,
     acoes: [
       { rotulo: 'Cancelar', valor: false },
-      { rotulo: 'Salvar', valor: true, classe: 'primario', submit: true },
+      {
+        rotulo: 'Salvar',
+        valor: true,
+        classe: 'primario',
+        submit: true,
+        validar: () => {
+          const pin = pinInput.value.trim();
+          if (!pin || removerPin?.checked || /^\d{4,8}$/.test(pin)) return true;
+          toast('O PIN precisa ter de 4 a 8 números.', 'erro', 5000);
+          pinInput.focus();
+          return false;
+        },
+      },
     ],
   });
   if (r) {
@@ -9174,6 +10058,7 @@ if (location.hash === '#/novo') {
 render();
 if (app.config.pinHash) exigirPin();
 if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; restaure seu último backup em Configurações.', 'erro', 12000);
+if (store.persistente && store.ocupacao() > 0.8) toast(`O espaço do navegador está ${Math.round(store.ocupacao() * 100)}% cheio. Faça um backup e apague altas antigas.`, 'erro', 10000);
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

@@ -163,6 +163,14 @@ export function linhaIdentificacao(p, hoje = hojeISO()) {
   return partes.join(' - ');
 }
 
+/** Identificação antiga dentro de um texto editado ou salvo, se o cadastro mudou depois. '' se está em dia. */
+export function identificacaoAntiga(p, ev, hoje = hojeISO()) {
+  if (!ev?.texto) return '';
+  // Texto que veio do histórico não traz identTexto: a identificação é a segunda linha dele.
+  const noTexto = ev.identTexto || (ev.texto.startsWith('EVOLUÇÃO') ? ev.texto.split('\n')[1]?.trim() : '');
+  return noTexto && noTexto !== linhaIdentificacao(p, hoje) ? noTexto : '';
+}
+
 function semUnidade(v, re) {
   return String(v ?? '')
     .trim()

@@ -108,25 +108,47 @@ function extrairUsoContinuo(texto) {
     .join('\n');
 }
 
+/** Peso: vale o que está escrito como "peso"; sem rótulo, ignora quilos perdidos ou ganhos. */
+function extrairPeso(t) {
+  const rotulado = pega(/\bpeso\b(?:\s+(?:atual|estimado|aferido|aproximado|de))*\s*[:=-]?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:kg|quilos?)\b/i, t);
+  if (rotulado) return rotulado;
+  for (const m of t.matchAll(/(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*kg\b/gi)) {
+    if (!/(?:perd|ganh|emagre|engord|reduz|aument)[^\n.;]*$/i.test(t.slice(Math.max(0, m.index - 40), m.index))) return m[1];
+  }
+  return '';
+}
+
+/** Idade: pula "há 40 anos" e "tabagista por 40 anos". */
+function extrairIdade(t) {
+  for (const m of t.matchAll(/(?<!\d)(\d{1,3})\s*anos\b(?!\s*(?:atr[áa]s|de\s+(?:tabag|etilis|evolu|doen)))/gi)) {
+    if (!/\b(?:h[áa]|por|durante|faz|dos|aos)\s+(?:cerca de |mais de |aproximadamente )?$/i.test(t.slice(Math.max(0, m.index - 30), m.index))) return m[1];
+  }
+  return '';
+}
+
 /** Dados para o cabeçalho encontrados no texto (só o que está escrito; nada é deduzido). */
 export function extrairCabecalho(texto) {
   const t = String(texto ?? '');
   const out = {};
-  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b\d{1,3}\s*anos\b|$))/i, t);
+  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b(?:leito|idade|sexo|dn|prontu[áa]rio)\b|\b\d{1,3}\s*anos\b|$))/i, t);
   out.leito = pega(/\bleito\s*(?:n[ºo°]\.?|:)?\s*([A-Za-z]?\d+[A-Za-z0-9-]*)/i, t);
-  out.idade = pega(/\b(\d{1,3})\s*anos\b/i, t);
+  out.idade = extrairIdade(t);
   const sexo = t.match(/\b(masculin[oa]|feminin[oa]|sexo\s*:?\s*[MF])\b/i);
   if (sexo) out.sexo = /f/i.test(sexo[1].replace(/sexo\s*:?\s*/i, '').charAt(0)) ? 'F' : 'M';
-  out.peso = pega(/\b(?:peso\s*:?\s*)?(\d{2,3}(?:[.,]\d)?)\s*kg\b/i, t);
+  out.peso = extrairPeso(t);
   out.diagnostico = pega(/\b(?:hd|diagn[oó]stico|hip[oó]tese diagn[oó]stica)\s*:\s*([^\n;]+)/i, t);
   out.cirurgia = pega(/\b(?:submetid[oa] a|cirurgia realizada\s*:|cirurgia\s*:)\s*([^\n;.]+)/i, t);
-  const data = t.match(/\b(?:cirurgia|operad[oa]|submetid[oa])[^\n]*?\b(\d{2})\/(\d{2})\/(\d{4})\b/i);
+  // A data já vai no campo próprio.
+  if (out.cirurgia) out.cirurgia = out.cirurgia.replace(/\s*[-,(]?\s*\b(?:em|no dia|dia|na data de)\s+\d{1,2}(?:[/.].*)?$/i, '');
+  // "CIRURGIA GERAL - 18/12/2026" é o título do documento, não a data da operação; e a data tem de estar na mesma frase.
+  const data = t.match(/\b(?:cirurgia(?!\s+geral\b)|operad[oa]|submetid[oa])[^\n.;]*?\b(\d{2})[/.](\d{2})[/.](\d{4})\b/i);
   if (data) out.dataCirurgia = `${data[3]}-${data[2]}-${data[1]}`;
   out.alergias = extrairAlergias(t);
   const comorb = [];
   for (const tr of trechos(t)) if (classificarTrecho(tr) === 'comorbidades') comorb.push(tr.replace(/^comorbidades?\s*:\s*/i, ''));
   out.comorbidades = comorb.join(', ');
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
+  // "<comorbidades>" é campo em branco de um modelo, não dado.
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v && !/<[^<>\n]+>/.test(v)));
 }
 
 /** Organização sem IA: separa o texto por seções usando palavras-chave. */

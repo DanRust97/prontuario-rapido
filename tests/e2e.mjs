@@ -516,9 +516,14 @@ async function principal() {
       digitar(dlg.querySelector('[name="leito"]'), '301');
       digitar(dlg.querySelector('[name="alergias"]'), 'Penicilina');
       botaoComTexto('Criar paciente', dlg).click();
-      await new Promise((r) => setTimeout(r, 400));
-      const est = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
-      const p = est.pacientes.find((x) => x.nome.includes('Gama'));
+      // A gravação é adiada: num computador lento 400 ms não bastavam.
+      let est;
+      let p;
+      for (let i = 0; i < 50 && !p; i += 1) {
+        await new Promise((r) => setTimeout(r, 100));
+        est = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+        p = est.pacientes.find((x) => x.nome.includes('Gama'));
+      }
       return { hash: location.hash, modelo: p?.prescricao?.modelo, total: est.pacientes.length };
     });
     verificar('Alt+N cria paciente que começa no pré-operatório', novo.modelo === 'pre' && novo.total === 3 && novo.hash.endsWith('/resumo'), JSON.stringify(novo));
@@ -953,6 +958,7 @@ async function principal() {
     );
     await captura('17-celular-topo-compacto');
 
+    await espera(350);
     await js(() => {
       const e = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
       const d = new Date();
@@ -981,6 +987,226 @@ async function principal() {
     });
     verificar('configurações trazem tempo de bloqueio automático do PIN', cfgPin.temTimeout, JSON.stringify(cfgPin));
 
+    /* ---------------- 17b. Sugestões: barra fixa, remédio recolhido, desfazer, anticoagulante, reinternar, senha ---------------- */
+    await irPara(`${base}?barra#/p/${ids.alfa}/evolucao`);
+    await prep();
+    await captura('18-celular-evolucao-barra');
+    const barra = await js(async () => {
+      const b = $('.barra-fixa').getBoundingClientRect();
+      const baixos = $$('.conteudo-aba .opcao, .cabecalho .btn').filter((x) => x.offsetParent && x.getBoundingClientRect().height < 43).length;
+      const s = $('#saida-evolucao');
+      digitar(s, 'TEXTO A MAO');
+      botaoComTexto('Presença de náuseas').click();
+      const refeito = s.value;
+      botaoComTexto('Desfazer').click();
+      const topbar = $('.topbar').offsetHeight;
+      const acoes = $('.acoes-cab').offsetHeight;
+      return { topbar, acoes, topo: b.top, base: b.bottom, nav: $('.lateral').getBoundingClientRect().top, baixos, refeito: refeito !== 'TEXTO A MAO', voltou: s.value, largura: document.documentElement.scrollWidth };
+    });
+    verificar(
+      'celular: barra com "Copiar e salvar" sempre à mão, logo acima do menu, e botões de 44px',
+      barra.topo > 600 && Math.abs(barra.base - barra.nav) <= 3 && barra.baixos === 0 && barra.topbar < 70 && barra.acoes < 60 && barra.largura <= 390,
+      JSON.stringify(barra),
+    );
+    verificar('"Desfazer" devolve o texto editado à mão', barra.refeito && barra.voltou === 'TEXTO A MAO', JSON.stringify(barra));
+
+    await irPara(`${base}?barra2#/p/${ids.alfa}/prescricao`);
+    await prep();
+    const meds = await js(async () => {
+      const visiveis = () => $$('.tabela-meds [data-campo="dose"]').filter((x) => x.offsetParent).length;
+      const fechados = visiveis();
+      const linhas = $$('.resumo-med button').filter((x) => x.offsetParent).length;
+      $('.resumo-med button').click();
+      const abertos = visiveis();
+      digitar($('#uso-continuo'), 'Rivaroxabana 20 mg 1x/dia');
+      return { fechados, linhas, total: $$('[data-med]').length, abertos, aviso: $('#alerta-seguranca')?.textContent || '', rx: $('#saida-prescricao').value.includes('Enoxaparina') };
+    });
+    verificar('celular: remédio em uma linha, abre ao tocar', meds.fechados === 0 && meds.linhas === meds.total && meds.linhas > 0 && meds.abertos === 1, JSON.stringify(meds));
+    verificar('anticoagulante de casa + enoxaparina avisa na prescrição', !meds.rx || meds.aviso.includes('Dois anticoagulantes'), JSON.stringify(meds));
+    const cabe = [];
+    for (const largura of [360, 390]) {
+      await cdp.enviar('Emulation.setDeviceMetricsOverride', { width: largura, height: 844, deviceScaleFactor: 2, mobile: true });
+      await espera(150);
+      cabe.push(
+        await js(() => {
+          const t = $('.tabela-meds').parentElement;
+          return t.scrollWidth <= t.clientWidth + 1 && $('.barra-fixa').scrollWidth <= innerWidth && $$('.tabela-meds tr.aberta input').every((i) => i.getBoundingClientRect().right <= innerWidth);
+        }),
+      );
+    }
+    verificar('celular (360 e 390 px): remédio aberto cabe na tela', cabe.every(Boolean), JSON.stringify(cabe));
+    await js(() => $('.tabela-meds').scrollIntoView());
+    await captura('19-celular-remedios');
+    await cdp.enviar('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+    await irPara(`${base}?barra360#/p/${ids.alfa}/evolucao`);
+    await prep();
+    const barra360 = await js(() => ({ topo: $('.topbar').offsetHeight, barra: $('.barra-fixa').scrollWidth, botoes: $$('.barra-fixa .btn').map((b) => Math.round(b.getBoundingClientRect().right)) }));
+    verificar('celular de 360 px: topo em uma linha e os três botões da barra cabem', barra360.topo < 70 && barra360.barra <= 360 && barra360.botoes.every((x) => x <= 360), JSON.stringify(barra360));
+    await captura('20-celular-360');
+    await cdp.enviar('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+
+    await espera(350);
+    await js((id) => {
+      const e = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      const p = e.pacientes.find((x) => x.id === id);
+      const d = new Date();
+      d.setDate(d.getDate() - 20);
+      Object.assign(p, { status: 'alta', altaEm: d.toISOString(), dataInternacao: '2026-01-01' });
+      localStorage.setItem('prontuario-rapido:v1', JSON.stringify(e));
+    }, ids.alfa);
+    await irPara(`${base}?reinternar#/lista/altas`);
+    await prep();
+    const nova = await js(async (id) => {
+      botaoComTexto('Reinternar', $(`[data-paciente="${id}"]`)).click();
+      await new Promise((r) => setTimeout(r, 150));
+      $('#reinternar-outro').click();
+      botaoComTexto('Reinternar', $('dialog[open]')).click();
+      await new Promise((r) => setTimeout(r, 900));
+      const p = JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes.find((x) => x.id === id);
+      return { status: p.status, dia: p.dataInternacao, cirurgia: p.cirurgia, texto: $('.cabecalho').textContent };
+    }, ids.alfa);
+    verificar('reinternar em outro dia começa internação nova (1º DIH, sem DPO antigo)', nova.status === 'ativo' && nova.cirurgia === '' && nova.texto.includes('1º DIH') && !nova.texto.includes('DPO'), JSON.stringify(nova));
+
+    const senha = await js(async () => {
+      const ate = async (f) => {
+        for (let i = 0; i < 50 && !f(); i += 1) await new Promise((r) => setTimeout(r, 100));
+        return f();
+      };
+      $('button[aria-label="Configurações"]').click();
+      await ate(() => $('#cfg-senha-backup'));
+      $('#cfg-senha-backup').value = 'minha senha';
+      $('#cfg-senha-backup').dispatchEvent(new Event('change'));
+      botaoComTexto('Copiar backup', $('dialog[open]')).click();
+      await ate(() => $('#toasts').textContent.includes('Backup copiado com senha'));
+      const texto = await navigator.clipboard.readText();
+      // Simula outro aparelho: sem a senha guardada, o app precisa perguntar.
+      $('#cfg-senha-backup').value = '';
+      $('#cfg-senha-backup').dispatchEvent(new Event('change'));
+      botaoComTexto('Colar backup', $('dialog[open]')).click();
+      (await ate(() => $('#backup-texto'))).value = texto;
+      botaoComTexto('Restaurar', $('#backup-texto').closest('dialog')).click();
+      (await ate(() => $('#backup-senha-abrir'))).value = 'minha senha';
+      botaoComTexto('Abrir backup', $('#backup-senha-abrir').closest('dialog')).click();
+      const sub = await ate(() => $$('dialog[open]').map((d) => botaoComTexto('Substituir', d)).find(Boolean));
+      const pergunta = sub?.closest('dialog').textContent || '';
+      sub?.click();
+      await ate(() => $('#toasts').textContent.includes('Backup restaurado'));
+      return { inicio: texto.slice(0, 20), pergunta, restaurado: $('#toasts').textContent.includes('Backup restaurado') };
+    });
+    verificar('backup com senha copia, pergunta a senha e restaura', senha.inicio === 'PRONTUARIO-BACKUP-2:' && senha.pergunta.includes('paciente(s)') && senha.restaurado, JSON.stringify(senha));
+
+    const desfeito = await js(async () => {
+      const lido = () => JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      const antes = JSON.parse(localStorage.getItem('prontuario-rapido:v1:antes'));
+      for (const d of $$('dialog[open]')) d.close();
+      $('button[aria-label="Configurações"]').click();
+      await new Promise((r) => setTimeout(r, 300));
+      $('#btn-desfazer-restauracao').click();
+      await confirmarDialogo2('Voltar aos dados anteriores');
+      return { tinhaCopia: Boolean(antes), copiaSaiu: localStorage.getItem('prontuario-rapido:v1:antes') === null, pacientes: lido().pacientes.length === antes.estado.pacientes.length, aviso: $('#toasts').textContent.includes('Dados anteriores de volta') };
+      async function confirmarDialogo2(t) {
+        for (let i = 0; i < 30 && !$$('dialog[open]').some((d) => botaoComTexto(t, d)); i += 1) await new Promise((r) => setTimeout(r, 100));
+        $$('dialog[open]').map((d) => botaoComTexto(t, d)).find(Boolean).click();
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    });
+    verificar('restauração de backup pode ser desfeita', Object.values(desfeito).every(Boolean), JSON.stringify(desfeito));
+
+    /* ---------------- 17b. IA que responde depois de trocar de tela ---------------- */
+    await js((alfa) => {
+      const e = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      e.config.iaChave = 'CHAVE-FALSA-DE-TESTE';
+      e.config.iaProvedor = 'gemini';
+      const a = e.pacientes.find((p) => p.id === alfa);
+      Object.assign(a, { status: 'ativo', evolucao: null });
+      localStorage.setItem('prontuario-rapido:v1', JSON.stringify(e));
+    }, ids.alfa);
+    await irPara(`${base}?ia#/p/${ids.alfa}/resumo`);
+    await prep();
+    const corrida = await js(async (alfa) => {
+      const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+      const lido = (id) => JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes.find((p) => p.id === id);
+      const vai = async (h) => ((location.hash = h), await pausa(250));
+      let responder;
+      const original = window.fetch;
+      window.fetch = () => new Promise((ok) => (responder = (obj) => ok(new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(obj) }] } }] }), { status: 200 }))));
+      const pedido = async () => {
+        for (let i = 0; i < 50 && !responder; i += 1) await pausa(100);
+        const r = responder;
+        responder = null;
+        return r;
+      };
+      const beta = JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes.find((p) => p.id !== alfa && p.status === 'ativo').id;
+      const secoes = Object.fromEntries(['identificacao', 'diagnostico', 'comorbidades', 'alergias', 'medicacoes', 'cirurgia', 'exames', 'dispositivos', 'antibioticos', 'pendencias', 'atencao'].map((k) => [k, []]));
+
+      // Resumo pedido no paciente A, resposta chega com o B aberto.
+      digitar($('#resumo-entrada'), 'texto fictício');
+      botaoComTexto('Organizar com IA').click();
+      const r1 = await pedido();
+      await vai(`#/p/${beta}/resumo`);
+      r1({ secoes, faltando: [], cabecalho: { diagnostico: 'DIAGNOSTICO DO PACIENTE A', alergias: 'ALERGIA DO PACIENTE A' } });
+      await pausa(600);
+      await vai(`#/p/${beta}/evolucao`);
+      await vai(`#/p/${beta}/resumo`);
+      const noB = $('#principal').textContent.includes('PACIENTE A');
+      await vai(`#/p/${alfa}/resumo`);
+      const noA = $('#propostas')?.textContent.includes('ALERGIA DO PACIENTE A') || false;
+
+      // Foto da evolução: troca de aba e volta enquanto a IA lê.
+      await vai(`#/p/${alfa}/evolucao`);
+      const c = document.createElement('canvas');
+      c.width = c.height = 20;
+      const blob = await new Promise((ok) => c.toBlob(ok));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'f.png', { type: 'image/png' }));
+      $('#foto-evolucao').files = dt.files;
+      $('#foto-evolucao').dispatchEvent(new Event('change'));
+      const r2 = await pedido();
+      await vai(`#/p/${alfa}/prescricao`);
+      await vai(`#/p/${alfa}/evolucao`);
+      r2({ leito: 'enfermaria', queixas: 'com', alimentacao: 'zero', nauseas: 'vomitos', diurese: 'svd', evacuacao: 'ausente', deambulacao: 'nao', fo: 'purulenta', obs: 'OBS LIDA DA FOTO', conduta: '', pa: '', fc: '', fr: '', tax: '', sat: '', drenos: '', exames: '', faltando: [] });
+      await pausa(700);
+      const foto = $('#saida-evolucao').value.includes('OBS LIDA DA FOTO') && lido(alfa).evolucao.obs === 'OBS LIDA DA FOTO';
+
+      // Texto editado à mão e cadastro corrigido depois.
+      digitar($('#saida-evolucao'), `${$('#saida-evolucao').value}\nLINHA ESCRITA A MAO`);
+      botaoComTexto('Editar dados').click();
+      await pausa(200);
+      digitar($('dialog[open] [name=leito]'), '777');
+      await confirmarDialogo('Salvar');
+      await pausa(300);
+      const avisou = Boolean($('#dados-mudaram'));
+      botaoComTexto('Copiar e salvar', $('.barra-fixa')).click();
+      await confirmarDialogo('Atualizar e copiar');
+      await pausa(300);
+      const copiado = await navigator.clipboard.readText();
+      const texto = $('#saida-evolucao').value;
+      const atualizado = copiado.includes('Leito 777') && texto.includes('Leito 777') && texto.includes('LINHA ESCRITA A MAO') && !$('#dados-mudaram');
+
+      // Filtro do histórico não passa para o próximo paciente.
+      await vai(`#/p/${alfa}/historico`);
+      const data = $('input[aria-label="Filtrar histórico por data"]');
+      data.value = '2020-01-01';
+      data.dispatchEvent(new Event('change'));
+      await vai(`#/p/${beta}/historico`);
+      const filtroLimpo = $('input[aria-label="Filtrar histórico por data"]').value === '';
+
+      // PIN curto é recusado.
+      $('button[aria-label="Configurações"]').click();
+      await pausa(300);
+      $('#cfg-pin').value = '7';
+      botaoComTexto('Salvar', $('dialog[open]')).click();
+      await pausa(200);
+      const pinRecusado = Boolean($('dialog[open] #cfg-pin')) && !JSON.parse(localStorage.getItem('prontuario-rapido:v1')).config.pinHash;
+      for (const d of $$('dialog[open]')) d.close();
+      window.fetch = original;
+      return { noB, noA, foto, avisou, atualizado, filtroLimpo, pinRecusado };
+    }, ids.alfa);
+    verificar('resposta da IA de um paciente nunca aparece em outro', !corrida.noB && corrida.noA, JSON.stringify(corrida));
+    verificar('foto da evolução não se perde ao trocar de aba', corrida.foto, JSON.stringify(corrida));
+    verificar('texto editado avisa quando os dados do paciente mudam', corrida.avisou && corrida.atualizado, JSON.stringify(corrida));
+    verificar('filtro do histórico é de cada paciente; PIN curto é recusado', corrida.filtroLimpo && corrida.pinRecusado, JSON.stringify(corrida));
+
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
 
     /* ---------------- 18. Duas abas e sem internet (por último: gera erros de rede esperados) ---------------- */
@@ -1000,6 +1226,7 @@ async function principal() {
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
+        for (let i = 0; i < 100 && !document.querySelector('#btn-tema'); i += 1) await new Promise((r) => setTimeout(r, 100));
         window.dispatchEvent(new Event('focus'));
         document.querySelector('#btn-tema').click();
         await new Promise((r) => setTimeout(r, 600));
