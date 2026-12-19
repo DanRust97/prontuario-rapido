@@ -1,5 +1,5 @@
 import { labsTendencia } from '../core/evolucao.js';
-import { diaATB } from '../core/prescricao.js';
+import { diaATB, ehAntibioticoTerapeutico } from '../core/prescricao.js';
 import { adicionarHistorico, diasInternacao, historicoDe, removerHistorico } from '../core/store.js';
 import { fmtData, fmtHora, hojeISO, rotuloDPO, textoAlergias, textoDPO, calcDPO, uid } from '../core/util.js';
 import { app } from './app.js';
@@ -119,7 +119,7 @@ export function renderHistorico(alvo, p) {
   const dih = diasInternacao(p, hoje);
   const dpo = calcDPO(p.dataCirurgia, hoje);
   const atbs = (p.prescricao?.meds || [])
-    .filter((m) => !m.suspensa && (m.dataInicio || /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem/i.test(m.nome || '')))
+    .filter((m) => !m.suspensa && (m.dataInicio || ehAntibioticoTerapeutico(m)))
     .map((m) => {
       const d = diaATB(m, hoje);
       return `${m.nome}${d !== null ? ` (D${d})` : ''}`;

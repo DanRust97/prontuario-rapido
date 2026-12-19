@@ -9,7 +9,7 @@ import {
 } from './core/config.js';
 import { backupEmTexto, estadoParaBackup, lerBackupTexto } from './core/backup.js';
 import { semear } from './core/seed.js';
-import { Store } from './core/store.js';
+import { CHAVE_STORAGE, Store } from './core/store.js';
 import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
 import { ABAS, app } from './ui/app.js';
 import { abrirEdicaoPaciente } from './ui/cabecalho.js';
@@ -720,8 +720,31 @@ function conferirDia() {
   render();
   toast(`Virou o dia: agora é ${fmtData(app.hojeReal())}.`, 'ok', 5000);
 }
-document.addEventListener('visibilitychange', conferirDia);
-window.addEventListener('focus', conferirDia);
+
+// Cada aba guarda todos os pacientes na memória e grava tudo junto: se outra aba salvou,
+// relê antes de continuar, senão esta apagaria o que foi escrito lá.
+let outraAbaSalvou = false;
+function sincronizarAbas() {
+  if (!outraAbaSalvou || document.visibilityState !== 'visible') return;
+  outraAbaSalvou = false;
+  clearTimeout(store.timer);
+  store.timer = null;
+  if (!pinAberto) for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  store.carregar();
+  aplicarAparencia();
+  render();
+  toast('Dados atualizados: o app foi usado em outra aba.', 'ok', 4000);
+}
+window.addEventListener('storage', (e) => {
+  if (e.key !== CHAVE_STORAGE || !e.newValue) return;
+  outraAbaSalvou = true;
+  // Só a aba em uso relê na hora; a outra espera receber o foco (evita uma ficar redesenhando a outra).
+  if (document.hasFocus()) sincronizarAbas();
+});
+for (const fn of [sincronizarAbas, conferirDia]) {
+  document.addEventListener('visibilitychange', fn);
+  window.addEventListener('focus', fn);
+}
 window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
@@ -813,5 +836,17 @@ if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; r
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const jaTinhaVersao = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (jaTinhaVersao) toast('Versão nova do app baixada. Feche e abra para usar.', 'ok', 6000);
+  });
+  navigator.serviceWorker
+    .register('sw.js')
+    .then((reg) => {
+      // O app fica dias aberto na memória do celular: procura versão nova ao voltar para ele.
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+    })
+    .catch(() => {});
+  // Pede ao navegador para não apagar os dados quando o celular ficar sem espaço.
+  navigator.storage?.persist?.().catch(() => {});
 }

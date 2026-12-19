@@ -100,11 +100,14 @@ export function buscarAtalhos(termo = '', categoria = 'todas') {
   return ATALHOS.filter((a) => (categoria === 'todas' || a.cat === categoria) && (!q || normalizar(a.rotulo).includes(q)));
 }
 
-const RE_ATB = /cefazolina|ceftriaxona|cefalexina|cefalotina|cefepime|cefuroxima|metronidazol|ciprofloxacino|levofloxacino|moxifloxacino|clavulin|amoxicilina|ampicilina|oxacilina|piperacilina|tazocin|meropenem|vancomicina|clindamicina|azitromicina|bactrim|sulfametoxazol/;
+/** Nome normalizado do remédio; "ciprofloxacina" e "ciprofloxacino" são a mesma droga. */
+const normMed = (s) => normalizar(s).replace(/floxacina\b/g, 'floxacino');
+
+const RE_ATB = /\bcef|keflex|rocefin|metronidazol|flagyl|floxacino|\bcipro\b|gentamicina|amicacina|ertapenem|linezolida|teicoplanina|penicilina|benzetacil|sulbactam|clavulin|amoxicilina|ampicilina|oxacilina|piperacilina|tazocin|meropenem|vancomicina|clindamicina|azitromicina|bactrim|sulfametoxazol/;
 
 export function ehAntibioticoTerapeutico(m) {
   if (!m) return false;
-  const nome = normalizar(m.nome || '');
+  const nome = normMed(m.nome || '');
   const freq = normalizar(m.freq || '');
   if (!nome || /profilax/.test(nome) || /indu/.test(freq)) return false;
   return RE_ATB.test(nome);
@@ -188,7 +191,7 @@ export function substituirAlergiasRx(rx, p = {}) {
   const novas = [];
   const ativa = (lista, nome) => lista.some((x) => !x.suspensa && contemPalavra(normalizar(x.nome), normalizar(nome)));
   for (const m of rx.meds || []) {
-    const n = normalizar(m.nome);
+    const n = normMed(m.nome);
     const alt =
       !m.suspensa && checarAlergia(m.nome, alergias).length
         ? ALTERNATIVAS_ALERGIA.find((a) => a.para.some((t) => contemPalavra(n, t)) && !checarAlergia(a.nome, alergias).length)
@@ -349,8 +352,8 @@ export function textoPrescricao(p, rx, hoje = hojeISO()) {
 export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
   if (!anteriorRx) return { adicionados: [], suspensos: [], alterados: [] };
   const ativos = (rx) => (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim());
-  const antMapa = new Map(ativos(anteriorRx).map((m) => [normalizar(m.nome), linhaMed(m, hoje)]));
-  const atuMapa = new Map(ativos(atualRx).map((m) => [normalizar(m.nome), linhaMed(m, hoje)]));
+  const antMapa = new Map(ativos(anteriorRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
+  const atuMapa = new Map(ativos(atualRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
   const adicionados = [];
   const suspensos = [];
   const alterados = [];
@@ -369,35 +372,38 @@ export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
 
 /* ---------------------------- Alergias ---------------------------- */
 
+const CEFALOSPORINAS = ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima', 'cefoxitina', 'cefadroxila', 'ceftazidima', 'cefotaxima', 'keflex', 'rocefin', 'kefazol'];
+
+// Inclui nomes comerciais: é assim que aparecem no uso contínuo e nas receitas.
 // Alergia a qualquer remédio de `meds` vale para o grupo todo; `nomes` são só os nomes da classe.
 const GRUPOS_ALERGIA = [
   {
     nomes: ['penicilinas', 'betalactamico', 'betalactamicos', 'beta lactamico', 'beta lactamicos'],
-    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin'],
-    cruzada: ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima'],
+    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'],
+    cruzada: CEFALOSPORINAS,
   },
   {
     nomes: ['cefalosporina', 'cefalosporinas'],
-    meds: ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima'],
+    meds: CEFALOSPORINAS,
   },
   // Compostos de farmácia que levam dipirona entram aqui (aparecem no uso contínuo).
-  { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'buscopan composto'] },
+  { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'lisador', 'magnopyrol', 'buscopan composto'] },
   {
     nomes: ['aine', 'aines', 'anti inflamatorio', 'anti inflamatorios', 'antiinflamatorio', 'antiinflamatorios'],
-    meds: ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'meloxicam', 'cetorolaco', 'nimesulida', 'naproxeno', 'profenid', 'aas', 'aspirina', 'acido acetilsalicilico'],
+    meds: ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'meloxicam', 'cetorolaco', 'nimesulida', 'naproxeno', 'profenid', 'aas', 'aspirina', 'acido acetilsalicilico', 'voltaren', 'cataflam', 'toragesic', 'toradol', 'alivium', 'advil', 'nisulid', 'tilatil', 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia'],
   },
   {
     nomes: ['opioide', 'opioides', 'opiaceo', 'opiaceos'],
-    meds: ['morfina', 'tramadol', 'codeina', 'fentanil', 'metadona', 'oxicodona', 'tramal'],
+    meds: ['morfina', 'tramadol', 'codeina', 'fentanil', 'metadona', 'oxicodona', 'tramal', 'dimorf', 'tylex', 'paco', 'petidina', 'dolantina', 'nalbufina'],
   },
   {
     nomes: ['quinolona', 'quinolonas'],
-    meds: ['ciprofloxacino', 'levofloxacino', 'moxifloxacino'],
+    meds: ['ciprofloxacino', 'levofloxacino', 'moxifloxacino', 'norfloxacino', 'cipro', 'levaquin', 'tavanic'],
   },
   { nomes: ['sulfa', 'sulfas', 'sulfonamida'], meds: ['sulfametoxazol', 'bactrim'] },
   { nomes: [], meds: ['metronidazol', 'flagyl'] },
-  { nomes: [], meds: ['heparina', 'enoxaparina', 'clexane'] },
-  { nomes: [], meds: ['paracetamol', 'acetaminofeno', 'tylenol'] },
+  { nomes: [], meds: ['heparina', 'enoxaparina', 'clexane', 'cutenox', 'dalteparina'] },
+  { nomes: [], meds: ['paracetamol', 'acetaminofeno', 'tylenol', 'tylex', 'paco'] },
   { nomes: [], meds: ['escopolamina', 'buscopan', 'hioscina'] },
   { nomes: [], meds: ['metoclopramida', 'plasil'] },
 ];
@@ -411,11 +417,11 @@ const contemPalavra = (texto, termo) => ` ${texto} `.includes(` ${termo} `);
  * tipo: 'direta' (mesmo fármaco), 'classe' (mesma classe), 'cruzada' (reação cruzada possível).
  */
 export function checarAlergia(nomeMed, alergias) {
-  const medN = normalizar(nomeMed);
+  const medN = normMed(nomeMed);
   if (!medN) return [];
   const achados = [];
   for (const al of listaAlergias(alergias)) {
-    const a = normalizar(al);
+    const a = normMed(al);
     if (!a) continue;
     const tokens = a.split(' ').filter((t) => t.length >= 4 && !PALAVRAS_IGNORADAS.has(t));
     if (contemPalavra(medN, a) || tokens.some((t) => contemPalavra(medN, t))) {
@@ -552,11 +558,11 @@ function mgPorDose(dose) {
 }
 
 function farmaco(m) {
-  const n = normalizar(m.nome);
+  const n = normMed(m.nome);
   return n.split(' ')[0] || '';
 }
 
-const tem = (lista, termos) => lista.some((m) => termos.some((t) => contemPalavra(normalizar(m.nome), t)));
+const tem = (lista, termos) => lista.some((m) => termos.some((t) => contemPalavra(normMed(m.nome), t)));
 
 /**
  * Revisão determinística da prescrição. Só aponta; nunca altera.
@@ -577,7 +583,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
     vistos.set(f, true);
   }
   for (const [classe, termos] of CLASSE) {
-    const da = meds.filter((m) => termos.some((t) => contemPalavra(normalizar(m.nome), t)));
+    const da = meds.filter((m) => termos.some((t) => contemPalavra(normMed(m.nome), t)));
     const distintos = new Set(da.map(farmaco));
     if (distintos.size > 1) {
       const nomes = [...distintos].join(' + ');
@@ -591,7 +597,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
 
   const peso = pesoKg(p);
   for (const m of meds) {
-    const n = normalizar(m.nome);
+    const n = normMed(m.nome);
     const mg = mgPorDose(m.dose);
     const vezes = MULT_DIA[String(m.freq || '').toLowerCase().replace(/\s+/g, '')];
     const diaria = mg !== null && vezes ? mg * vezes : null;
@@ -617,7 +623,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
 
   const renais = meds.filter((m) =>
     ['enoxaparina', 'cetoprofeno', 'ciprofloxacino', 'morfina', 'tramadol', 'cefazolina'].some((t) =>
-      contemPalavra(normalizar(m.nome), t),
+      contemPalavra(normMed(m.nome), t),
     ),
   );
   if (renais.length)

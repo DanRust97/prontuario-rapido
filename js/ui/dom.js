@@ -153,7 +153,11 @@ export function modal({ titulo, corpo, acoes = [{ rotulo: 'Fechar', valor: null 
     anexar(form, [h('header', null, h('h2', null, titulo)), h('div', { class: 'corpo' }, corpo), rodape]);
     dlg.append(form);
     dlg.addEventListener('cancel', () => resolve(null));
-    dlg.addEventListener('close', () => setTimeout(() => dlg.remove(), 0));
+    // Fechado por fora (restaurar backup, outra aba): quem esperava a resposta recebe null.
+    dlg.addEventListener('close', () => {
+      resolve(null);
+      setTimeout(() => dlg.remove(), 0);
+    });
     document.body.append(dlg);
     dlg.showModal();
     aoAbrir?.(dlg);
@@ -190,7 +194,8 @@ export function imprimir(titulo, texto) {
   setTimeout(() => {
     ifr.contentWindow.focus();
     ifr.contentWindow.print();
-    setTimeout(() => ifr.remove(), 1000);
+    // No celular print() não espera a impressão: tirar o iframe cedo deixaria a folha em branco.
+    setTimeout(() => ifr.remove(), 120000);
   }, 50);
 }
 

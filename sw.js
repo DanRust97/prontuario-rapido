@@ -1,71 +1,89 @@
-// Abre rápido mesmo com internet ruim no hospital:
-// - fontes e ícones: cache primeiro (atualiza em segundo plano se faltar).
-// - HTML/JS/CSS: rede com limite curto (2 s); se demorar ou falhar, usa o cache e segue atualizando em segundo plano.
-const CACHE = 'prontuario-rapido-v2';
-const TEMPO_LIMITE_MS = 2000;
-const CASCA_INICIAL = ['./', './index.html', './manifest.webmanifest', './css/app.css', './icons/logo.svg'];
+// Funciona sem internet: baixa a versão inteira do app de uma vez e abre sempre pela cópia guardada.
+// Versão nova só substitui a antiga depois de baixada por completo (nunca mistura arquivos das duas).
+// VERSAO e ARQUIVOS são preenchidos por scripts/versao-sw.mjs; não edite à mão.
+const VERSAO = 'f3926c37ca25';
+const ARQUIVOS = [
+  'css/app.css',
+  'fonts/quicksand-latin-ext.woff2',
+  'fonts/quicksand-latin.woff2',
+  'icons/icone-180.png',
+  'icons/icone-192.png',
+  'icons/icone-512.png',
+  'icons/logo.svg',
+  'index.html',
+  'js/ai.js',
+  'js/core/backup.js',
+  'js/core/config.js',
+  'js/core/dias.js',
+  'js/core/encaminhamento.js',
+  'js/core/evolucao.js',
+  'js/core/modelos.js',
+  'js/core/prescricao.js',
+  'js/core/resumo.js',
+  'js/core/seed.js',
+  'js/core/store.js',
+  'js/core/util.js',
+  'js/main.js',
+  'js/ui/app.js',
+  'js/ui/cabecalho.js',
+  'js/ui/dom.js',
+  'js/ui/icones.js',
+  'js/ui/lista.js',
+  'js/ui/paciente.js',
+  'js/ui/tab-encaminhamento.js',
+  'js/ui/tab-evolucao.js',
+  'js/ui/tab-historico.js',
+  'js/ui/tab-modelos.js',
+  'js/ui/tab-prescricao.js',
+  'js/ui/tab-resumo.js',
+  'js/ui/voz.js',
+  'manifest.webmanifest',
+];
+const PREFIXO = 'prontuario-rapido-';
+const CACHE = PREFIXO + VERSAO;
+// No computador de desenvolvimento, o arquivo do disco vale mais que a cópia guardada.
+const LOCAL = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches
-      .open(CACHE)
-      .then((c) => Promise.allSettled(CASCA_INICIAL.map((u) => c.add(u))))
-      .then(() => self.skipWaiting()),
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await Promise.all(
+        ARQUIVOS.map(async (arquivo) => {
+          // "?v=" evita receber uma cópia antiga do servidor logo após publicar.
+          const resp = await fetch(`./${arquivo}?v=${VERSAO}`, { cache: 'no-store' });
+          if (!resp.ok) throw new Error(`${arquivo}: ${resp.status}`);
+          await cache.put(`./${arquivo}`, resp);
+        }),
+      );
+      await self.skipWaiting();
+    })(),
   );
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches
-      .keys()
-      .then((chaves) => Promise.all(chaves.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    (async () => {
+      // O endereço github.io é dividido com outros projetos: só apaga os caches deste app.
+      for (const k of await caches.keys()) if (k.startsWith(PREFIXO) && k !== CACHE) await caches.delete(k);
+      await self.clients.claim();
+    })(),
   );
 });
 
-function salvarNoCache(req, resp) {
-  if (!resp || !resp.ok) return resp;
-  const copia = resp.clone();
-  caches.open(CACHE).then((c) => c.put(req, copia));
-  return resp;
-}
-
-function ehEstaticoImutavel(url) {
-  return /\/(fonts|icons)\//.test(url.pathname);
-}
-
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-
-  if (ehEstaticoImutavel(url)) {
-    e.respondWith(
-      caches.match(req).then((emCache) => {
-        const busca = fetch(req).then((resp) => salvarNoCache(req, resp)).catch(() => emCache);
-        return emCache || busca;
-      }),
-    );
-    return;
-  }
-
-  const daRede = fetch(req)
-    .then((resp) => salvarNoCache(req, resp))
-    .catch(() => null);
-  e.waitUntil(daRede);
-
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
     (async () => {
-      const emCache = await caches.match(req);
-      const fallback = () => emCache || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error());
-      if (!emCache) return (await daRede) || fallback();
-      let timer;
-      const limite = new Promise((r) => {
-        timer = setTimeout(() => r(null), TEMPO_LIMITE_MS);
-      });
-      const resp = await Promise.race([daRede, limite]);
-      clearTimeout(timer);
-      return resp || emCache;
+      const cache = await caches.open(CACHE);
+      const guardado = await cache.match(req.mode === 'navigate' ? './index.html' : req, { ignoreSearch: true });
+      if (guardado && !LOCAL) return guardado;
+      try {
+        return await fetch(req);
+      } catch {
+        return guardado || Response.error();
+      }
     })(),
   );
 });

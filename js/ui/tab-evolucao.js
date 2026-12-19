@@ -465,9 +465,11 @@ export function renderEvolucao(alvo, p) {
           titulo: `Copia, salva e abre ${proximo.nome || 'próximo paciente'} na Evolução`,
           disabled: !ativo,
           onClick: async () => {
-            await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
+            const copiou = await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
             salvar({ silencioso: true });
-            app.abrirPaciente(proximo.id, 'evolucao');
+            // Sem cópia, fica neste paciente: senão o próximo "colar" no Tasy seria o texto de outro.
+            if (copiou) app.abrirPaciente(proximo.id, 'evolucao');
+            else app.render();
           },
         })
       : null,

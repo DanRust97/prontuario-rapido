@@ -982,6 +982,42 @@ async function principal() {
     verificar('configurações trazem tempo de bloqueio automático do PIN', cfgPin.temTimeout, JSON.stringify(cfgPin));
 
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
+
+    /* ---------------- 18. Duas abas e sem internet (por último: gera erros de rede esperados) ---------------- */
+    await irPara(`${base}?aba1#/p/${ids.alfa}/evolucao`);
+    const alvo2 = await (await fetch(`http://127.0.0.1:${porta}/json/new?${encodeURIComponent(`${base}?aba2#/lista/todos`)}`, { method: 'PUT' })).json();
+    const cdp2 = new CDP(alvo2.webSocketDebuggerUrl);
+    await cdp2.aberto();
+    await espera(1500);
+    await js(() => {
+      const o = document.querySelector('#ev-obs');
+      o.value = 'ESCRITO NA ABA 1';
+      o.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await espera(600);
+    await cdp2.enviar('Page.bringToFront');
+    const naAba2 = await cdp2.enviar('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: `(async () => {
+        window.dispatchEvent(new Event('focus'));
+        document.querySelector('#btn-tema').click();
+        await new Promise((r) => setTimeout(r, 600));
+        return localStorage.getItem('prontuario-rapido:v1').includes('ESCRITO NA ABA 1');
+      })()`,
+    });
+    verificar('usar outra aba não apaga o que foi escrito na primeira', naAba2.result.value === true, JSON.stringify(naAba2));
+    await cdp2.enviar('Page.close').catch(() => {});
+    cdp2.ws.close();
+    await cdp.enviar('Page.bringToFront');
+
+    servidor.closeAllConnections();
+    await new Promise((r) => servidor.close(r));
+    await cdp.enviar('Network.enable');
+    await cdp.enviar('Network.clearBrowserCache');
+    await irPara(`${base}?offline#/lista/todos`).catch(() => {});
+    const offline = await js(() => document.querySelectorAll('.cartao-paciente').length);
+    verificar('abre sem internet e mostra os pacientes', offline > 0, String(offline));
     cdp.ws.close();
   } finally {
     nav.kill();

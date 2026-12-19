@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { carimbar } from '../../scripts/versao-sw.mjs';
 import { organizarResumo } from '../../js/ai.js';
 import { abrirDia, textoDoDia } from '../../js/core/dias.js';
 import { rascunhoEvolucao } from '../../js/core/evolucao.js';
@@ -10,6 +12,27 @@ import { Store, adicionarHistorico, estadoVazio, novoPaciente, proximoPacienteVi
 import { temAlergia, textoAlergias } from '../../js/core/util.js';
 
 const nomes = (rx) => rx.meds.map((m) => m.nome);
+
+test('alergia reconhece variação de nome e nome comercial', () => {
+  for (const [remedio, alergia] of [
+    ['Ciprofloxacino', 'Ciprofloxacina'],
+    ['Ciprofloxacina', 'quinolona'],
+    ['Keflex', 'penicilina'],
+    ['Cefoxitina', 'cefalosporina'],
+    ['Lisador', 'Dipirona'],
+    ['Voltaren', 'AINE'],
+    ['Dimorf', 'Morfina'],
+    ['Tylex', 'Paracetamol'],
+    ['Tylex', 'Codeína'],
+  ])
+    assert.ok(checarAlergia(remedio, alergia).length, `${remedio} x ${alergia}`);
+  assert.deepEqual(checarAlergia('Omeprazol', 'Dipirona, Penicilina, AINE'), []);
+});
+
+test('sw.js está carimbado com a versão atual (senão os celulares não atualizam)', () => {
+  const sw = readFileSync(new URL('../../sw.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(sw, carimbar(sw), 'Rode: npm run build:claude');
+});
 
 test('pacotes com antibiótico já começam contando D1/D2/D3', () => {
   const { rx } = prescricaoPacote('apendicectomia', {}, undefined, '2026-12-18');

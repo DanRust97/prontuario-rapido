@@ -100,6 +100,7 @@ try {
 let html = readFileSync(join(RAIZ, 'index.html'), 'utf8').replace(/\r\n?/g, '\n');
 html = html
   .replace(/<link rel="manifest"[^>]*>\n?/i, '')
+  .replace(/<link rel="apple-touch-icon"[^>]*>\n?/i, '')
   .replace(/<link rel="preload"[^>]*>\n?/i, '')
   .replace(/href="icons\/logo\.svg"/g, `href="${logoDataUri}"`)
   .replace(/<link rel="stylesheet" href="css\/app\.css" \/>/, () => `<style>\n${css}\n</style>`)

@@ -11,8 +11,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Prontuário" />
     <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9udHXDoXJpbyByw6FwaWRvIj4NCiAgPHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTYiIGZpbGw9IiMwYjVjNmIiLz4NCiAgPHJlY3QgeD0iMTYiIHk9IjEzIiB3aWR0aD0iMzIiIGhlaWdodD0iNDAiIHJ4PSI3IiBmaWxsPSIjZmZmZmZmIi8+DQogIDxyZWN0IHg9IjI0LjUiIHk9IjguNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjkiIHJ4PSIzLjUiIGZpbGw9IiNkMDE0MmYiLz4NCiAgPHBhdGggZD0iTTIxIDM1aDYuNWwzLTcuNSA0LjUgMTQgMy02LjVoNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZDAxNDJmIiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+DQo8L3N2Zz4NCg==" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9udHXDoXJpbyByw6FwaWRvIj4NCiAgPHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTYiIGZpbGw9IiMwYjVjNmIiLz4NCiAgPHJlY3QgeD0iMTYiIHk9IjEzIiB3aWR0aD0iMzIiIGhlaWdodD0iNDAiIHJ4PSI3IiBmaWxsPSIjZmZmZmZmIi8+DQogIDxyZWN0IHg9IjI0LjUiIHk9IjguNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjkiIHJ4PSIzLjUiIGZpbGw9IiNkMDE0MmYiLz4NCiAgPHBhdGggZD0iTTIxIDM1aDYuNWwzLTcuNSA0LjUgMTQgMy02LjVoNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZDAxNDJmIiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+DQo8L3N2Zz4NCg==" />
-            <style>
+                <style>
 @font-face {
   font-family: 'Quicksand';
   font-style: normal;
@@ -1524,7 +1523,8 @@ dialog.modal footer {
     font-size: 16px;
   }
   .saida {
-    font-size: 0.84rem;
+    /* Abaixo de 16px o iPhone dá zoom sozinho ao tocar no texto. */
+    font-size: 16px;
     min-height: 12rem;
   }
   .opcao {
@@ -2899,11 +2899,14 @@ function buscarAtalhos(termo = '', categoria = 'todas') {
   return ATALHOS.filter((a) => (categoria === 'todas' || a.cat === categoria) && (!q || normalizar(a.rotulo).includes(q)));
 }
 
-const RE_ATB = /cefazolina|ceftriaxona|cefalexina|cefalotina|cefepime|cefuroxima|metronidazol|ciprofloxacino|levofloxacino|moxifloxacino|clavulin|amoxicilina|ampicilina|oxacilina|piperacilina|tazocin|meropenem|vancomicina|clindamicina|azitromicina|bactrim|sulfametoxazol/;
+/** Nome normalizado do remédio; "ciprofloxacina" e "ciprofloxacino" são a mesma droga. */
+const normMed = (s) => normalizar(s).replace(/floxacina\b/g, 'floxacino');
+
+const RE_ATB = /\bcef|keflex|rocefin|metronidazol|flagyl|floxacino|\bcipro\b|gentamicina|amicacina|ertapenem|linezolida|teicoplanina|penicilina|benzetacil|sulbactam|clavulin|amoxicilina|ampicilina|oxacilina|piperacilina|tazocin|meropenem|vancomicina|clindamicina|azitromicina|bactrim|sulfametoxazol/;
 
 function ehAntibioticoTerapeutico(m) {
   if (!m) return false;
-  const nome = normalizar(m.nome || '');
+  const nome = normMed(m.nome || '');
   const freq = normalizar(m.freq || '');
   if (!nome || /profilax/.test(nome) || /indu/.test(freq)) return false;
   return RE_ATB.test(nome);
@@ -2987,7 +2990,7 @@ function substituirAlergiasRx(rx, p = {}) {
   const novas = [];
   const ativa = (lista, nome) => lista.some((x) => !x.suspensa && contemPalavra(normalizar(x.nome), normalizar(nome)));
   for (const m of rx.meds || []) {
-    const n = normalizar(m.nome);
+    const n = normMed(m.nome);
     const alt =
       !m.suspensa && checarAlergia(m.nome, alergias).length
         ? ALTERNATIVAS_ALERGIA.find((a) => a.para.some((t) => contemPalavra(n, t)) && !checarAlergia(a.nome, alergias).length)
@@ -3148,8 +3151,8 @@ function textoPrescricao(p, rx, hoje = hojeISO()) {
 function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
   if (!anteriorRx) return { adicionados: [], suspensos: [], alterados: [] };
   const ativos = (rx) => (rx.meds || []).filter((m) => !m.suspensa && (m.nome || '').trim());
-  const antMapa = new Map(ativos(anteriorRx).map((m) => [normalizar(m.nome), linhaMed(m, hoje)]));
-  const atuMapa = new Map(ativos(atualRx).map((m) => [normalizar(m.nome), linhaMed(m, hoje)]));
+  const antMapa = new Map(ativos(anteriorRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
+  const atuMapa = new Map(ativos(atualRx).map((m) => [normMed(m.nome), linhaMed(m, hoje)]));
   const adicionados = [];
   const suspensos = [];
   const alterados = [];
@@ -3168,35 +3171,38 @@ function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
 
 /* ---------------------------- Alergias ---------------------------- */
 
+const CEFALOSPORINAS = ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima', 'cefoxitina', 'cefadroxila', 'ceftazidima', 'cefotaxima', 'keflex', 'rocefin', 'kefazol'];
+
+// Inclui nomes comerciais: é assim que aparecem no uso contínuo e nas receitas.
 // Alergia a qualquer remédio de `meds` vale para o grupo todo; `nomes` são só os nomes da classe.
 const GRUPOS_ALERGIA = [
   {
     nomes: ['penicilinas', 'betalactamico', 'betalactamicos', 'beta lactamico', 'beta lactamicos'],
-    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin'],
-    cruzada: ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima'],
+    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'],
+    cruzada: CEFALOSPORINAS,
   },
   {
     nomes: ['cefalosporina', 'cefalosporinas'],
-    meds: ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima'],
+    meds: CEFALOSPORINAS,
   },
   // Compostos de farmácia que levam dipirona entram aqui (aparecem no uso contínuo).
-  { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'buscopan composto'] },
+  { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'lisador', 'magnopyrol', 'buscopan composto'] },
   {
     nomes: ['aine', 'aines', 'anti inflamatorio', 'anti inflamatorios', 'antiinflamatorio', 'antiinflamatorios'],
-    meds: ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'meloxicam', 'cetorolaco', 'nimesulida', 'naproxeno', 'profenid', 'aas', 'aspirina', 'acido acetilsalicilico'],
+    meds: ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'meloxicam', 'cetorolaco', 'nimesulida', 'naproxeno', 'profenid', 'aas', 'aspirina', 'acido acetilsalicilico', 'voltaren', 'cataflam', 'toragesic', 'toradol', 'alivium', 'advil', 'nisulid', 'tilatil', 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia'],
   },
   {
     nomes: ['opioide', 'opioides', 'opiaceo', 'opiaceos'],
-    meds: ['morfina', 'tramadol', 'codeina', 'fentanil', 'metadona', 'oxicodona', 'tramal'],
+    meds: ['morfina', 'tramadol', 'codeina', 'fentanil', 'metadona', 'oxicodona', 'tramal', 'dimorf', 'tylex', 'paco', 'petidina', 'dolantina', 'nalbufina'],
   },
   {
     nomes: ['quinolona', 'quinolonas'],
-    meds: ['ciprofloxacino', 'levofloxacino', 'moxifloxacino'],
+    meds: ['ciprofloxacino', 'levofloxacino', 'moxifloxacino', 'norfloxacino', 'cipro', 'levaquin', 'tavanic'],
   },
   { nomes: ['sulfa', 'sulfas', 'sulfonamida'], meds: ['sulfametoxazol', 'bactrim'] },
   { nomes: [], meds: ['metronidazol', 'flagyl'] },
-  { nomes: [], meds: ['heparina', 'enoxaparina', 'clexane'] },
-  { nomes: [], meds: ['paracetamol', 'acetaminofeno', 'tylenol'] },
+  { nomes: [], meds: ['heparina', 'enoxaparina', 'clexane', 'cutenox', 'dalteparina'] },
+  { nomes: [], meds: ['paracetamol', 'acetaminofeno', 'tylenol', 'tylex', 'paco'] },
   { nomes: [], meds: ['escopolamina', 'buscopan', 'hioscina'] },
   { nomes: [], meds: ['metoclopramida', 'plasil'] },
 ];
@@ -3210,11 +3216,11 @@ const contemPalavra = (texto, termo) => ` ${texto} `.includes(` ${termo} `);
  * tipo: 'direta' (mesmo fármaco), 'classe' (mesma classe), 'cruzada' (reação cruzada possível).
  */
 function checarAlergia(nomeMed, alergias) {
-  const medN = normalizar(nomeMed);
+  const medN = normMed(nomeMed);
   if (!medN) return [];
   const achados = [];
   for (const al of listaAlergias(alergias)) {
-    const a = normalizar(al);
+    const a = normMed(al);
     if (!a) continue;
     const tokens = a.split(' ').filter((t) => t.length >= 4 && !PALAVRAS_IGNORADAS.has(t));
     if (contemPalavra(medN, a) || tokens.some((t) => contemPalavra(medN, t))) {
@@ -3351,11 +3357,11 @@ function mgPorDose(dose) {
 }
 
 function farmaco(m) {
-  const n = normalizar(m.nome);
+  const n = normMed(m.nome);
   return n.split(' ')[0] || '';
 }
 
-const tem = (lista, termos) => lista.some((m) => termos.some((t) => contemPalavra(normalizar(m.nome), t)));
+const tem = (lista, termos) => lista.some((m) => termos.some((t) => contemPalavra(normMed(m.nome), t)));
 
 /**
  * Revisão determinística da prescrição. Só aponta; nunca altera.
@@ -3376,7 +3382,7 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
     vistos.set(f, true);
   }
   for (const [classe, termos] of CLASSE) {
-    const da = meds.filter((m) => termos.some((t) => contemPalavra(normalizar(m.nome), t)));
+    const da = meds.filter((m) => termos.some((t) => contemPalavra(normMed(m.nome), t)));
     const distintos = new Set(da.map(farmaco));
     if (distintos.size > 1) {
       const nomes = [...distintos].join(' + ');
@@ -3390,7 +3396,7 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
 
   const peso = pesoKg(p);
   for (const m of meds) {
-    const n = normalizar(m.nome);
+    const n = normMed(m.nome);
     const mg = mgPorDose(m.dose);
     const vezes = MULT_DIA[String(m.freq || '').toLowerCase().replace(/\s+/g, '')];
     const diaria = mg !== null && vezes ? mg * vezes : null;
@@ -3416,7 +3422,7 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
 
   const renais = meds.filter((m) =>
     ['enoxaparina', 'cetoprofeno', 'ciprofloxacino', 'morfina', 'tramadol', 'cefazolina'].some((t) =>
-      contemPalavra(normalizar(m.nome), t),
+      contemPalavra(normMed(m.nome), t),
     ),
   );
   if (renais.length)
@@ -3725,6 +3731,7 @@ __exp.app = app; __exp.ABAS = ABAS;
 
 __def('js/core/modelos.js', (__exp, __req) => {
 const { ASSINATURA, MEDICO, enderecoLocal } = __req('js/core/config.js');
+const { ehAntibioticoTerapeutico } = __req('js/core/prescricao.js');
 const { fmtData, fmtHora, hojeISO, idadeSexo, linhas, num, paraTasy, ph, textoAlergias, textoDPO } = __req('js/core/util.js');
 
 const LINHA_ASSINATURA = '__________________________________';
@@ -4066,7 +4073,7 @@ function gerarRascunhoAlta(p = {}, estado = {}, { hoje = hojeISO(), local = 'HP'
   const dpo = textoDPO(p, hoje);
   const uso = linhas(p.prescricao?.usoContinuo);
   const atbs = (p.prescricao?.meds || [])
-    .filter((m) => !m.suspensa && /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem|vancomicina/i.test(m.nome || ''))
+    .filter((m) => !m.suspensa && ehAntibioticoTerapeutico(m))
     .map((m) => m.nome);
 
   const resumoEv = ultEv?.texto
@@ -4500,7 +4507,11 @@ function modal({ titulo, corpo, acoes = [{ rotulo: 'Fechar', valor: null }], aoA
     anexar(form, [h('header', null, h('h2', null, titulo)), h('div', { class: 'corpo' }, corpo), rodape]);
     dlg.append(form);
     dlg.addEventListener('cancel', () => resolve(null));
-    dlg.addEventListener('close', () => setTimeout(() => dlg.remove(), 0));
+    // Fechado por fora (restaurar backup, outra aba): quem esperava a resposta recebe null.
+    dlg.addEventListener('close', () => {
+      resolve(null);
+      setTimeout(() => dlg.remove(), 0);
+    });
     document.body.append(dlg);
     dlg.showModal();
     aoAbrir?.(dlg);
@@ -4537,7 +4548,8 @@ function imprimir(titulo, texto) {
   setTimeout(() => {
     ifr.contentWindow.focus();
     ifr.contentWindow.print();
-    setTimeout(() => ifr.remove(), 1000);
+    // No celular print() não espera a impressão: tirar o iframe cedo deixaria a folha em branco.
+    setTimeout(() => ifr.remove(), 120000);
   }, 50);
 }
 
@@ -6751,9 +6763,11 @@ function renderEvolucao(alvo, p) {
           titulo: `Copia, salva e abre ${proximo.nome || 'próximo paciente'} na Evolução`,
           disabled: !ativo,
           onClick: async () => {
-            await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
+            const copiou = await copiar(saida.value, { aviso: `Copiada e salva. Abrindo leito ${proximo.leito || '-'}` });
             salvar({ silencioso: true });
-            app.abrirPaciente(proximo.id, 'evolucao');
+            // Sem cópia, fica neste paciente: senão o próximo "colar" no Tasy seria o texto de outro.
+            if (copiou) app.abrirPaciente(proximo.id, 'evolucao');
+            else app.render();
           },
         })
       : null,
@@ -6871,7 +6885,7 @@ __exp.renderEvolucao = renderEvolucao;
 
 __def('js/ui/tab-historico.js', (__exp, __req) => {
 const { labsTendencia } = __req('js/core/evolucao.js');
-const { diaATB } = __req('js/core/prescricao.js');
+const { diaATB, ehAntibioticoTerapeutico } = __req('js/core/prescricao.js');
 const { adicionarHistorico, diasInternacao, historicoDe, removerHistorico } = __req('js/core/store.js');
 const { fmtData, fmtHora, hojeISO, rotuloDPO, textoAlergias, textoDPO, calcDPO, uid } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
@@ -6991,7 +7005,7 @@ function renderHistorico(alvo, p) {
   const dih = diasInternacao(p, hoje);
   const dpo = calcDPO(p.dataCirurgia, hoje);
   const atbs = (p.prescricao?.meds || [])
-    .filter((m) => !m.suspensa && (m.dataInicio || /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem/i.test(m.nome || '')))
+    .filter((m) => !m.suspensa && (m.dataInicio || ehAntibioticoTerapeutico(m)))
     .map((m) => {
       const d = diaATB(m, hoje);
       return `${m.nome}${d !== null ? ` (D${d})` : ''}`;
@@ -8336,7 +8350,7 @@ __def('js/main.js', (__exp, __req) => {
 const { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, MODELOS_IA_POR_PROVEDOR, PROVEDORES_IA, ZOOM } = __req('js/core/config.js');
 const { backupEmTexto, estadoParaBackup, lerBackupTexto } = __req('js/core/backup.js');
 const { semear } = __req('js/core/seed.js');
-const { Store } = __req('js/core/store.js');
+const { CHAVE_STORAGE, Store } = __req('js/core/store.js');
 const { fmtData, fmtHora, hojeISO, normalizar, somarDias } = __req('js/core/util.js');
 const { ABAS, app } = __req('js/ui/app.js');
 const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
@@ -9047,8 +9061,31 @@ function conferirDia() {
   render();
   toast(`Virou o dia: agora é ${fmtData(app.hojeReal())}.`, 'ok', 5000);
 }
-document.addEventListener('visibilitychange', conferirDia);
-window.addEventListener('focus', conferirDia);
+
+// Cada aba guarda todos os pacientes na memória e grava tudo junto: se outra aba salvou,
+// relê antes de continuar, senão esta apagaria o que foi escrito lá.
+let outraAbaSalvou = false;
+function sincronizarAbas() {
+  if (!outraAbaSalvou || document.visibilityState !== 'visible') return;
+  outraAbaSalvou = false;
+  clearTimeout(store.timer);
+  store.timer = null;
+  if (!pinAberto) for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  store.carregar();
+  aplicarAparencia();
+  render();
+  toast('Dados atualizados: o app foi usado em outra aba.', 'ok', 4000);
+}
+window.addEventListener('storage', (e) => {
+  if (e.key !== CHAVE_STORAGE || !e.newValue) return;
+  outraAbaSalvou = true;
+  // Só a aba em uso relê na hora; a outra espera receber o foco (evita uma ficar redesenhando a outra).
+  if (document.hasFocus()) sincronizarAbas();
+});
+for (const fn of [sincronizarAbas, conferirDia]) {
+  document.addEventListener('visibilitychange', fn);
+  window.addEventListener('focus', fn);
+}
 window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
@@ -9140,7 +9177,19 @@ if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; r
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const jaTinhaVersao = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (jaTinhaVersao) toast('Versão nova do app baixada. Feche e abra para usar.', 'ok', 6000);
+  });
+  navigator.serviceWorker
+    .register('sw.js')
+    .then((reg) => {
+      // O app fica dias aberto na memória do celular: procura versão nova ao voltar para ele.
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+    })
+    .catch(() => {});
+  // Pede ao navegador para não apagar os dados quando o celular ficar sem espaço.
+  navigator.storage?.persist?.().catch(() => {});
 }
 
 

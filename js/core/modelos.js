@@ -1,4 +1,5 @@
 import { ASSINATURA, MEDICO, enderecoLocal } from './config.js';
+import { ehAntibioticoTerapeutico } from './prescricao.js';
 import { fmtData, fmtHora, hojeISO, idadeSexo, linhas, num, paraTasy, ph, textoAlergias, textoDPO } from './util.js';
 
 const LINHA_ASSINATURA = '__________________________________';
@@ -340,7 +341,7 @@ export function gerarRascunhoAlta(p = {}, estado = {}, { hoje = hojeISO(), local
   const dpo = textoDPO(p, hoje);
   const uso = linhas(p.prescricao?.usoContinuo);
   const atbs = (p.prescricao?.meds || [])
-    .filter((m) => !m.suspensa && /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem|vancomicina/i.test(m.nome || ''))
+    .filter((m) => !m.suspensa && ehAntibioticoTerapeutico(m))
     .map((m) => m.nome);
 
   const resumoEv = ultEv?.texto
