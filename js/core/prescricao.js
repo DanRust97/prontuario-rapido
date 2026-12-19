@@ -392,6 +392,65 @@ export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
   return { adicionados, suspensos, alterados };
 }
 
+const CAMPOS_MED = ['nome', 'dose', 'via', 'freq', 'diluicao', 'sn', 'snMotivo', 'obs', 'dataInicio'];
+const mesmoMed = (a, b) => CAMPOS_MED.every((c) => (a[c] || '') === (b[c] || ''));
+
+/** Casa cada remédio de `base` com o da outra lista: pelo id ou, se a prescrição foi refeita, pelo nome. */
+function casarMeds(base, outra) {
+  const livres = [...outra];
+  const tirar = (teste) => {
+    const i = livres.findIndex(teste);
+    return i < 0 ? null : livres.splice(i, 1)[0];
+  };
+  const pares = new Map(base.map((b) => [b, tirar((m) => m.id === b.id)]));
+  for (const b of base) if (!pares.get(b)) pares.set(b, tirar((m) => normMed(m.nome) === normMed(b.nome)));
+  return { pares, livres };
+}
+
+/** A parte da prescrição que passa de um dia para outro (sem o dia e sem o que já foi lançado no Tasy). */
+export function conteudoPrescricao(rx) {
+  const { modelo, dieta, hidratacao, usoContinuo, meds, cuidados, outrosCuidados } = { ...prescricaoVazia(), ...rx };
+  return structuredClone({ modelo, dieta, hidratacao, usoContinuo, meds, cuidados, outrosCuidados });
+}
+
+/**
+ * Leva para `alvo` (dia já preparado) o que mudou de `base` para `origem`. O que os dois lados mudaram fica como
+ * está em `alvo` e vai para `conflitos`: misturar daria uma prescrição que ninguém escreveu.
+ */
+export function juntarPrescricao(base, origem, alvo, hoje = hojeISO()) {
+  const rx = { ...structuredClone(alvo), ...conteudoPrescricao(alvo) };
+  const de = conteudoPrescricao(origem);
+  const antes = conteudoPrescricao(base);
+  const conflitos = [];
+
+  for (const [campo, item] of [['modelo', ''], ['dieta', 'Dieta'], ['hidratacao', 'Soluções'], ['usoContinuo', 'Uso contínuo'], ['outrosCuidados', 'Outras recomendações']]) {
+    const [a, o, r] = [antes, de, rx].map((x) => String(x[campo] || '').trim());
+    if (o === a || o === r) continue;
+    if (r === a) rx[campo] = de[campo];
+    else if (item) conflitos.push({ item, origem: o || 'vazio', aqui: r || 'vazio' });
+  }
+  rx.cuidados = rx.cuidados.filter((c) => !antes.cuidados.includes(c) || de.cuidados.includes(c));
+  rx.cuidados.push(...de.cuidados.filter((c) => !antes.cuidados.includes(c) && !rx.cuidados.includes(c)));
+
+  const la = casarMeds(antes.meds, de.meds);
+  const aqui = casarMeds(antes.meds, rx.meds);
+  for (const b of antes.meds) {
+    const o = la.pares.get(b);
+    const r = aqui.pares.get(b);
+    if (!r) continue;
+    if (!o) {
+      rx.meds = rx.meds.filter((m) => m !== r);
+      continue;
+    }
+    if (Boolean(o.suspensa) !== Boolean(b.suspensa)) r.suspensa = Boolean(o.suspensa);
+    if (mesmoMed(o, b) || mesmoMed(o, r)) continue;
+    if (mesmoMed(r, b)) for (const c of CAMPOS_MED) r[c] = o[c];
+    else if (!o.suspensa && !r.suspensa) conflitos.push({ item: b.nome, origem: linhaMed(o, hoje), aqui: linhaMed(r, hoje) });
+  }
+  for (const m of la.livres) if (!aqui.livres.some((x) => normMed(x.nome) === normMed(m.nome))) rx.meds.push(m);
+  return { rx, conflitos };
+}
+
 /* ---------------------------- Alergias ---------------------------- */
 
 const PENICILINAS = ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'];
@@ -557,6 +616,7 @@ export function itensTasy(rx, hoje = hojeISO()) {
 const ANTICOAGULANTES_CASA = ['rivaroxabana', 'xarelto', 'apixabana', 'eliquis', 'dabigatrana', 'pradaxa', 'edoxabana', 'lixiana', 'varfarina', 'marevan', 'coumadin', 'femprocumona', 'marcoumar'];
 const ANTICOAGULANTES_HOSPITAL = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina', 'fondaparinux'];
 const AINES = ['cetoprofeno', 'profenid', 'ibuprofeno', 'alivium', 'advil', 'diclofenaco', 'voltaren', 'cataflam', 'cetorolaco', 'toragesic', 'toradol', 'tenoxicam', 'tilatil', 'meloxicam', 'nimesulida', 'nisulid', 'naproxeno'];
+const AINES_TODOS = [...AINES, 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia'];
 
 /** Creatinina mais recente da internação atual: a do cadastro ou a do comparativo de exames. null se não houver valor plausível em mg/dL. */
 export function creatininaAtual(p) {
@@ -589,8 +649,8 @@ export function textoClearance(c) {
 
 // Faixas em mL/min. Só avisa; a dose quem decide é o médico, conferindo a bula.
 const AJUSTE_RENAL = [
-  { termos: AINES, abaixo: 30, aviso: 'evitar anti-inflamatório' },
-  { termos: AINES, abaixo: 60, aviso: 'anti-inflamatório com cautela, pode piorar a função renal' },
+  { termos: AINES_TODOS, abaixo: 30, aviso: 'evitar anti-inflamatório' },
+  { termos: AINES_TODOS, abaixo: 60, aviso: 'anti-inflamatório com cautela, pode piorar a função renal' },
   { termos: ['enoxaparina', 'clexane', 'cutenox'], abaixo: 30, aviso: 'reduzir a dose ou considerar heparina não fracionada' },
   { termos: ['tramadol', 'tramal'], abaixo: 30, aviso: 'aumentar o intervalo e reduzir a dose diária' },
   { termos: ['morfina', 'dimorf'], abaixo: 30, aviso: 'risco de acúmulo; reduzir a dose ou trocar o opioide' },
@@ -628,7 +688,7 @@ export function alertasRenais(p, rx) {
 
 const CLASSE = [
   ['analgesico-opioide', ['tramadol', 'tramal', 'morfina', 'dimorf', 'codeina', 'tylex', 'paco', 'fentanil', 'metadona', 'oxicodona']],
-  ['aine', [...AINES, 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia']],
+  ['aine', AINES_TODOS],
   ['antiemetico-dopaminergico', ['metoclopramida', 'plasil', 'bromoprida', 'digesan']],
   ['anticoagulante', ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina']],
   ['ibp', ['omeprazol', 'losec', 'pantoprazol', 'pantozol', 'esomeprazol', 'nexium']],
@@ -721,7 +781,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
   }
 
   const renais = meds.filter((m) =>
-    ['enoxaparina', 'clexane', 'cutenox', ...AINES, 'ciprofloxacino', 'cipro', 'morfina', 'dimorf', 'tramadol', 'tramal', 'cefazolina', 'kefazol'].some((t) =>
+    ['enoxaparina', 'clexane', 'cutenox', ...AINES_TODOS, 'ciprofloxacino', 'cipro', 'morfina', 'dimorf', 'tramadol', 'tramal', 'cefazolina', 'kefazol'].some((t) =>
       contemPalavra(normMed(m.nome), t),
     ),
   );

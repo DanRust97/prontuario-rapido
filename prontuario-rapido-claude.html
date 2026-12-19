@@ -2176,7 +2176,9 @@ const { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid,
 
 const CHAVE_STORAGE = __exp.CHAVE_STORAGE = 'prontuario-rapido:v1';
 const VERSAO = __exp.VERSAO = 1;
-const LIMITE_STORAGE = 5 * 1024 * 1024;
+const LIMITE_STORAGE = __exp.LIMITE_STORAGE = 5 * 1024 * 1024;
+/** Acima disto o app avisa que o espaço está acabando. */
+const ESPACO_AVISO = __exp.ESPACO_AVISO = 0.8;
 
 function configPadrao() {
   return {
@@ -2275,6 +2277,7 @@ function migrar(bruto) {
         const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
         out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
         if (validaISO(r.aberto)) out.rascunhos.aberto = r.aberto;
+        if (r.origens && typeof r.origens === 'object') out.rascunhos.origens = { ...r.origens };
         return out;
       }),
     historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
@@ -2629,11 +2632,11 @@ class Store {
   }
 }
 
-__exp.CHAVE_STORAGE = CHAVE_STORAGE; __exp.VERSAO = VERSAO; __exp.FILTROS = FILTROS; __exp.configPadrao = configPadrao; __exp.estadoVazio = estadoVazio; __exp.novoPaciente = novoPaciente; __exp.migrar = migrar; __exp.diasNaLixeira = diasNaLixeira; __exp.diasParaApagar = diasParaApagar; __exp.purgarLixeira = purgarLixeira; __exp.temResumo = temResumo; __exp.evoluidoHoje = evoluidoHoje; __exp.prescritoHoje = prescritoHoje; __exp.diasInternacao = diasInternacao; __exp.filtrarPacientes = filtrarPacientes; __exp.contagens = contagens; __exp.historicoDe = historicoDe; __exp.ultimoDoTipo = ultimoDoTipo; __exp.adicionarHistorico = adicionarHistorico; __exp.salvarDiario = salvarDiario; __exp.removerHistorico = removerHistorico; __exp.moverParaLixeira = moverParaLixeira; __exp.restaurarDaLixeira = restaurarDaLixeira; __exp.excluirDefinitivo = excluirDefinitivo; __exp.alertasClinicos = alertasClinicos; __exp.proximoPacienteVisita = proximoPacienteVisita; __exp.storageSeguro = storageSeguro; __exp.Store = Store;
+__exp.CHAVE_STORAGE = CHAVE_STORAGE; __exp.VERSAO = VERSAO; __exp.LIMITE_STORAGE = LIMITE_STORAGE; __exp.ESPACO_AVISO = ESPACO_AVISO; __exp.FILTROS = FILTROS; __exp.configPadrao = configPadrao; __exp.estadoVazio = estadoVazio; __exp.novoPaciente = novoPaciente; __exp.migrar = migrar; __exp.diasNaLixeira = diasNaLixeira; __exp.diasParaApagar = diasParaApagar; __exp.purgarLixeira = purgarLixeira; __exp.temResumo = temResumo; __exp.evoluidoHoje = evoluidoHoje; __exp.prescritoHoje = prescritoHoje; __exp.diasInternacao = diasInternacao; __exp.filtrarPacientes = filtrarPacientes; __exp.contagens = contagens; __exp.historicoDe = historicoDe; __exp.ultimoDoTipo = ultimoDoTipo; __exp.adicionarHistorico = adicionarHistorico; __exp.salvarDiario = salvarDiario; __exp.removerHistorico = removerHistorico; __exp.moverParaLixeira = moverParaLixeira; __exp.restaurarDaLixeira = restaurarDaLixeira; __exp.excluirDefinitivo = excluirDefinitivo; __exp.alertasClinicos = alertasClinicos; __exp.proximoPacienteVisita = proximoPacienteVisita; __exp.storageSeguro = storageSeguro; __exp.Store = Store;
 });
 
 __def('js/core/backup.js', (__exp, __req) => {
-const { migrar } = __req('js/core/store.js');
+const { excluirDefinitivo, migrar } = __req('js/core/store.js');
 const { diasEntre, hojeISO } = __req('js/core/util.js');
 
 const INICIO = 'PRONTUARIO-BACKUP-1:';
@@ -2748,13 +2751,49 @@ async function lerBackupTexto(texto, senha = '') {
     if (!Array.isArray(dados?.pacientes)) return null;
     const estado = migrar(dados);
     if (Number.isFinite(Date.parse(dados.geradoEm))) estado.geradoEm = dados.geradoEm;
+    if (dados.arquivo === true) estado.arquivo = true;
     return estado;
   } catch {
     return null;
   }
 }
 
-__exp.BACKUP_LEMBRETE_DIAS = BACKUP_LEMBRETE_DIAS; __exp.SENHA_MINIMA = SENHA_MINIMA; __exp.senhaSuportada = senhaSuportada; __exp.quantosBackups = quantosBackups; __exp.backupTemSenha = backupTemSenha; __exp.estadoParaBackup = estadoParaBackup; __exp.diasSemBackup = diasSemBackup; __exp.precisaBackupSemanal = precisaBackupSemanal; __exp.backupEmTexto = backupEmTexto; __exp.lerBackupTexto = lerBackupTexto;
+/* ------------------ Arquivo de altas antigas (libera espaço) ------------------ */
+
+/** Pacientes de alta há `dias` dias ou mais. */
+function altasAntigas(estado, dias, hoje = hojeISO()) {
+  return estado.pacientes.filter((p) => p.status === 'alta' && p.altaEm && diasEntre(hojeISO(new Date(p.altaEm)), hoje) >= dias);
+}
+
+const soDe = (estado, ids) => ({
+  pacientes: estado.pacientes.filter((p) => ids.includes(p.id)),
+  historico: estado.historico.filter((h) => ids.includes(h.pacienteId)),
+});
+
+/** Parte do espaço do navegador que esses pacientes ocupam (caracteres). */
+const tamanhoDe = __exp.tamanhoDe = (estado, ids) => JSON.stringify(soDe(estado, ids)).length;
+
+/** Arquivo só com esses pacientes. Ao importar, eles são somados aos atuais, sem substituir nada. */
+async function arquivoEmTexto(estado, ids, senha = '') {
+  const parte = { versao: estado.versao, ...soDe(estado, ids), arquivo: true };
+  return senha ? backupEmTexto(parte, senha) : JSON.stringify(estadoParaBackup(parte), null, 2);
+}
+
+function removerArquivados(estado, ids) {
+  for (const id of ids) excluirDefinitivo(estado, id);
+}
+
+/** Soma os pacientes do arquivo que não estão aqui. Devolve quantos entraram. */
+function juntarArquivo(estado, arquivo) {
+  const daqui = new Set(estado.pacientes.map((p) => p.id));
+  const novos = arquivo.pacientes.filter((p) => !daqui.has(p.id));
+  const ids = new Set(novos.map((p) => p.id));
+  estado.pacientes.push(...novos);
+  estado.historico.push(...arquivo.historico.filter((h) => ids.has(h.pacienteId)));
+  return novos.length;
+}
+
+__exp.BACKUP_LEMBRETE_DIAS = BACKUP_LEMBRETE_DIAS; __exp.SENHA_MINIMA = SENHA_MINIMA; __exp.senhaSuportada = senhaSuportada; __exp.quantosBackups = quantosBackups; __exp.backupTemSenha = backupTemSenha; __exp.tamanhoDe = tamanhoDe; __exp.estadoParaBackup = estadoParaBackup; __exp.diasSemBackup = diasSemBackup; __exp.precisaBackupSemanal = precisaBackupSemanal; __exp.backupEmTexto = backupEmTexto; __exp.lerBackupTexto = lerBackupTexto; __exp.altasAntigas = altasAntigas; __exp.arquivoEmTexto = arquivoEmTexto; __exp.removerArquivados = removerArquivados; __exp.juntarArquivo = juntarArquivo;
 });
 
 __def('js/core/evolucao.js', (__exp, __req) => {
@@ -3525,6 +3564,65 @@ function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
   return { adicionados, suspensos, alterados };
 }
 
+const CAMPOS_MED = ['nome', 'dose', 'via', 'freq', 'diluicao', 'sn', 'snMotivo', 'obs', 'dataInicio'];
+const mesmoMed = (a, b) => CAMPOS_MED.every((c) => (a[c] || '') === (b[c] || ''));
+
+/** Casa cada remédio de `base` com o da outra lista: pelo id ou, se a prescrição foi refeita, pelo nome. */
+function casarMeds(base, outra) {
+  const livres = [...outra];
+  const tirar = (teste) => {
+    const i = livres.findIndex(teste);
+    return i < 0 ? null : livres.splice(i, 1)[0];
+  };
+  const pares = new Map(base.map((b) => [b, tirar((m) => m.id === b.id)]));
+  for (const b of base) if (!pares.get(b)) pares.set(b, tirar((m) => normMed(m.nome) === normMed(b.nome)));
+  return { pares, livres };
+}
+
+/** A parte da prescrição que passa de um dia para outro (sem o dia e sem o que já foi lançado no Tasy). */
+function conteudoPrescricao(rx) {
+  const { modelo, dieta, hidratacao, usoContinuo, meds, cuidados, outrosCuidados } = { ...prescricaoVazia(), ...rx };
+  return structuredClone({ modelo, dieta, hidratacao, usoContinuo, meds, cuidados, outrosCuidados });
+}
+
+/**
+ * Leva para `alvo` (dia já preparado) o que mudou de `base` para `origem`. O que os dois lados mudaram fica como
+ * está em `alvo` e vai para `conflitos`: misturar daria uma prescrição que ninguém escreveu.
+ */
+function juntarPrescricao(base, origem, alvo, hoje = hojeISO()) {
+  const rx = { ...structuredClone(alvo), ...conteudoPrescricao(alvo) };
+  const de = conteudoPrescricao(origem);
+  const antes = conteudoPrescricao(base);
+  const conflitos = [];
+
+  for (const [campo, item] of [['modelo', ''], ['dieta', 'Dieta'], ['hidratacao', 'Soluções'], ['usoContinuo', 'Uso contínuo'], ['outrosCuidados', 'Outras recomendações']]) {
+    const [a, o, r] = [antes, de, rx].map((x) => String(x[campo] || '').trim());
+    if (o === a || o === r) continue;
+    if (r === a) rx[campo] = de[campo];
+    else if (item) conflitos.push({ item, origem: o || 'vazio', aqui: r || 'vazio' });
+  }
+  rx.cuidados = rx.cuidados.filter((c) => !antes.cuidados.includes(c) || de.cuidados.includes(c));
+  rx.cuidados.push(...de.cuidados.filter((c) => !antes.cuidados.includes(c) && !rx.cuidados.includes(c)));
+
+  const la = casarMeds(antes.meds, de.meds);
+  const aqui = casarMeds(antes.meds, rx.meds);
+  for (const b of antes.meds) {
+    const o = la.pares.get(b);
+    const r = aqui.pares.get(b);
+    if (!r) continue;
+    if (!o) {
+      rx.meds = rx.meds.filter((m) => m !== r);
+      continue;
+    }
+    if (Boolean(o.suspensa) !== Boolean(b.suspensa)) r.suspensa = Boolean(o.suspensa);
+    if (mesmoMed(o, b) || mesmoMed(o, r)) continue;
+    if (mesmoMed(r, b)) for (const c of CAMPOS_MED) r[c] = o[c];
+    else if (!o.suspensa && !r.suspensa) conflitos.push({ item: b.nome, origem: linhaMed(o, hoje), aqui: linhaMed(r, hoje) });
+  }
+  for (const m of la.livres) if (!aqui.livres.some((x) => normMed(x.nome) === normMed(m.nome))) rx.meds.push(m);
+  return { rx, conflitos };
+}
+
 /* ---------------------------- Alergias ---------------------------- */
 
 const PENICILINAS = ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin', 'amoxil', 'novamox', 'unasyn'];
@@ -3690,6 +3788,7 @@ function itensTasy(rx, hoje = hojeISO()) {
 const ANTICOAGULANTES_CASA = ['rivaroxabana', 'xarelto', 'apixabana', 'eliquis', 'dabigatrana', 'pradaxa', 'edoxabana', 'lixiana', 'varfarina', 'marevan', 'coumadin', 'femprocumona', 'marcoumar'];
 const ANTICOAGULANTES_HOSPITAL = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina', 'fondaparinux'];
 const AINES = ['cetoprofeno', 'profenid', 'ibuprofeno', 'alivium', 'advil', 'diclofenaco', 'voltaren', 'cataflam', 'cetorolaco', 'toragesic', 'toradol', 'tenoxicam', 'tilatil', 'meloxicam', 'nimesulida', 'nisulid', 'naproxeno'];
+const AINES_TODOS = [...AINES, 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia'];
 
 /** Creatinina mais recente da internação atual: a do cadastro ou a do comparativo de exames. null se não houver valor plausível em mg/dL. */
 function creatininaAtual(p) {
@@ -3722,8 +3821,8 @@ function textoClearance(c) {
 
 // Faixas em mL/min. Só avisa; a dose quem decide é o médico, conferindo a bula.
 const AJUSTE_RENAL = [
-  { termos: AINES, abaixo: 30, aviso: 'evitar anti-inflamatório' },
-  { termos: AINES, abaixo: 60, aviso: 'anti-inflamatório com cautela, pode piorar a função renal' },
+  { termos: AINES_TODOS, abaixo: 30, aviso: 'evitar anti-inflamatório' },
+  { termos: AINES_TODOS, abaixo: 60, aviso: 'anti-inflamatório com cautela, pode piorar a função renal' },
   { termos: ['enoxaparina', 'clexane', 'cutenox'], abaixo: 30, aviso: 'reduzir a dose ou considerar heparina não fracionada' },
   { termos: ['tramadol', 'tramal'], abaixo: 30, aviso: 'aumentar o intervalo e reduzir a dose diária' },
   { termos: ['morfina', 'dimorf'], abaixo: 30, aviso: 'risco de acúmulo; reduzir a dose ou trocar o opioide' },
@@ -3761,7 +3860,7 @@ function alertasRenais(p, rx) {
 
 const CLASSE = [
   ['analgesico-opioide', ['tramadol', 'tramal', 'morfina', 'dimorf', 'codeina', 'tylex', 'paco', 'fentanil', 'metadona', 'oxicodona']],
-  ['aine', [...AINES, 'piroxicam', 'indometacina', 'celecoxibe', 'etoricoxibe', 'arcoxia']],
+  ['aine', AINES_TODOS],
   ['antiemetico-dopaminergico', ['metoclopramida', 'plasil', 'bromoprida', 'digesan']],
   ['anticoagulante', ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina']],
   ['ibp', ['omeprazol', 'losec', 'pantoprazol', 'pantozol', 'esomeprazol', 'nexium']],
@@ -3854,7 +3953,7 @@ function revisarPrescricao(p, rx, hoje = hojeISO()) {
   }
 
   const renais = meds.filter((m) =>
-    ['enoxaparina', 'clexane', 'cutenox', ...AINES, 'ciprofloxacino', 'cipro', 'morfina', 'dimorf', 'tramadol', 'tramal', 'cefazolina', 'kefazol'].some((t) =>
+    ['enoxaparina', 'clexane', 'cutenox', ...AINES_TODOS, 'ciprofloxacino', 'cipro', 'morfina', 'dimorf', 'tramadol', 'tramal', 'cefazolina', 'kefazol'].some((t) =>
       contemPalavra(normMed(m.nome), t),
     ),
   );
@@ -3898,7 +3997,7 @@ const ROTULO_REVISAO = __exp.ROTULO_REVISAO = {
   faltando: 'FALTANDO NO PÓS-OP',
 };
 
-__exp.DIETAS = DIETAS; __exp.CUIDADOS = CUIDADOS; __exp.CATEGORIAS_MED = CATEGORIAS_MED; __exp.ATALHOS = ATALHOS; __exp.PACOTES_CIRURGIA = PACOTES_CIRURGIA; __exp.HORARIOS = HORARIOS; __exp.ROTULO_REVISAO = ROTULO_REVISAO; __exp.med = med; __exp.buscarAtalhos = buscarAtalhos; __exp.ehAntibioticoTerapeutico = ehAntibioticoTerapeutico; __exp.diaATB = diaATB; __exp.prescricaoVazia = prescricaoVazia; __exp.prescricaoPre = prescricaoPre; __exp.prescricaoPos = prescricaoPos; __exp.substituirAlergiasRx = substituirAlergiasRx; __exp.prescricaoPacote = prescricaoPacote; __exp.linhaMed = linhaMed; __exp.recomendacoes = recomendacoes; __exp.textoPrescricao = textoPrescricao; __exp.diferencasPrescricao = diferencasPrescricao; __exp.checarAlergia = checarAlergia; __exp.descreverAlergia = descreverAlergia; __exp.alertasAlergia = alertasAlergia; __exp.alertasAlergiaTexto = alertasAlergiaTexto; __exp.horariosSugeridos = horariosSugeridos; __exp.quebrarDose = quebrarDose; __exp.camposTasy = camposTasy; __exp.itensTasy = itensTasy; __exp.creatininaAtual = creatininaAtual; __exp.clearanceCreatinina = clearanceCreatinina; __exp.textoClearance = textoClearance; __exp.alertasAnticoagulante = alertasAnticoagulante; __exp.alertasRenais = alertasRenais; __exp.revisarPrescricao = revisarPrescricao;
+__exp.DIETAS = DIETAS; __exp.CUIDADOS = CUIDADOS; __exp.CATEGORIAS_MED = CATEGORIAS_MED; __exp.ATALHOS = ATALHOS; __exp.PACOTES_CIRURGIA = PACOTES_CIRURGIA; __exp.HORARIOS = HORARIOS; __exp.ROTULO_REVISAO = ROTULO_REVISAO; __exp.med = med; __exp.buscarAtalhos = buscarAtalhos; __exp.ehAntibioticoTerapeutico = ehAntibioticoTerapeutico; __exp.diaATB = diaATB; __exp.prescricaoVazia = prescricaoVazia; __exp.prescricaoPre = prescricaoPre; __exp.prescricaoPos = prescricaoPos; __exp.substituirAlergiasRx = substituirAlergiasRx; __exp.prescricaoPacote = prescricaoPacote; __exp.linhaMed = linhaMed; __exp.recomendacoes = recomendacoes; __exp.textoPrescricao = textoPrescricao; __exp.diferencasPrescricao = diferencasPrescricao; __exp.conteudoPrescricao = conteudoPrescricao; __exp.juntarPrescricao = juntarPrescricao; __exp.checarAlergia = checarAlergia; __exp.descreverAlergia = descreverAlergia; __exp.alertasAlergia = alertasAlergia; __exp.alertasAlergiaTexto = alertasAlergiaTexto; __exp.horariosSugeridos = horariosSugeridos; __exp.quebrarDose = quebrarDose; __exp.camposTasy = camposTasy; __exp.itensTasy = itensTasy; __exp.creatininaAtual = creatininaAtual; __exp.clearanceCreatinina = clearanceCreatinina; __exp.textoClearance = textoClearance; __exp.alertasAnticoagulante = alertasAnticoagulante; __exp.alertasRenais = alertasRenais; __exp.revisarPrescricao = revisarPrescricao;
 });
 
 __def('js/core/seed.js', (__exp, __req) => {
@@ -4201,7 +4300,7 @@ __exp.ESPECIALIDADES_CFM = ESPECIALIDADES_CFM; __exp.OUTROS_SERVICOS = OUTROS_SE
 __def('js/core/dias.js', (__exp, __req) => {
 const { CAMPOS_EVOLUCAO_SALVOS, entradaEvolucao, montarEvolucao, rascunhoEvolucao } = __req('js/core/evolucao.js');
 const { montarEncaminhamento } = __req('js/core/encaminhamento.js');
-const { prescricaoPre, textoPrescricao } = __req('js/core/prescricao.js');
+const { conteudoPrescricao, diferencasPrescricao, juntarPrescricao, prescricaoPre, textoPrescricao } = __req('js/core/prescricao.js');
 const { adicionarHistorico, ultimoDoTipo } = __req('js/core/store.js');
 const { canonico, diasEntre, fmtData, hojeISO, somarDias, validaISO } = __req('js/core/util.js');
 
@@ -4238,6 +4337,43 @@ function arquivarEvolucao(estado, p, ev, dia = ev?.dia) {
 
 const conteudoRx = (rx) => canonico({ ...rx, dia: undefined, lancados: undefined });
 
+const rxDoDia = (p, dia) => ((p.rascunhos?.aberto ?? p.prescricao?.dia) === dia ? p.prescricao : p.rascunhos?.prescricao?.[dia]);
+
+/**
+ * O que mudou no dia de origem depois que `dia` já estava preparado, e que falta em `dia`. null se não falta nada.
+ * p.rascunhos.origens[dia] = { dia: de onde veio, rx: como era, final: como terminou (se aquele dia já passou) }.
+ */
+function mudancasPara(p, dia) {
+  const o = p.rascunhos?.origens?.[dia];
+  const alvo = rxDoDia(p, dia);
+  const atual = o && (o.final ?? rxDoDia(p, o.dia));
+  if (!alvo || !atual) return null;
+  const { rx, conflitos } = juntarPrescricao(o.rx, atual, alvo, dia);
+  const d = diferencasPrescricao(rx, alvo, dia);
+  if (!conflitos.length && !d.adicionados.length && !d.suspensos.length && !d.alterados.length) return null;
+  return { dia, origem: o.dia, rx, ...d, conflitos };
+}
+
+/** As mudanças em frases curtas, para o aviso e para a pergunta ao copiar. */
+function linhasMudanca(m, hojeReal) {
+  return [
+    ...m.suspensos.map((x) => `Suspender: ${x}`),
+    ...m.adicionados.map((x) => `Incluir: ${x}`),
+    ...m.alterados.map((x) => `Trocar: ${x}`),
+    ...m.conflitos.map((c) => `Mudou nos dois dias, confira: ${c.item} (${rotuloDia(m.origem, hojeReal)}: ${c.origem}; ${rotuloDia(m.dia, hojeReal)}: ${c.aqui})`),
+  ];
+}
+
+/** Leva (ou não) para `dia` o que mudou na origem. Decidido, não pergunta de novo. */
+function decidirMudancas(p, dia, levar) {
+  const m = mudancasPara(p, dia);
+  if (!m) return;
+  if (levar) Object.assign(rxDoDia(p, dia), m.rx);
+  const o = p.rascunhos.origens[dia];
+  if (o.final) delete p.rascunhos.origens[dia];
+  else o.rx = conteudoPrescricao(rxDoDia(p, o.dia));
+}
+
 /**
  * Deixa p.evolucao e p.prescricao como os rascunhos de `dia`, guardando os de outros dias em
  * p.rascunhos. Devolve true se algo mudou (para a UI gravar).
@@ -4249,6 +4385,7 @@ function abrirDia(estado, p, dia, hojeReal) {
     mudou = true;
   }
   const { evolucao: evs, prescricao: rxs, aberto } = p.rascunhos;
+  const origens = (p.rascunhos.origens ||= {});
 
   if (p.evolucao?.dia !== dia) {
     const atual = p.evolucao;
@@ -4272,12 +4409,17 @@ function abrirDia(estado, p, dia, hojeReal) {
       // Só espiou o dia futuro: não guarda a cópia. Guardada, ela traria de volta o que for suspenso hoje.
       const anterior = rxs[Object.keys(rxs).filter((d) => d < rx.dia).sort().at(-1)];
       const salva = estado.historico.some((h) => h.pacienteId === p.id && h.tipo === 'prescricao' && h.dia === rx.dia);
-      if (!(rx.dia > hojeReal && anterior && !salva && conteudoRx(rx) === conteudoRx(anterior))) rxs[rx.dia] = rx;
+      if (rx.dia > hojeReal && anterior && !salva && conteudoRx(rx) === conteudoRx(anterior)) delete origens[rx.dia];
+      else rxs[rx.dia] = rx;
       let novo = rxs[dia];
       if (!novo) {
         const dias = Object.keys(rxs).sort();
-        const base = rxs[dias.filter((d) => d < dia).at(-1) ?? dias.find((d) => d > dia)];
-        novo = { ...structuredClone(base), dia, lancados: { dia, itens: {} } };
+        const antes = dias.filter((d) => d < dia).at(-1);
+        const de = antes ?? dias.find((d) => d > dia);
+        novo = { ...structuredClone(rxs[de]), dia, lancados: { dia, itens: {} } };
+        // Mudança sempre anda para a frente: do dia mais cedo para o já preparado.
+        const [cedo, tarde] = antes ? [antes, dia] : [dia, de];
+        if (antes || !origens[tarde]) origens[tarde] = { dia: cedo, rx: conteudoPrescricao(novo) };
       }
       delete rxs[dia];
       p.prescricao = novo;
@@ -4285,19 +4427,23 @@ function abrirDia(estado, p, dia, hojeReal) {
     }
   }
 
-  for (const gaveta of [evs, rxs]) {
-    for (const d of Object.keys(gaveta)) {
-      if (d < hojeReal) {
-        if (gaveta === evs) arquivarEvolucao(estado, p, evs[d]);
-        delete gaveta[d];
-        mudou = true;
-      }
-    }
-  }
   if (aberto !== dia) {
     p.rascunhos.aberto = dia;
     mudou = true;
   }
+  for (const d of Object.keys(evs).filter((x) => x < hojeReal)) {
+    arquivarEvolucao(estado, p, evs[d]);
+    delete evs[d];
+    mudou = true;
+  }
+  // Do mais antigo ao mais novo: o que ficou sem decidir num dia que passou segue para o próximo preparado.
+  for (const d of Object.keys(rxs).filter((x) => x < hojeReal).sort()) {
+    const final = mudancasPara(p, d)?.rx ?? rxs[d];
+    for (const o of Object.values(origens)) if (o.dia === d) o.final = conteudoPrescricao(final);
+    delete rxs[d];
+    mudou = true;
+  }
+  for (const d of Object.keys(origens)) if (d < hojeReal || (origens[d].final && !mudancasPara(p, d))) delete origens[d];
   return mudou;
 }
 
@@ -4305,7 +4451,7 @@ function abrirDia(estado, p, dia, hojeReal) {
  * Começa outra internação do mesmo paciente: data nova, prescrição volta ao pré-operatório (uso contínuo fica)
  * e, se for outro problema, diagnóstico e cirurgia saem do cabeçalho. O que havia vai para o histórico.
  */
-function novaInternacao(estado, p, { dia, outroProblema = false }, hojeReal) {
+function novaInternacao(estado, p, { dia, outroProblema = false, manterPendencias = false }, hojeReal) {
   const diaAlta = p.altaEm ? hojeISO(new Date(p.altaEm)) : hojeReal;
   // Nunca na data de hoje: senão o paciente apareceria como já evoluído e prescrito.
   const diaAnterior = diaAlta < hojeReal ? diaAlta : somarDias(hojeReal, -1);
@@ -4338,6 +4484,7 @@ function novaInternacao(estado, p, { dia, outroProblema = false }, hojeReal) {
   }
   const cirurgia = p.cirurgia ? `${p.cirurgia}${p.dataCirurgia ? ` em ${fmtData(p.dataCirurgia)}` : ''}` : '';
   const anterior = [p.diagnostico, cirurgia].filter(Boolean).join('; ');
+  const abertas = (p.pendencias || []).filter((x) => !x.feita);
   adicionarHistorico(estado, {
     pacienteId: p.id,
     pacienteNome: p.nome,
@@ -4347,6 +4494,7 @@ function novaInternacao(estado, p, { dia, outroProblema = false }, hojeReal) {
       `NOVA INTERNAÇÃO - ${fmtData(dia)}`,
       p.nome,
       `Internação anterior: ${p.dataInternacao ? fmtData(p.dataInternacao) : '<data>'} a ${fmtData(diaAlta)}${anterior ? ` - ${anterior}` : ''}`,
+      ...(abertas.length ? [`Pendências abertas na alta: ${abertas.map((x) => x.texto).join('; ')}`] : []),
     ].join('\n'),
   });
   Object.assign(p, {
@@ -4357,6 +4505,7 @@ function novaInternacao(estado, p, { dia, outroProblema = false }, hojeReal) {
     creatinina: '',
     creatininaEm: '',
     encaminhamento: null,
+    pendencias: manterPendencias ? abertas : [],
     prescricao: { ...prescricaoPre(rx || undefined), dia: hojeReal },
     ...(outroProblema ? { diagnostico: '', cirurgia: '', dataCirurgia: '' } : {}),
   });
@@ -4371,7 +4520,7 @@ function textoDoDia(estado, p, dia, hojeReal) {
   return { texto: `${evolucao}\n\n${textoPrescricao(p, p.prescricao || prescricaoPre(), dia)}`, mudou };
 }
 
-__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.abrirDia = abrirDia; __exp.novaInternacao = novaInternacao; __exp.textoDoDia = textoDoDia;
+__exp.dataTrabalhoValida = dataTrabalhoValida; __exp.rotuloDia = rotuloDia; __exp.mudancasPara = mudancasPara; __exp.linhasMudanca = linhasMudanca; __exp.decidirMudancas = decidirMudancas; __exp.abrirDia = abrirDia; __exp.novaInternacao = novaInternacao; __exp.textoDoDia = textoDoDia;
 });
 
 __def('js/ui/app.js', (__exp, __req) => {
@@ -5317,7 +5466,7 @@ __exp.h = h; __exp.anexar = anexar; __exp.icone = icone; __exp.botao = botao; __
 });
 
 __def('js/ui/cabecalho.js', (__exp, __req) => {
-const { novaInternacao, textoDoDia } = __req('js/core/dias.js');
+const { linhasMudanca, mudancasPara, novaInternacao, rotuloDia, textoDoDia } = __req('js/core/dias.js');
 const { identificacaoAntiga, labsTendencia } = __req('js/core/evolucao.js');
 const { CIRURGIAS_ALTA, gerarRascunhoAlta } = __req('js/core/modelos.js');
 const { alertasAlergia, alertasAlergiaTexto, alertasAnticoagulante, clearanceCreatinina, diaATB, ehAntibioticoTerapeutico, prescricaoPre, textoClearance } = __req('js/core/prescricao.js');
@@ -5437,6 +5586,11 @@ async function copiarTudo(p) {
   const alergias = alertasAlergia(p, p.prescricao || prescricaoPre());
   if (alergias.length) avisos.push(`Há medicação incompatível com a alergia cadastrada (${alergias.join('; ')}).`);
   avisos.push(...alertasAnticoagulante(p.prescricao));
+  const falta = mudancasPara(p, app.hoje());
+  if (falta)
+    avisos.push(
+      `A prescrição de ${rotuloDia(falta.origem, app.hojeReal())} mudou depois que este dia foi preparado e isto não está no texto: ${linhasMudanca(falta, app.hojeReal()).join('; ')}. Decida na aba Prescrição.`,
+    );
   if (!p.evolucao?.mexido && !evoluidoHoje(app.estado, p.id, app.hoje()))
     avisos.push(`A evolução de ${app.rotuloHoje()} ainda não foi feita: o texto é o padrão, com tudo normal.`);
   const velha = identificacaoAntiga(p, p.evolucao, app.hoje());
@@ -5554,12 +5708,15 @@ async function reinternar(p) {
   let tipo = p.altaEm && hojeISO(new Date(p.altaEm)) === hoje ? 'mesma' : 'nova';
   const dia = h('input', { type: 'date', value: hoje, max: hoje, id: 'reinternar-dia' });
   const outro = h('input', { type: 'checkbox', id: 'reinternar-outro' });
+  const abertas = (p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto);
+  const manter = h('input', { type: 'checkbox', id: 'reinternar-pendencias' });
   const detalhes = h(
     'div',
     { class: 'pilha' },
     campo('Data da nova internação', dia),
     h('label', { class: 'check' }, outro, 'É outro problema: limpar diagnóstico e cirurgia'),
-    h('p', { class: 'dica' }, 'A prescrição volta ao pré-operatório, mantendo o uso contínuo. A anterior fica no Histórico.'),
+    abertas.length ? h('label', { class: 'check' }, manter, `Manter as pendências antigas: ${abertas.join('; ')}`) : null,
+    h('p', { class: 'dica' }, 'A prescrição volta ao pré-operatório, mantendo o uso contínuo. A anterior e as pendências antigas ficam no Histórico.'),
   );
   const host = h('div');
   const desenhar = () => {
@@ -5592,7 +5749,7 @@ async function reinternar(p) {
   });
   if (!ok) return;
   if (tipo === 'nova') {
-    novaInternacao(app.estado, p, { dia: dia.value, outroProblema: outro.checked }, hoje);
+    novaInternacao(app.estado, p, { dia: dia.value, outroProblema: outro.checked, manterPendencias: manter.checked }, hoje);
     app.salvar();
     toast('Nova internação aberta. Confira diagnóstico, peso e alergias.', 'ok', 5000);
     app.abrirPaciente(p.id, 'resumo');
@@ -5852,7 +6009,7 @@ __exp.abrirEdicaoPaciente = abrirEdicaoPaciente; __exp.abrirImportacaoTasy = abr
 
 __def('js/ui/lista.js', (__exp, __req) => {
 const { diasSemBackup, precisaBackupSemanal } = __req('js/core/backup.js');
-const { FILTROS, alertasClinicos, contagens, diasInternacao, diasParaApagar, evoluidoHoje, excluirDefinitivo, filtrarPacientes, prescritoHoje, proximoPacienteVisita, restaurarDaLixeira } = __req('js/core/store.js');
+const { ESPACO_AVISO, FILTROS, alertasClinicos, contagens, diasInternacao, diasParaApagar, evoluidoHoje, excluirDefinitivo, filtrarPacientes, prescritoHoje, proximoPacienteVisita, restaurarDaLixeira } = __req('js/core/store.js');
 const { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, somarDias, temAlergia, textoAlergias } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
 const { abrirImportacaoTasy, copiarTudo, darAlta, reinternar } = __req('js/ui/cabecalho.js');
@@ -6168,7 +6325,20 @@ function renderLista(alvo, filtro) {
         )
       : null;
 
+  const ocupado = app.store.persistente ? app.store.ocupacao() : 0;
+  const avisoEspaco =
+    ocupado > ESPACO_AVISO
+      ? h(
+          'div',
+          { class: 'alerta lembrete-backup', id: 'aviso-espaco', role: 'alert' },
+          icone('alerta'),
+          h('span', { style: { flex: '1' } }, `O espaço do app está ${Math.round(ocupado * 100)}% cheio. Quando encher, o que você escrever não será salvo.`),
+          h('div', { class: 'acoes' }, botao('Liberar espaço', { classe: 'pequeno primario', id: 'btn-liberar-espaco', onClick: () => app.arquivarAltas?.() })),
+        )
+      : null;
+
   anexar(alvo, [
+    avisoEspaco,
     avisoBackup,
     h('div', { class: 'titulo-pagina' }, h('h1', null, TITULOS[f]), h('span', { class: 'dica' }, `${lista.length} paciente(s)`), acoes),
     pilulas(f),
@@ -8169,6 +8339,7 @@ __exp.renderModelos = renderModelos;
 
 __def('js/ui/tab-prescricao.js', (__exp, __req) => {
 const { ErroIA, iaConfigurada, revisarPrescricaoIA } = __req('js/ai.js');
+const { decidirMudancas, linhasMudanca, mudancasPara, rotuloDia } = __req('js/core/dias.js');
 const { CATEGORIAS_MED, CUIDADOS, DIETAS, PACOTES_CIRURGIA, ROTULO_REVISAO, alertasAlergia, alertasAnticoagulante, alertasRenais, buscarAtalhos, checarAlergia, diaATB, diferencasPrescricao, ehAntibioticoTerapeutico, itensTasy, linhaMed, med, prescricaoPacote, prescricaoPos, prescricaoPre, prescricaoVazia, revisarPrescricao, substituirAlergiasRx, textoPrescricao } = __req('js/core/prescricao.js');
 const { adicionarHistorico, ultimoDoTipo } = __req('js/core/store.js');
 const { fmtData, uid } = __req('js/core/util.js');
@@ -8197,6 +8368,80 @@ function renderPrescricao(alvo, p) {
   const redesenhar = () => {
     alvo.replaceChildren();
     renderPrescricao(alvo, p);
+  };
+
+  /* ---------- mudança feita depois que outro dia já estava preparado ---------- */
+  const mudancasHost = h('div', { 'aria-live': 'polite' });
+  const pendentes = () => {
+    const origens = p.rascunhos?.origens || {};
+    const preparados = Object.keys(origens).filter((d) => d > hoje && origens[d].dia === hoje);
+    return [hoje, ...preparados.sort()].map((d) => mudancasPara(p, d)).filter(Boolean);
+  };
+  const perguntaMudanca = (m) => {
+    const real = app.hojeReal();
+    const aqui = m.dia === hoje;
+    const soConferir = m.conflitos.length && !m.suspensos.length && !m.adicionados.length && !m.alterados.length;
+    const dia = rotuloDia(m.dia, real);
+    return {
+      aqui,
+      titulo: aqui ? `A prescrição de ${rotuloDia(m.origem, real)} mudou depois que este dia foi preparado` : `A prescrição de ${dia} já está preparada e não tem esta mudança`,
+      itens: linhasMudanca(m, real),
+      levar: soConferir ? null : aqui ? 'Trazer para cá' : `Levar para ${dia}`,
+      manter: soConferir ? 'Conferi' : 'Manter como está',
+    };
+  };
+  const decidir = (m, levar) => {
+    decidirMudancas(p, m.dia, levar);
+    app.salvar();
+    if (levar) toast(m.dia === hoje ? 'Mudança aplicada. Confira a prescrição.' : `Mudança levada para ${rotuloDia(m.dia, app.hojeReal())}.`);
+  };
+  const desenharMudancas = () =>
+    mudancasHost.replaceChildren(
+      ...pendentes().map((m) => {
+        const q = perguntaMudanca(m);
+        const acao = (rotulo, levar, classe) =>
+          botao(rotulo, {
+            classe: `pequeno ${classe}`,
+            onClick: () => {
+              decidir(m, levar);
+              redesenhar();
+            },
+          });
+        return h(
+          'div',
+          { class: 'alerta', role: 'alert', 'data-mudanca': m.dia, style: { marginBottom: '0.5rem' } },
+          icone('alerta'),
+          h(
+            'div',
+            { style: { flex: '1' } },
+            `${q.titulo}:`,
+            h('ul', null, q.itens.map((x) => h('li', null, x))),
+            h('div', { class: 'acoes', style: { marginTop: '0.45rem' } }, q.levar ? acao(q.levar, true, 'primario') : null, acao(q.manter, false, '')),
+          ),
+        );
+      }),
+    );
+  // No celular o aviso pode ter ficado fora da tela: ao copiar ou salvar, pergunta.
+  const decidirPendentes = async () => {
+    let mudouAqui = false;
+    for (let m = pendentes()[0]; m; m = pendentes()[0]) {
+      const q = perguntaMudanca(m);
+      const levar = await modal({
+        titulo: q.titulo,
+        corpo: h('ul', { class: 'achados' }, q.itens.map((x) => h('li', null, x))),
+        acoes: [
+          { rotulo: 'Cancelar', valor: null },
+          { rotulo: q.manter, valor: false, classe: q.levar ? '' : 'primario' },
+          ...(q.levar ? [{ rotulo: q.levar, valor: true, classe: 'primario' }] : []),
+        ],
+      });
+      if (levar === null) return false;
+      decidir(m, levar);
+      mudouAqui ||= levar && q.aqui;
+    }
+    atualizarDerivados();
+    if (mudouAqui) app.render();
+    return true;
   };
 
   const alertaHost = h('div', { 'aria-live': 'polite' });
@@ -8264,6 +8509,7 @@ function renderPrescricao(alvo, p) {
         ? h('div', { class: 'alerta info', id: 'diff-prescricao', style: { marginBottom: '0.6rem' } }, h('div', null, h('strong', null, `Alterações vs ${fmtData(ultimaRxSalva.dia)}: `), partesDiff.join(' · ')))
         : '',
     );
+    desenharMudancas();
     saida.value = textoPrescricao(p, rx, hoje);
     autoAltura(saida);
     desenharTasy();
@@ -8427,7 +8673,7 @@ function renderPrescricao(alvo, p) {
         },
       }),
     ),
-    h('div', { style: { marginTop: '0.7rem' } }, alertaHost),
+    h('div', { style: { marginTop: '0.7rem' } }, mudancasHost, alertaHost),
   );
 
   /* ---------- dieta, soluções, uso contínuo ---------- */
@@ -8774,6 +9020,7 @@ function renderPrescricao(alvo, p) {
   }
 
   const revisarAntesDeConcluir = async () => {
+    if (!(await decidirPendentes())) return false;
     const al = alertasAlergia(p, rx);
     const ac = alertasAnticoagulante(rx);
     if (!al.length && !ac.length) return true;
@@ -9117,9 +9364,9 @@ __exp.renderPaciente = renderPaciente;
 
 __def('js/main.js', (__exp, __req) => {
 const { LOCAIS, MEDICO, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO, MODELOS_IA_POR_PROVEDOR, PROVEDORES_IA, ZOOM } = __req('js/core/config.js');
-const { SENHA_MINIMA, backupEmTexto, backupTemSenha, estadoParaBackup, lerBackupTexto, quantosBackups, senhaSuportada } = __req('js/core/backup.js');
+const { SENHA_MINIMA, altasAntigas, arquivoEmTexto, backupEmTexto, backupTemSenha, estadoParaBackup, juntarArquivo, lerBackupTexto, quantosBackups, removerArquivados, senhaSuportada, tamanhoDe } = __req('js/core/backup.js');
 const { semear } = __req('js/core/seed.js');
-const { CHAVE_STORAGE, Store } = __req('js/core/store.js');
+const { CHAVE_STORAGE, ESPACO_AVISO, LIMITE_STORAGE, Store } = __req('js/core/store.js');
 const { fmtData, fmtHora, hojeISO, normalizar, somarDias } = __req('js/core/util.js');
 const { ABAS, app } = __req('js/ui/app.js');
 const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
@@ -9240,7 +9487,7 @@ store.on((status, detalhe) => {
   if (status === 'salvando') txt.textContent = 'Salvando…';
   else if (status === 'salvo') txt.textContent = `Salvo ${fmtHora(detalhe)}`;
   else txt.textContent = 'Erro ao salvar';
-  if (status === 'erro') toast('Não foi possível salvar no navegador (armazenamento cheio?). Exporte um backup.', 'erro', 6000);
+  if (status === 'erro') toast('Não foi possível salvar no navegador (armazenamento cheio?). Em Configurações, faça um backup e toque em "Arquivar altas antigas".', 'erro', 6000);
 });
 
 function aplicarAparencia() {
@@ -9545,22 +9792,104 @@ async function abrirBackup(texto) {
   }
 }
 
-async function baixarBackup() {
+function baixarTexto(conteudo, nome) {
   const comSenha = Boolean(app.config.backupSenha);
-  const conteudo = comSenha ? await prepararBackup() : JSON.stringify(estadoParaBackup(app.estado), null, 2);
   const blob = new Blob([conteudo], { type: comSenha ? 'text/plain' : 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.${comSenha ? 'txt' : 'json'}` });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${nome}-${hojeISO()}.${comSenha ? 'txt' : 'json'}` });
   document.body.append(a);
   a.click();
   setTimeout(() => {
     URL.revokeObjectURL(a.href);
     a.remove();
   }, 500);
+  return a.download;
+}
+
+async function baixarBackup() {
+  const comSenha = Boolean(app.config.backupSenha);
+  baixarTexto(comSenha ? await prepararBackup() : JSON.stringify(estadoParaBackup(app.estado), null, 2), 'prontuario-rapido-backup');
   marcarBackupFeito();
   toast(`Arquivo de backup gerado ${comSenha ? 'com senha' : '(sem chaves de IA nem PIN)'}.`);
 }
 
+/** Baixa um arquivo com as altas antigas e, só depois de o médico conferir, tira elas do app. */
+async function arquivarAltas() {
+  const dias = h(
+    'select',
+    { id: 'arquivar-dias', value: '30' },
+    [90, 60, 30, 15].map((d) => h('option', { value: String(d) }, `Altas há mais de ${d} dias`)),
+  );
+  const info = h('p', { id: 'arquivar-info', 'aria-live': 'polite' });
+  const escolhidos = () => altasAntigas(app.estado, Number(dias.value)).map((p) => p.id);
+  const desenhar = () => {
+    const ids = escolhidos();
+    info.textContent = ids.length
+      ? `${ids.length} paciente(s). Libera cerca de ${Math.max(1, Math.round((tamanhoDe(app.estado, ids) / LIMITE_STORAGE) * 100))}% do espaço.`
+      : 'Nenhuma alta tão antiga. Escolha menos dias.';
+  };
+  dias.addEventListener('change', desenhar);
+  desenhar();
+  const baixar = await modal({
+    titulo: 'Arquivar altas antigas',
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      h('p', { class: 'dica' }, 'Guarda esses pacientes num arquivo e depois tira do app, para sobrar espaço. Quem está internado não muda.'),
+      campo('Quais', dias),
+      info,
+    ),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Baixar arquivo', valor: true, classe: 'primario', submit: true, validar: () => escolhidos().length > 0 || (toast('Nenhuma alta tão antiga.', 'erro'), false) },
+    ],
+  });
+  if (!baixar) return;
+  const ids = escolhidos();
+  const nome = baixarTexto(await arquivoEmTexto(app.estado, ids, app.config.backupSenha), 'prontuario-altas-arquivadas');
+  const ok = await confirmar({
+    titulo: 'O arquivo foi salvo?',
+    texto: `Procure "${nome}" nos Downloads do aparelho e guarde em lugar seguro. Só então tire ${ids.length} paciente(s) do app. Para ver de novo: Configurações, "Importar arquivo".`,
+    ok: 'Já conferi: tirar do app',
+    perigo: true,
+  });
+  if (!ok) {
+    toast('Nada foi tirado do app.');
+    return;
+  }
+  removerArquivados(app.estado, ids);
+  if (ids.includes(app.config.ultimoPaciente)) app.config.ultimoPaciente = null;
+  if (!store.salvarAgora()) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  app.navegar('#/lista/todos');
+  toast(`${ids.length} paciente(s) arquivado(s). Espaço usado: ${Math.round(store.ocupacao() * 100)}%.`, 'ok', 6000);
+}
+
+/** Arquivo de altas: soma aos pacientes atuais, sem substituir nada. */
+async function somarArquivo(arquivo) {
+  const ok = await confirmar({
+    titulo: 'Importar altas arquivadas',
+    texto: `O arquivo tem ${arquivo.pacientes.length} paciente(s) de alta. Eles voltam para "Históricos (altas)"; os pacientes que já estão no app não mudam.`,
+    ok: 'Importar',
+  });
+  if (!ok) return;
+  const antes = { pacientes: [...app.estado.pacientes], historico: [...app.estado.historico] };
+  const n = juntarArquivo(app.estado, arquivo);
+  if (n && !store.salvarAgora()) {
+    Object.assign(app.estado, antes);
+    store.salvarAgora();
+    toast('O arquivo não coube neste navegador. Nada mudou.', 'erro', 8000);
+    return;
+  }
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  app.navegar('#/lista/altas');
+  toast(n ? `${n} paciente(s) de volta em Históricos (altas).` : 'Esses pacientes já estão no app.', 'ok', 5000);
+}
+
 async function aplicarBackup(novo) {
+  if (novo.arquivo) {
+    await somarArquivo(novo);
+    return;
+  }
   const { geradoEm } = novo;
   delete novo.geradoEm;
   const daqui = app.estado;
@@ -9799,6 +10128,7 @@ async function abrirConfiguracoes() {
       botao('Colar backup', { icone: 'restaurar', id: 'btn-colar-backup', onClick: colarBackup }),
       store.persistente ? botao('Exportar arquivo', { icone: 'baixar', onClick: baixarBackup }) : null,
       store.persistente ? botao('Importar arquivo', { icone: 'subir', onClick: () => arquivo.click() }) : null,
+      store.persistente ? botao('Arquivar altas antigas', { icone: 'baixar', id: 'btn-arquivar-altas', titulo: 'Guarda num arquivo e tira do app, para liberar espaço', onClick: arquivarAltas }) : null,
       store.copiaIlegivel() ? botao('Copiar dados ilegíveis', { icone: 'copiar', id: 'btn-copiar-ilegivel', titulo: 'Cópia guardada quando os dados não abriram; pode servir para recuperação', onClick: () => copiar(store.copiaIlegivel(), { bruto: true, aviso: 'Dados ilegíveis copiados' }) }) : null,
       store.copiaAnterior() ? botao('Desfazer restauração', { icone: 'restaurar', id: 'btn-desfazer-restauracao', onClick: desfazerRestauracao }) : null,
       botao('Adicionar pacientes de teste', {
@@ -9933,6 +10263,7 @@ function render() {
 
 app.render = render;
 app.abrirConfiguracoes = abrirConfiguracoes;
+app.arquivarAltas = arquivarAltas;
 
 // Grava na hora o que estiver pendente no debounce antes de fechar/ocultar a aba.
 const gravarPendente = () => store.timer && store.salvarAgora();
@@ -10058,7 +10389,7 @@ if (location.hash === '#/novo') {
 render();
 if (app.config.pinHash) exigirPin();
 if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; restaure seu último backup em Configurações.', 'erro', 12000);
-if (store.persistente && store.ocupacao() > 0.8) toast(`O espaço do navegador está ${Math.round(store.ocupacao() * 100)}% cheio. Faça um backup e apague altas antigas.`, 'erro', 10000);
+if (store.persistente && store.ocupacao() > ESPACO_AVISO) toast(`O espaço do navegador está ${Math.round(store.ocupacao() * 100)}% cheio. Em Configurações, arquive as altas antigas.`, 'erro', 10000);
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

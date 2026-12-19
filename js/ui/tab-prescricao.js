@@ -1,4 +1,5 @@
 import { ErroIA, iaConfigurada, revisarPrescricaoIA } from '../ai.js';
+import { decidirMudancas, linhasMudanca, mudancasPara, rotuloDia } from '../core/dias.js';
 import {
   CATEGORIAS_MED,
   CUIDADOS,
@@ -51,6 +52,80 @@ export function renderPrescricao(alvo, p) {
   const redesenhar = () => {
     alvo.replaceChildren();
     renderPrescricao(alvo, p);
+  };
+
+  /* ---------- mudança feita depois que outro dia já estava preparado ---------- */
+  const mudancasHost = h('div', { 'aria-live': 'polite' });
+  const pendentes = () => {
+    const origens = p.rascunhos?.origens || {};
+    const preparados = Object.keys(origens).filter((d) => d > hoje && origens[d].dia === hoje);
+    return [hoje, ...preparados.sort()].map((d) => mudancasPara(p, d)).filter(Boolean);
+  };
+  const perguntaMudanca = (m) => {
+    const real = app.hojeReal();
+    const aqui = m.dia === hoje;
+    const soConferir = m.conflitos.length && !m.suspensos.length && !m.adicionados.length && !m.alterados.length;
+    const dia = rotuloDia(m.dia, real);
+    return {
+      aqui,
+      titulo: aqui ? `A prescrição de ${rotuloDia(m.origem, real)} mudou depois que este dia foi preparado` : `A prescrição de ${dia} já está preparada e não tem esta mudança`,
+      itens: linhasMudanca(m, real),
+      levar: soConferir ? null : aqui ? 'Trazer para cá' : `Levar para ${dia}`,
+      manter: soConferir ? 'Conferi' : 'Manter como está',
+    };
+  };
+  const decidir = (m, levar) => {
+    decidirMudancas(p, m.dia, levar);
+    app.salvar();
+    if (levar) toast(m.dia === hoje ? 'Mudança aplicada. Confira a prescrição.' : `Mudança levada para ${rotuloDia(m.dia, app.hojeReal())}.`);
+  };
+  const desenharMudancas = () =>
+    mudancasHost.replaceChildren(
+      ...pendentes().map((m) => {
+        const q = perguntaMudanca(m);
+        const acao = (rotulo, levar, classe) =>
+          botao(rotulo, {
+            classe: `pequeno ${classe}`,
+            onClick: () => {
+              decidir(m, levar);
+              redesenhar();
+            },
+          });
+        return h(
+          'div',
+          { class: 'alerta', role: 'alert', 'data-mudanca': m.dia, style: { marginBottom: '0.5rem' } },
+          icone('alerta'),
+          h(
+            'div',
+            { style: { flex: '1' } },
+            `${q.titulo}:`,
+            h('ul', null, q.itens.map((x) => h('li', null, x))),
+            h('div', { class: 'acoes', style: { marginTop: '0.45rem' } }, q.levar ? acao(q.levar, true, 'primario') : null, acao(q.manter, false, '')),
+          ),
+        );
+      }),
+    );
+  // No celular o aviso pode ter ficado fora da tela: ao copiar ou salvar, pergunta.
+  const decidirPendentes = async () => {
+    let mudouAqui = false;
+    for (let m = pendentes()[0]; m; m = pendentes()[0]) {
+      const q = perguntaMudanca(m);
+      const levar = await modal({
+        titulo: q.titulo,
+        corpo: h('ul', { class: 'achados' }, q.itens.map((x) => h('li', null, x))),
+        acoes: [
+          { rotulo: 'Cancelar', valor: null },
+          { rotulo: q.manter, valor: false, classe: q.levar ? '' : 'primario' },
+          ...(q.levar ? [{ rotulo: q.levar, valor: true, classe: 'primario' }] : []),
+        ],
+      });
+      if (levar === null) return false;
+      decidir(m, levar);
+      mudouAqui ||= levar && q.aqui;
+    }
+    atualizarDerivados();
+    if (mudouAqui) app.render();
+    return true;
   };
 
   const alertaHost = h('div', { 'aria-live': 'polite' });
@@ -118,6 +193,7 @@ export function renderPrescricao(alvo, p) {
         ? h('div', { class: 'alerta info', id: 'diff-prescricao', style: { marginBottom: '0.6rem' } }, h('div', null, h('strong', null, `Alterações vs ${fmtData(ultimaRxSalva.dia)}: `), partesDiff.join(' · ')))
         : '',
     );
+    desenharMudancas();
     saida.value = textoPrescricao(p, rx, hoje);
     autoAltura(saida);
     desenharTasy();
@@ -281,7 +357,7 @@ export function renderPrescricao(alvo, p) {
         },
       }),
     ),
-    h('div', { style: { marginTop: '0.7rem' } }, alertaHost),
+    h('div', { style: { marginTop: '0.7rem' } }, mudancasHost, alertaHost),
   );
 
   /* ---------- dieta, soluções, uso contínuo ---------- */
@@ -628,6 +704,7 @@ export function renderPrescricao(alvo, p) {
   }
 
   const revisarAntesDeConcluir = async () => {
+    if (!(await decidirPendentes())) return false;
     const al = alertasAlergia(p, rx);
     const ac = alertasAnticoagulante(rx);
     if (!al.length && !ac.length) return true;

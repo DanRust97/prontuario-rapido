@@ -1067,6 +1067,62 @@ async function principal() {
     }, ids.alfa);
     verificar('reinternar em outro dia começa internação nova (1º DIH, sem DPO antigo)', nova.status === 'ativo' && nova.cirurgia === '' && nova.texto.includes('1º DIH') && !nova.texto.includes('DPO'), JSON.stringify(nova));
 
+    /* ---------------- 17c. Mudança de hoje chega ao amanhã preparado; aviso de espaço ---------------- */
+    const levou = await js(async (id) => {
+      const { app } = await import('/js/ui/app.js');
+      const { prescricaoPos } = await import('/js/core/prescricao.js');
+      const { hojeISO, somarDias } = await import('/js/core/util.js');
+      const pausa = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+      const hoje = hojeISO();
+      const p = app.paciente(id);
+      p.prescricao = { ...prescricaoPos(), dia: hoje };
+      p.rascunhos = { evolucao: {}, prescricao: {}, aberto: hoje };
+      app.abrirPaciente(id, 'prescricao');
+      await pausa();
+      app.definirDataTrabalho(somarDias(hoje, 1));
+      await pausa();
+      const uso = $('#uso-continuo');
+      uso.value = 'Losartana 50 mg';
+      uso.dispatchEvent(new Event('input', { bubbles: true }));
+      app.definirDataTrabalho(null);
+      await pausa();
+      const linha = $$('tr[data-med]').find((t) => [...t.querySelectorAll('input')].some((i) => i.value === 'Enoxaparina'));
+      botaoComTexto('Suspender', linha).click();
+      await pausa();
+      const aviso = $('[data-mudanca]')?.textContent || '';
+      botaoComTexto('Levar para amanhã', $('[data-mudanca]')).click();
+      await pausa();
+      const sobrou = $$('[data-mudanca]').length;
+      app.definirDataTrabalho(somarDias(hoje, 1));
+      await pausa();
+      const texto = $('#saida-prescricao').value;
+      app.definirDataTrabalho(null);
+      await pausa();
+      return { aviso, sobrou, texto };
+    }, ids.alfa);
+    verificar(
+      'suspender hoje avisa e leva para o amanhã já preparado',
+      levou.aviso.includes('Suspender: Enoxaparina') && levou.sobrou === 0 && !levou.texto.includes('Enoxaparina') && levou.texto.includes('Losartana'),
+      JSON.stringify(levou),
+    );
+    const espaco = await js(async () => {
+      const { app } = await import('/js/ui/app.js');
+      const pausa = () => new Promise((r) => setTimeout(r, 300));
+      app.navegar('#/lista/todos');
+      await pausa();
+      const antes = Boolean($('#aviso-espaco'));
+      localStorage.setItem('e2e-cheio', 'x'.repeat(4.4 * 1024 * 1024));
+      app.render();
+      $('#btn-liberar-espaco')?.click();
+      await pausa();
+      const dialogo = $('dialog[open]')?.textContent || '';
+      $('dialog[open]')?.close();
+      localStorage.removeItem('e2e-cheio');
+      app.render();
+      return { antes, dialogo, depois: Boolean($('#aviso-espaco')) };
+    });
+    verificar('espaço quase cheio avisa na lista e abre "Arquivar altas antigas"', !espaco.antes && espaco.dialogo.includes('Arquivar altas antigas') && !espaco.depois, JSON.stringify(espaco));
+
     const senha = await js(async () => {
       const ate = async (f) => {
         for (let i = 0; i < 50 && !f(); i += 1) await new Promise((r) => setTimeout(r, 100));

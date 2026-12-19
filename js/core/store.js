@@ -3,7 +3,9 @@ import { calcDPO, compararLeito, diasEntre, hojeISO, normalizar, temAlergia, uid
 
 export const CHAVE_STORAGE = 'prontuario-rapido:v1';
 export const VERSAO = 1;
-const LIMITE_STORAGE = 5 * 1024 * 1024;
+export const LIMITE_STORAGE = 5 * 1024 * 1024;
+/** Acima disto o app avisa que o espaço está acabando. */
+export const ESPACO_AVISO = 0.8;
 
 export function configPadrao() {
   return {
@@ -102,6 +104,7 @@ export function migrar(bruto) {
         const r = out.rascunhos && typeof out.rascunhos === 'object' ? out.rascunhos : {};
         out.rascunhos = { evolucao: { ...r.evolucao }, prescricao: { ...r.prescricao } };
         if (validaISO(r.aberto)) out.rascunhos.aberto = r.aberto;
+        if (r.origens && typeof r.origens === 'object') out.rascunhos.origens = { ...r.origens };
         return out;
       }),
     historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),

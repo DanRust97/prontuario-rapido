@@ -1,4 +1,4 @@
-import { migrar } from './store.js';
+import { excluirDefinitivo, migrar } from './store.js';
 import { diasEntre, hojeISO } from './util.js';
 
 const INICIO = 'PRONTUARIO-BACKUP-1:';
@@ -113,8 +113,44 @@ export async function lerBackupTexto(texto, senha = '') {
     if (!Array.isArray(dados?.pacientes)) return null;
     const estado = migrar(dados);
     if (Number.isFinite(Date.parse(dados.geradoEm))) estado.geradoEm = dados.geradoEm;
+    if (dados.arquivo === true) estado.arquivo = true;
     return estado;
   } catch {
     return null;
   }
+}
+
+/* ------------------ Arquivo de altas antigas (libera espaço) ------------------ */
+
+/** Pacientes de alta há `dias` dias ou mais. */
+export function altasAntigas(estado, dias, hoje = hojeISO()) {
+  return estado.pacientes.filter((p) => p.status === 'alta' && p.altaEm && diasEntre(hojeISO(new Date(p.altaEm)), hoje) >= dias);
+}
+
+const soDe = (estado, ids) => ({
+  pacientes: estado.pacientes.filter((p) => ids.includes(p.id)),
+  historico: estado.historico.filter((h) => ids.includes(h.pacienteId)),
+});
+
+/** Parte do espaço do navegador que esses pacientes ocupam (caracteres). */
+export const tamanhoDe = (estado, ids) => JSON.stringify(soDe(estado, ids)).length;
+
+/** Arquivo só com esses pacientes. Ao importar, eles são somados aos atuais, sem substituir nada. */
+export async function arquivoEmTexto(estado, ids, senha = '') {
+  const parte = { versao: estado.versao, ...soDe(estado, ids), arquivo: true };
+  return senha ? backupEmTexto(parte, senha) : JSON.stringify(estadoParaBackup(parte), null, 2);
+}
+
+export function removerArquivados(estado, ids) {
+  for (const id of ids) excluirDefinitivo(estado, id);
+}
+
+/** Soma os pacientes do arquivo que não estão aqui. Devolve quantos entraram. */
+export function juntarArquivo(estado, arquivo) {
+  const daqui = new Set(estado.pacientes.map((p) => p.id));
+  const novos = arquivo.pacientes.filter((p) => !daqui.has(p.id));
+  const ids = new Set(novos.map((p) => p.id));
+  estado.pacientes.push(...novos);
+  estado.historico.push(...arquivo.historico.filter((h) => ids.has(h.pacienteId)));
+  return novos.length;
 }

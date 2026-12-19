@@ -1,5 +1,6 @@
 import { diasSemBackup, precisaBackupSemanal } from '../core/backup.js';
 import {
+  ESPACO_AVISO,
   FILTROS,
   alertasClinicos,
   contagens,
@@ -327,7 +328,20 @@ export function renderLista(alvo, filtro) {
         )
       : null;
 
+  const ocupado = app.store.persistente ? app.store.ocupacao() : 0;
+  const avisoEspaco =
+    ocupado > ESPACO_AVISO
+      ? h(
+          'div',
+          { class: 'alerta lembrete-backup', id: 'aviso-espaco', role: 'alert' },
+          icone('alerta'),
+          h('span', { style: { flex: '1' } }, `O espaço do app está ${Math.round(ocupado * 100)}% cheio. Quando encher, o que você escrever não será salvo.`),
+          h('div', { class: 'acoes' }, botao('Liberar espaço', { classe: 'pequeno primario', id: 'btn-liberar-espaco', onClick: () => app.arquivarAltas?.() })),
+        )
+      : null;
+
   anexar(alvo, [
+    avisoEspaco,
     avisoBackup,
     h('div', { class: 'titulo-pagina' }, h('h1', null, TITULOS[f]), h('span', { class: 'dica' }, `${lista.length} paciente(s)`), acoes),
     pilulas(f),

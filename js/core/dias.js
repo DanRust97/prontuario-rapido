@@ -1,6 +1,6 @@
 import { CAMPOS_EVOLUCAO_SALVOS, entradaEvolucao, montarEvolucao, rascunhoEvolucao } from './evolucao.js';
 import { montarEncaminhamento } from './encaminhamento.js';
-import { prescricaoPre, textoPrescricao } from './prescricao.js';
+import { conteudoPrescricao, diferencasPrescricao, juntarPrescricao, prescricaoPre, textoPrescricao } from './prescricao.js';
 import { adicionarHistorico, ultimoDoTipo } from './store.js';
 import { canonico, diasEntre, fmtData, hojeISO, somarDias, validaISO } from './util.js';
 
@@ -37,6 +37,43 @@ function arquivarEvolucao(estado, p, ev, dia = ev?.dia) {
 
 const conteudoRx = (rx) => canonico({ ...rx, dia: undefined, lancados: undefined });
 
+const rxDoDia = (p, dia) => ((p.rascunhos?.aberto ?? p.prescricao?.dia) === dia ? p.prescricao : p.rascunhos?.prescricao?.[dia]);
+
+/**
+ * O que mudou no dia de origem depois que `dia` já estava preparado, e que falta em `dia`. null se não falta nada.
+ * p.rascunhos.origens[dia] = { dia: de onde veio, rx: como era, final: como terminou (se aquele dia já passou) }.
+ */
+export function mudancasPara(p, dia) {
+  const o = p.rascunhos?.origens?.[dia];
+  const alvo = rxDoDia(p, dia);
+  const atual = o && (o.final ?? rxDoDia(p, o.dia));
+  if (!alvo || !atual) return null;
+  const { rx, conflitos } = juntarPrescricao(o.rx, atual, alvo, dia);
+  const d = diferencasPrescricao(rx, alvo, dia);
+  if (!conflitos.length && !d.adicionados.length && !d.suspensos.length && !d.alterados.length) return null;
+  return { dia, origem: o.dia, rx, ...d, conflitos };
+}
+
+/** As mudanças em frases curtas, para o aviso e para a pergunta ao copiar. */
+export function linhasMudanca(m, hojeReal) {
+  return [
+    ...m.suspensos.map((x) => `Suspender: ${x}`),
+    ...m.adicionados.map((x) => `Incluir: ${x}`),
+    ...m.alterados.map((x) => `Trocar: ${x}`),
+    ...m.conflitos.map((c) => `Mudou nos dois dias, confira: ${c.item} (${rotuloDia(m.origem, hojeReal)}: ${c.origem}; ${rotuloDia(m.dia, hojeReal)}: ${c.aqui})`),
+  ];
+}
+
+/** Leva (ou não) para `dia` o que mudou na origem. Decidido, não pergunta de novo. */
+export function decidirMudancas(p, dia, levar) {
+  const m = mudancasPara(p, dia);
+  if (!m) return;
+  if (levar) Object.assign(rxDoDia(p, dia), m.rx);
+  const o = p.rascunhos.origens[dia];
+  if (o.final) delete p.rascunhos.origens[dia];
+  else o.rx = conteudoPrescricao(rxDoDia(p, o.dia));
+}
+
 /**
  * Deixa p.evolucao e p.prescricao como os rascunhos de `dia`, guardando os de outros dias em
  * p.rascunhos. Devolve true se algo mudou (para a UI gravar).
@@ -48,6 +85,7 @@ export function abrirDia(estado, p, dia, hojeReal) {
     mudou = true;
   }
   const { evolucao: evs, prescricao: rxs, aberto } = p.rascunhos;
+  const origens = (p.rascunhos.origens ||= {});
 
   if (p.evolucao?.dia !== dia) {
     const atual = p.evolucao;
@@ -71,12 +109,17 @@ export function abrirDia(estado, p, dia, hojeReal) {
       // Só espiou o dia futuro: não guarda a cópia. Guardada, ela traria de volta o que for suspenso hoje.
       const anterior = rxs[Object.keys(rxs).filter((d) => d < rx.dia).sort().at(-1)];
       const salva = estado.historico.some((h) => h.pacienteId === p.id && h.tipo === 'prescricao' && h.dia === rx.dia);
-      if (!(rx.dia > hojeReal && anterior && !salva && conteudoRx(rx) === conteudoRx(anterior))) rxs[rx.dia] = rx;
+      if (rx.dia > hojeReal && anterior && !salva && conteudoRx(rx) === conteudoRx(anterior)) delete origens[rx.dia];
+      else rxs[rx.dia] = rx;
       let novo = rxs[dia];
       if (!novo) {
         const dias = Object.keys(rxs).sort();
-        const base = rxs[dias.filter((d) => d < dia).at(-1) ?? dias.find((d) => d > dia)];
-        novo = { ...structuredClone(base), dia, lancados: { dia, itens: {} } };
+        const antes = dias.filter((d) => d < dia).at(-1);
+        const de = antes ?? dias.find((d) => d > dia);
+        novo = { ...structuredClone(rxs[de]), dia, lancados: { dia, itens: {} } };
+        // Mudança sempre anda para a frente: do dia mais cedo para o já preparado.
+        const [cedo, tarde] = antes ? [antes, dia] : [dia, de];
+        if (antes || !origens[tarde]) origens[tarde] = { dia: cedo, rx: conteudoPrescricao(novo) };
       }
       delete rxs[dia];
       p.prescricao = novo;
@@ -84,19 +127,23 @@ export function abrirDia(estado, p, dia, hojeReal) {
     }
   }
 
-  for (const gaveta of [evs, rxs]) {
-    for (const d of Object.keys(gaveta)) {
-      if (d < hojeReal) {
-        if (gaveta === evs) arquivarEvolucao(estado, p, evs[d]);
-        delete gaveta[d];
-        mudou = true;
-      }
-    }
-  }
   if (aberto !== dia) {
     p.rascunhos.aberto = dia;
     mudou = true;
   }
+  for (const d of Object.keys(evs).filter((x) => x < hojeReal)) {
+    arquivarEvolucao(estado, p, evs[d]);
+    delete evs[d];
+    mudou = true;
+  }
+  // Do mais antigo ao mais novo: o que ficou sem decidir num dia que passou segue para o próximo preparado.
+  for (const d of Object.keys(rxs).filter((x) => x < hojeReal).sort()) {
+    const final = mudancasPara(p, d)?.rx ?? rxs[d];
+    for (const o of Object.values(origens)) if (o.dia === d) o.final = conteudoPrescricao(final);
+    delete rxs[d];
+    mudou = true;
+  }
+  for (const d of Object.keys(origens)) if (d < hojeReal || (origens[d].final && !mudancasPara(p, d))) delete origens[d];
   return mudou;
 }
 
@@ -104,7 +151,7 @@ export function abrirDia(estado, p, dia, hojeReal) {
  * Começa outra internação do mesmo paciente: data nova, prescrição volta ao pré-operatório (uso contínuo fica)
  * e, se for outro problema, diagnóstico e cirurgia saem do cabeçalho. O que havia vai para o histórico.
  */
-export function novaInternacao(estado, p, { dia, outroProblema = false }, hojeReal) {
+export function novaInternacao(estado, p, { dia, outroProblema = false, manterPendencias = false }, hojeReal) {
   const diaAlta = p.altaEm ? hojeISO(new Date(p.altaEm)) : hojeReal;
   // Nunca na data de hoje: senão o paciente apareceria como já evoluído e prescrito.
   const diaAnterior = diaAlta < hojeReal ? diaAlta : somarDias(hojeReal, -1);
@@ -137,6 +184,7 @@ export function novaInternacao(estado, p, { dia, outroProblema = false }, hojeRe
   }
   const cirurgia = p.cirurgia ? `${p.cirurgia}${p.dataCirurgia ? ` em ${fmtData(p.dataCirurgia)}` : ''}` : '';
   const anterior = [p.diagnostico, cirurgia].filter(Boolean).join('; ');
+  const abertas = (p.pendencias || []).filter((x) => !x.feita);
   adicionarHistorico(estado, {
     pacienteId: p.id,
     pacienteNome: p.nome,
@@ -146,6 +194,7 @@ export function novaInternacao(estado, p, { dia, outroProblema = false }, hojeRe
       `NOVA INTERNAÇÃO - ${fmtData(dia)}`,
       p.nome,
       `Internação anterior: ${p.dataInternacao ? fmtData(p.dataInternacao) : '<data>'} a ${fmtData(diaAlta)}${anterior ? ` - ${anterior}` : ''}`,
+      ...(abertas.length ? [`Pendências abertas na alta: ${abertas.map((x) => x.texto).join('; ')}`] : []),
     ].join('\n'),
   });
   Object.assign(p, {
@@ -156,6 +205,7 @@ export function novaInternacao(estado, p, { dia, outroProblema = false }, hojeRe
     creatinina: '',
     creatininaEm: '',
     encaminhamento: null,
+    pendencias: manterPendencias ? abertas : [],
     prescricao: { ...prescricaoPre(rx || undefined), dia: hojeReal },
     ...(outroProblema ? { diagnostico: '', cirurgia: '', dataCirurgia: '' } : {}),
   });

@@ -1,4 +1,4 @@
-import { novaInternacao, textoDoDia } from '../core/dias.js';
+import { linhasMudanca, mudancasPara, novaInternacao, rotuloDia, textoDoDia } from '../core/dias.js';
 import { identificacaoAntiga, labsTendencia } from '../core/evolucao.js';
 import { CIRURGIAS_ALTA, gerarRascunhoAlta } from '../core/modelos.js';
 import { alertasAlergia, alertasAlergiaTexto, alertasAnticoagulante, clearanceCreatinina, diaATB, ehAntibioticoTerapeutico, prescricaoPre, textoClearance } from '../core/prescricao.js';
@@ -128,6 +128,11 @@ export async function copiarTudo(p) {
   const alergias = alertasAlergia(p, p.prescricao || prescricaoPre());
   if (alergias.length) avisos.push(`Há medicação incompatível com a alergia cadastrada (${alergias.join('; ')}).`);
   avisos.push(...alertasAnticoagulante(p.prescricao));
+  const falta = mudancasPara(p, app.hoje());
+  if (falta)
+    avisos.push(
+      `A prescrição de ${rotuloDia(falta.origem, app.hojeReal())} mudou depois que este dia foi preparado e isto não está no texto: ${linhasMudanca(falta, app.hojeReal()).join('; ')}. Decida na aba Prescrição.`,
+    );
   if (!p.evolucao?.mexido && !evoluidoHoje(app.estado, p.id, app.hoje()))
     avisos.push(`A evolução de ${app.rotuloHoje()} ainda não foi feita: o texto é o padrão, com tudo normal.`);
   const velha = identificacaoAntiga(p, p.evolucao, app.hoje());
@@ -245,12 +250,15 @@ export async function reinternar(p) {
   let tipo = p.altaEm && hojeISO(new Date(p.altaEm)) === hoje ? 'mesma' : 'nova';
   const dia = h('input', { type: 'date', value: hoje, max: hoje, id: 'reinternar-dia' });
   const outro = h('input', { type: 'checkbox', id: 'reinternar-outro' });
+  const abertas = (p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto);
+  const manter = h('input', { type: 'checkbox', id: 'reinternar-pendencias' });
   const detalhes = h(
     'div',
     { class: 'pilha' },
     campo('Data da nova internação', dia),
     h('label', { class: 'check' }, outro, 'É outro problema: limpar diagnóstico e cirurgia'),
-    h('p', { class: 'dica' }, 'A prescrição volta ao pré-operatório, mantendo o uso contínuo. A anterior fica no Histórico.'),
+    abertas.length ? h('label', { class: 'check' }, manter, `Manter as pendências antigas: ${abertas.join('; ')}`) : null,
+    h('p', { class: 'dica' }, 'A prescrição volta ao pré-operatório, mantendo o uso contínuo. A anterior e as pendências antigas ficam no Histórico.'),
   );
   const host = h('div');
   const desenhar = () => {
@@ -283,7 +291,7 @@ export async function reinternar(p) {
   });
   if (!ok) return;
   if (tipo === 'nova') {
-    novaInternacao(app.estado, p, { dia: dia.value, outroProblema: outro.checked }, hoje);
+    novaInternacao(app.estado, p, { dia: dia.value, outroProblema: outro.checked, manterPendencias: manter.checked }, hoje);
     app.salvar();
     toast('Nova internação aberta. Confira diagnóstico, peso e alergias.', 'ok', 5000);
     app.abrirPaciente(p.id, 'resumo');

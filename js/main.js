@@ -7,9 +7,22 @@ import {
   PROVEDORES_IA,
   ZOOM,
 } from './core/config.js';
-import { SENHA_MINIMA, backupEmTexto, backupTemSenha, estadoParaBackup, lerBackupTexto, quantosBackups, senhaSuportada } from './core/backup.js';
+import {
+  SENHA_MINIMA,
+  altasAntigas,
+  arquivoEmTexto,
+  backupEmTexto,
+  backupTemSenha,
+  estadoParaBackup,
+  juntarArquivo,
+  lerBackupTexto,
+  quantosBackups,
+  removerArquivados,
+  senhaSuportada,
+  tamanhoDe,
+} from './core/backup.js';
 import { semear } from './core/seed.js';
-import { CHAVE_STORAGE, Store } from './core/store.js';
+import { CHAVE_STORAGE, ESPACO_AVISO, LIMITE_STORAGE, Store } from './core/store.js';
 import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
 import { ABAS, app } from './ui/app.js';
 import { abrirEdicaoPaciente } from './ui/cabecalho.js';
@@ -130,7 +143,7 @@ store.on((status, detalhe) => {
   if (status === 'salvando') txt.textContent = 'Salvando…';
   else if (status === 'salvo') txt.textContent = `Salvo ${fmtHora(detalhe)}`;
   else txt.textContent = 'Erro ao salvar';
-  if (status === 'erro') toast('Não foi possível salvar no navegador (armazenamento cheio?). Exporte um backup.', 'erro', 6000);
+  if (status === 'erro') toast('Não foi possível salvar no navegador (armazenamento cheio?). Em Configurações, faça um backup e toque em "Arquivar altas antigas".', 'erro', 6000);
 });
 
 function aplicarAparencia() {
@@ -435,22 +448,104 @@ async function abrirBackup(texto) {
   }
 }
 
-async function baixarBackup() {
+function baixarTexto(conteudo, nome) {
   const comSenha = Boolean(app.config.backupSenha);
-  const conteudo = comSenha ? await prepararBackup() : JSON.stringify(estadoParaBackup(app.estado), null, 2);
   const blob = new Blob([conteudo], { type: comSenha ? 'text/plain' : 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.${comSenha ? 'txt' : 'json'}` });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${nome}-${hojeISO()}.${comSenha ? 'txt' : 'json'}` });
   document.body.append(a);
   a.click();
   setTimeout(() => {
     URL.revokeObjectURL(a.href);
     a.remove();
   }, 500);
+  return a.download;
+}
+
+async function baixarBackup() {
+  const comSenha = Boolean(app.config.backupSenha);
+  baixarTexto(comSenha ? await prepararBackup() : JSON.stringify(estadoParaBackup(app.estado), null, 2), 'prontuario-rapido-backup');
   marcarBackupFeito();
   toast(`Arquivo de backup gerado ${comSenha ? 'com senha' : '(sem chaves de IA nem PIN)'}.`);
 }
 
+/** Baixa um arquivo com as altas antigas e, só depois de o médico conferir, tira elas do app. */
+async function arquivarAltas() {
+  const dias = h(
+    'select',
+    { id: 'arquivar-dias', value: '30' },
+    [90, 60, 30, 15].map((d) => h('option', { value: String(d) }, `Altas há mais de ${d} dias`)),
+  );
+  const info = h('p', { id: 'arquivar-info', 'aria-live': 'polite' });
+  const escolhidos = () => altasAntigas(app.estado, Number(dias.value)).map((p) => p.id);
+  const desenhar = () => {
+    const ids = escolhidos();
+    info.textContent = ids.length
+      ? `${ids.length} paciente(s). Libera cerca de ${Math.max(1, Math.round((tamanhoDe(app.estado, ids) / LIMITE_STORAGE) * 100))}% do espaço.`
+      : 'Nenhuma alta tão antiga. Escolha menos dias.';
+  };
+  dias.addEventListener('change', desenhar);
+  desenhar();
+  const baixar = await modal({
+    titulo: 'Arquivar altas antigas',
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      h('p', { class: 'dica' }, 'Guarda esses pacientes num arquivo e depois tira do app, para sobrar espaço. Quem está internado não muda.'),
+      campo('Quais', dias),
+      info,
+    ),
+    acoes: [
+      { rotulo: 'Cancelar', valor: false },
+      { rotulo: 'Baixar arquivo', valor: true, classe: 'primario', submit: true, validar: () => escolhidos().length > 0 || (toast('Nenhuma alta tão antiga.', 'erro'), false) },
+    ],
+  });
+  if (!baixar) return;
+  const ids = escolhidos();
+  const nome = baixarTexto(await arquivoEmTexto(app.estado, ids, app.config.backupSenha), 'prontuario-altas-arquivadas');
+  const ok = await confirmar({
+    titulo: 'O arquivo foi salvo?',
+    texto: `Procure "${nome}" nos Downloads do aparelho e guarde em lugar seguro. Só então tire ${ids.length} paciente(s) do app. Para ver de novo: Configurações, "Importar arquivo".`,
+    ok: 'Já conferi: tirar do app',
+    perigo: true,
+  });
+  if (!ok) {
+    toast('Nada foi tirado do app.');
+    return;
+  }
+  removerArquivados(app.estado, ids);
+  if (ids.includes(app.config.ultimoPaciente)) app.config.ultimoPaciente = null;
+  if (!store.salvarAgora()) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  app.navegar('#/lista/todos');
+  toast(`${ids.length} paciente(s) arquivado(s). Espaço usado: ${Math.round(store.ocupacao() * 100)}%.`, 'ok', 6000);
+}
+
+/** Arquivo de altas: soma aos pacientes atuais, sem substituir nada. */
+async function somarArquivo(arquivo) {
+  const ok = await confirmar({
+    titulo: 'Importar altas arquivadas',
+    texto: `O arquivo tem ${arquivo.pacientes.length} paciente(s) de alta. Eles voltam para "Históricos (altas)"; os pacientes que já estão no app não mudam.`,
+    ok: 'Importar',
+  });
+  if (!ok) return;
+  const antes = { pacientes: [...app.estado.pacientes], historico: [...app.estado.historico] };
+  const n = juntarArquivo(app.estado, arquivo);
+  if (n && !store.salvarAgora()) {
+    Object.assign(app.estado, antes);
+    store.salvarAgora();
+    toast('O arquivo não coube neste navegador. Nada mudou.', 'erro', 8000);
+    return;
+  }
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  app.navegar('#/lista/altas');
+  toast(n ? `${n} paciente(s) de volta em Históricos (altas).` : 'Esses pacientes já estão no app.', 'ok', 5000);
+}
+
 async function aplicarBackup(novo) {
+  if (novo.arquivo) {
+    await somarArquivo(novo);
+    return;
+  }
   const { geradoEm } = novo;
   delete novo.geradoEm;
   const daqui = app.estado;
@@ -689,6 +784,7 @@ async function abrirConfiguracoes() {
       botao('Colar backup', { icone: 'restaurar', id: 'btn-colar-backup', onClick: colarBackup }),
       store.persistente ? botao('Exportar arquivo', { icone: 'baixar', onClick: baixarBackup }) : null,
       store.persistente ? botao('Importar arquivo', { icone: 'subir', onClick: () => arquivo.click() }) : null,
+      store.persistente ? botao('Arquivar altas antigas', { icone: 'baixar', id: 'btn-arquivar-altas', titulo: 'Guarda num arquivo e tira do app, para liberar espaço', onClick: arquivarAltas }) : null,
       store.copiaIlegivel() ? botao('Copiar dados ilegíveis', { icone: 'copiar', id: 'btn-copiar-ilegivel', titulo: 'Cópia guardada quando os dados não abriram; pode servir para recuperação', onClick: () => copiar(store.copiaIlegivel(), { bruto: true, aviso: 'Dados ilegíveis copiados' }) }) : null,
       store.copiaAnterior() ? botao('Desfazer restauração', { icone: 'restaurar', id: 'btn-desfazer-restauracao', onClick: desfazerRestauracao }) : null,
       botao('Adicionar pacientes de teste', {
@@ -823,6 +919,7 @@ function render() {
 
 app.render = render;
 app.abrirConfiguracoes = abrirConfiguracoes;
+app.arquivarAltas = arquivarAltas;
 
 // Grava na hora o que estiver pendente no debounce antes de fechar/ocultar a aba.
 const gravarPendente = () => store.timer && store.salvarAgora();
@@ -948,7 +1045,7 @@ if (location.hash === '#/novo') {
 render();
 if (app.config.pinHash) exigirPin();
 if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; restaure seu último backup em Configurações.', 'erro', 12000);
-if (store.persistente && store.ocupacao() > 0.8) toast(`O espaço do navegador está ${Math.round(store.ocupacao() * 100)}% cheio. Faça um backup e apague altas antigas.`, 'erro', 10000);
+if (store.persistente && store.ocupacao() > ESPACO_AVISO) toast(`O espaço do navegador está ${Math.round(store.ocupacao() * 100)}% cheio. Em Configurações, arquive as altas antigas.`, 'erro', 10000);
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

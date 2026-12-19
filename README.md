@@ -63,7 +63,7 @@ Use apenas em computador de uso pessoal. O nome do paciente é retirado dos text
 
 ## Privacidade e dados
 
-Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há backup por texto (copiar e colar, compactado, começa com `PRONTUARIO-BACKUP-1:` e termina com `:FIM`) e por arquivo (JSON). Com senha (mínimo de 6 caracteres) o backup sai criptografado (`PRONTUARIO-BACKUP-2:`). Restaurar guarda os dados anteriores por até 10 dias: Configurações, "Desfazer restauração". O PIN só esconde a tela; não criptografa o que está guardado no aparelho.
+Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há backup por texto (copiar e colar, compactado, começa com `PRONTUARIO-BACKUP-1:` e termina com `:FIM`) e por arquivo (JSON). Com senha (mínimo de 6 caracteres) o backup sai criptografado (`PRONTUARIO-BACKUP-2:`). Restaurar guarda os dados anteriores por até 10 dias: Configurações, "Desfazer restauração". Quando o espaço passa de 80%, a lista avisa; "Arquivar altas antigas" guarda as altas num arquivo separado e tira do app (importar esse arquivo soma os pacientes, sem substituir os atuais). O PIN só esconde a tela; não criptografa o que está guardado no aparelho.
 
 No artefato do Claude não há `localStorage`: o app avisa com uma faixa vermelha e o botão Backup copia e cola os dados. Passo a passo em `COMO-USAR-NO-CLAUDE.txt`.
 
