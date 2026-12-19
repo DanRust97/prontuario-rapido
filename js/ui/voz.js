@@ -6,6 +6,11 @@ export const vozSuportada = Boolean(Reconhecimento);
 
 let ativo = null;
 
+/** Para o ditado ao trocar de tela, para a fala não cair no campo do paciente anterior. */
+export function pararDitado() {
+  ativo?.stop();
+}
+
 /** Botão "Ditar" que acrescenta a fala transcrita ao campo de texto (pt-BR). */
 export function botaoDitado(alvo, aoMudar) {
   const btn = h(

@@ -1,8 +1,7 @@
-import { montarEvolucao, rascunhoEvolucao } from './evolucao.js';
+import { CAMPOS_EVOLUCAO_SALVOS, entradaEvolucao, montarEvolucao, rascunhoEvolucao } from './evolucao.js';
 import { prescricaoPre, textoPrescricao } from './prescricao.js';
+import { adicionarHistorico } from './store.js';
 import { diasEntre, fmtData, validaISO } from './util.js';
-
-const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
 
 /** Data escolhida para preparar; expira quando o dia real muda e nunca é hoje ou passado. */
 export function dataTrabalhoValida(config, hojeReal) {
@@ -38,6 +37,10 @@ export function abrirDia(estado, p, dia, hojeReal) {
   if (p.evolucao?.dia !== dia) {
     const atual = p.evolucao;
     if (atual?.dia && atual.dia >= hojeReal) evs[atual.dia] = atual;
+    else if (atual?.mexido && !estado.historico.some((h) => h.pacienteId === p.id && h.tipo === 'evolucao' && h.dia === atual.dia)) {
+      // O dia virou com a evolução escrita e não salva: guarda no histórico em vez de descartar.
+      adicionarHistorico(estado, { ...entradaEvolucao(p, atual), titulo: 'Evolução (rascunho não salvo)' });
+    }
     const novo = evs[dia] ?? evolucaoSalva(estado, p.id, dia);
     delete evs[dia];
     if (atual || novo) mudou = true;
@@ -84,7 +87,7 @@ export function abrirDia(estado, p, dia, hojeReal) {
 /** Evolução + prescrição do dia, prontas para colar no Tasy ("Copiar tudo"), já com os rascunhos daquele dia. */
 export function textoDoDia(estado, p, dia, hojeReal) {
   const mudou = abrirDia(estado, p, dia, hojeReal);
-  const ev = p.evolucao?.dia === dia ? p.evolucao : rascunhoEvolucao(dia);
+  const ev = p.evolucao?.dia === dia ? p.evolucao : rascunhoEvolucao(dia, p);
   const evolucao = ev.texto || montarEvolucao(p, ev, { hoje: dia, uti: ev.incluirUti ? ev.uti : null });
   return { texto: `${evolucao}\n\n${textoPrescricao(p, p.prescricao || prescricaoPre(), dia)}`, mudou };
 }

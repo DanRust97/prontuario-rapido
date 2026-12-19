@@ -1,7 +1,7 @@
 import { textoDoDia } from '../core/dias.js';
 import { labsTendencia } from '../core/evolucao.js';
 import { CIRURGIAS_ALTA, gerarRascunhoAlta } from '../core/modelos.js';
-import { diaATB, prescricaoPre } from '../core/prescricao.js';
+import { alertasAlergia, alertasAlergiaTexto, diaATB, ehAntibioticoTerapeutico, prescricaoPre } from '../core/prescricao.js';
 import { importarTextoTasy } from '../core/resumo.js';
 import {
   adicionarHistorico,
@@ -45,6 +45,8 @@ export async function abrirEdicaoPaciente(p, iniciais = null) {
     entradas[id] = el;
     grade.append(campo(rotulo, el, { classe }));
   }
+  const usoContinuo = iniciais ? h('textarea', { name: 'usoContinuo', rows: 3, value: iniciais.usoContinuo || '', placeholder: 'Uma medicação por linha' }) : null;
+  if (usoContinuo) grade.append(campo('Uso contínuo (vai para a prescrição)', usoContinuo, { classe: 'largo' }));
   const r = await modal({
     titulo: p ? 'Editar dados do paciente' : 'Novo paciente',
     corpo: h('div', null, grade, h('p', { class: 'dica' }, 'Preencha só o que souber. O que faltar aparece entre < > nos textos.')),
@@ -65,7 +67,7 @@ export async function abrirEdicaoPaciente(p, iniciais = null) {
     ...dados,
     ...(iniciais?.resumo ? { resumo: iniciais.resumo } : {}),
   });
-  novo.prescricao = prescricaoPre(iniciais?.usoContinuo ? { usoContinuo: iniciais.usoContinuo } : undefined);
+  novo.prescricao = prescricaoPre({ usoContinuo: usoContinuo?.value.trim() || '' });
   app.estado.pacientes.push(novo);
   app.salvar();
   return novo;
@@ -117,6 +119,32 @@ export function textoTudo(p) {
   return texto;
 }
 
+/** Copia evolução + prescrição; antes confirma se há alergia ou se a evolução ainda é só o texto padrão. */
+export async function copiarTudo(p) {
+  const texto = textoTudo(p);
+  const avisos = [];
+  const alergias = alertasAlergia(p, p.prescricao || prescricaoPre());
+  if (alergias.length) avisos.push(`Há medicação incompatível com a alergia cadastrada (${alergias.join('; ')}).`);
+  if (!p.evolucao?.mexido && !evoluidoHoje(app.estado, p.id, app.hoje()))
+    avisos.push(`A evolução de ${app.rotuloHoje()} ainda não foi feita: o texto é o padrão, com tudo normal.`);
+  if (avisos.length && !(await confirmar({ titulo: 'Conferir antes de copiar', texto: avisos.join(' '), ok: 'Copiar assim mesmo', perigo: true }))) return;
+  await copiar(texto, { aviso: 'Evolução + prescrição copiadas' });
+}
+
+/** Aviso vermelho quando o texto (receita, alta, modelo) cita remédio da alergia cadastrada. */
+export function avisoAlergiaTexto(p, id) {
+  const host = h('div', { 'aria-live': 'polite' });
+  const atualizar = (texto) => {
+    const achados = alertasAlergiaTexto(texto, p.alergias);
+    host.replaceChildren(
+      achados.length
+        ? h('div', { class: 'alerta', role: 'alert', id }, icone('alerta'), h('div', null, 'ALERTA DE ALERGIA: corrija o texto antes de entregar', h('ul', null, achados.map((a) => h('li', null, a)))))
+        : '',
+    );
+  };
+  return { host, atualizar };
+}
+
 export async function darAlta(p) {
   const hoje = app.hoje();
   const cNorm = String(p.cirurgia || '').toLowerCase();
@@ -140,8 +168,12 @@ export async function darAlta(p) {
     value: gerarRascunhoAlta(p, app.estado, { hoje, local: app.config.local, cirurgiaModelo: modInicial }),
     id: 'rascunho-alta-modal',
   });
+  const alergia = avisoAlergiaTexto(p, 'alerta-alergia-alta');
+  alergia.atualizar(rascunho.value);
+  rascunho.addEventListener('input', () => alergia.atualizar(rascunho.value));
   selCir.addEventListener('change', () => {
     rascunho.value = gerarRascunhoAlta(p, app.estado, { hoje, local: app.config.local, cirurgiaModelo: selCir.value });
+    alergia.atualizar(rascunho.value);
   });
   const itensCheck = [
     'Receita domiciliar pronta / impressa',
@@ -163,6 +195,7 @@ export async function darAlta(p) {
         botao('Copiar rascunho', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(rascunho.value, { aviso: 'Rascunho de alta copiado' }) }),
         botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir('Resumo e Orientações de Alta', rascunho.value) }),
       ),
+      alergia.host,
       rascunho,
       h(
         'div',
@@ -347,7 +380,7 @@ export function renderCabecalho(p) {
         icone: 'copiar',
         classe: 'pequeno primario',
         titulo: 'Evolução do dia + prescrição',
-        onClick: () => copiar(textoTudo(p), { aviso: 'Evolução do dia + prescrição copiadas' }),
+        onClick: () => copiarTudo(p),
       }),
       botao('Editar dados', {
         icone: 'editar',
@@ -367,7 +400,7 @@ export function renderCabecalho(p) {
   const clinicos = ativo ? alertasClinicos(p, hoje) : [];
   const ultEv = ultimoDoTipo(app.estado, p.id, 'evolucao', { ateODia: hoje });
   const atbs = (p.prescricao?.meds || [])
-    .filter((m) => !m.suspensa && (m.dataInicio || /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|meropenem/i.test(m.nome || '')))
+    .filter((m) => !m.suspensa && (m.dataInicio || ehAntibioticoTerapeutico(m)))
     .map((m) => {
       const d = diaATB(m, hoje);
       return `${m.nome}${d !== null ? ` (D${d})` : ''}`;
@@ -400,7 +433,7 @@ export function renderCabecalho(p) {
       p.altaPrevista ? h('span', { class: 'etiqueta petroleo' }, `Alta prevista: ${fmtData(p.altaPrevista)}`) : null,
       atbs.length ? h('span', { class: 'etiqueta petroleo' }, `ATB: ${atbs.join(', ')}`) : null,
       clinicos.map((a) => h('span', { class: `etiqueta ${a.nivel}` }, a.texto)),
-      h('span', { class: 'dica', style: { marginLeft: 'auto' } }, 'Resumo 10s / Pendências'),
+      h('span', { class: 'dica', style: { marginLeft: 'auto' } }, 'Detalhes / Pendências'),
     ),
     resumo10s,
     h('div', { class: 'base' }, pendencias(p, atualizar), campo('Alta prevista', altaPrevista)),

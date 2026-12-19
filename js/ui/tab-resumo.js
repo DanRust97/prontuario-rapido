@@ -142,7 +142,7 @@ export function renderResumo(alvo, p) {
         }
         try {
           const imagens = await Promise.all(sessao.fotos.map((f) => imagemParaBloco(f)));
-          concluir(await organizarResumo(app.config, { texto: entrada.value, imagens }), 'ia');
+          concluir(await organizarResumo(app.config, { texto: entrada.value, imagens, p }), 'ia');
         } catch (e) {
           toast(`${e instanceof ErroIA ? e.message : 'Falha na IA.'} Organizando sem IA.`, 'erro', 4500);
           semIA();

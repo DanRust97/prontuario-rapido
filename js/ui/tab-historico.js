@@ -87,9 +87,10 @@ async function abrirRegistroEvento(p) {
   });
   if (!ok) return;
   const diaVal = dia.value || app.hoje();
-  if (tipo.value === 'exame_lab' && labNome.value.trim() && labValor.value.trim()) {
+  const labId = tipo.value === 'exame_lab' && labNome.value.trim() && labValor.value.trim() ? uid() : null;
+  if (labId) {
     p.labs ||= [];
-    p.labs.push({ id: uid(), dia: diaVal, nome: labNome.value.trim(), valor: labValor.value.trim() });
+    p.labs.push({ id: labId, dia: diaVal, nome: labNome.value.trim(), valor: labValor.value.trim() });
   }
   const tit = titulo.value.trim() || (labNome.value.trim() ? `${labNome.value.trim()}: ${labValor.value.trim()}` : ROTULO[tipo.value]);
   const corpoTxt = texto.value.trim() || (labNome.value.trim() ? `${labNome.value.trim()}: ${labValor.value.trim()} (${fmtData(diaVal)})` : tit);
@@ -100,6 +101,7 @@ async function abrirRegistroEvento(p) {
     titulo: tit,
     dia: diaVal,
     texto: corpoTxt,
+    meta: labId ? { labId } : {},
   });
   app.salvar();
   toast('Evento registrado no histórico.');

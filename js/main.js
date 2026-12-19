@@ -7,7 +7,7 @@ import {
   PROVEDORES_IA,
   ZOOM,
 } from './core/config.js';
-import { backupEmTexto, lerBackupTexto } from './core/backup.js';
+import { backupEmTexto, estadoParaBackup, lerBackupTexto } from './core/backup.js';
 import { semear } from './core/seed.js';
 import { Store } from './core/store.js';
 import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
@@ -16,10 +16,11 @@ import { abrirEdicaoPaciente } from './ui/cabecalho.js';
 import { anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, toast } from './ui/dom.js';
 import { renderLista } from './ui/lista.js';
 import { renderPaciente } from './ui/paciente.js';
+import { pararDitado } from './ui/voz.js';
 
 const store = new Store();
 app.store = store;
-const { removidos } = (() => {
+const { removidos, corrompido } = (() => {
   const r = store.carregar();
   if (r.novo) {
     semear(store.estado);
@@ -143,72 +144,14 @@ function aplicarAparencia() {
 function mudarZoom(delta) {
   const c = app.config;
   c.zoom = delta === 0 ? ZOOM.padrao : Math.min(ZOOM.max, Math.max(ZOOM.min, c.zoom + delta));
-  async function exigirPin() {
-  if (!app.config.pinHash) return;
-  const esperado = decodeURIComponent(escape(atob(app.config.pinHash)));
-  while (true) {
-    const inp = h('input', { type: 'password', inputmode: 'numeric', placeholder: 'Digite o PIN', id: 'pin-desbloqueio' });
-    let erroMsg = h('span', { class: 'alergia-texto' });
-    const ok = await modal({
-      titulo: 'Tela bloqueada (LGPD)',
-      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Informe seu PIN para acessar os dados dos pacientes.'), inp, erroMsg),
-      acoes: [
-        {
-          rotulo: 'Desbloquear',
-          valor: true,
-          classe: 'primario',
-          submit: true,
-          validar: () => {
-            if (inp.value === esperado) return true;
-            erroMsg.textContent = 'PIN incorreto.';
-            inp.select();
-            return false;
-          },
-        },
-      ],
-      aoAbrir: () => inp.focus(),
-    });
-    if (ok) break;
-  }
-}
-
-aplicarAparencia();
+  aplicarAparencia();
   app.salvar();
   renderTopo();
 }
 
 function alternarTema() {
   app.config.tema = app.config.tema === 'escuro' ? 'claro' : 'escuro';
-  async function exigirPin() {
-  if (!app.config.pinHash) return;
-  const esperado = decodeURIComponent(escape(atob(app.config.pinHash)));
-  while (true) {
-    const inp = h('input', { type: 'password', inputmode: 'numeric', placeholder: 'Digite o PIN', id: 'pin-desbloqueio' });
-    let erroMsg = h('span', { class: 'alergia-texto' });
-    const ok = await modal({
-      titulo: 'Tela bloqueada (LGPD)',
-      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Informe seu PIN para acessar os dados dos pacientes.'), inp, erroMsg),
-      acoes: [
-        {
-          rotulo: 'Desbloquear',
-          valor: true,
-          classe: 'primario',
-          submit: true,
-          validar: () => {
-            if (inp.value === esperado) return true;
-            erroMsg.textContent = 'PIN incorreto.';
-            inp.select();
-            return false;
-          },
-        },
-      ],
-      aoAbrir: () => inp.focus(),
-    });
-    if (ok) break;
-  }
-}
-
-aplicarAparencia();
+  aplicarAparencia();
   app.salvar();
   renderTopo();
 }
@@ -455,8 +398,15 @@ const ATALHOS_TECLADO = [
   ['Alt+- / Alt+=', 'Diminuir / aumentar o zoom'],
 ];
 
+function marcarBackupFeito() {
+  app.config.ultimoBackupEm = new Date().toISOString();
+  app.config.lembreteBackupAdiadoAte = '';
+  app.salvar();
+  renderTopo();
+}
+
 function baixarBackup() {
-  const blob = new Blob([JSON.stringify(app.estado, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(estadoParaBackup(app.estado), null, 2)], { type: 'application/json' });
   const a = h('a', { href: URL.createObjectURL(blob), download: `prontuario-rapido-backup-${hojeISO()}.json` });
   document.body.append(a);
   a.click();
@@ -464,6 +414,8 @@ function baixarBackup() {
     URL.revokeObjectURL(a.href);
     a.remove();
   }, 500);
+  marcarBackupFeito();
+  toast('Arquivo de backup gerado (sem chaves de IA nem PIN).');
 }
 
 async function aplicarBackup(novo) {
@@ -475,6 +427,13 @@ async function aplicarBackup(novo) {
   });
   if (!ok) return;
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  // Mantém chaves de IA e PIN já configurados neste aparelho se o backup não trouxer.
+  const atualCfg = app.config;
+  if (!novo.config.iaChave && atualCfg.iaChave) novo.config.iaChave = atualCfg.iaChave;
+  if (!novo.config.iaChaveOpenAI && atualCfg.iaChaveOpenAI) novo.config.iaChaveOpenAI = atualCfg.iaChaveOpenAI;
+  if (!novo.config.pinHash && atualCfg.pinHash) novo.config.pinHash = atualCfg.pinHash;
+  novo.config.ultimoBackupEm = new Date().toISOString();
+  novo.config.lembreteBackupAdiadoAte = '';
   store.estado = novo;
   store.salvarAgora();
   aplicarAparencia();
@@ -492,7 +451,10 @@ async function importarBackup(arquivo) {
 // O texto já vem pronto: no celular a cópia só é aceita colada ao toque no botão.
 async function copiarBackup(textoPronto) {
   const texto = await textoPronto;
-  if (await copiar(texto, { bruto: true, aviso: 'Backup copiado. Cole no app de notas e guarde.' })) return;
+  if (await copiar(texto, { bruto: true, aviso: 'Backup copiado (sem chaves de IA nem PIN). Cole no app de notas.' })) {
+    marcarBackupFeito();
+    return;
+  }
   const area = h('textarea', { readonly: true, rows: 6, id: 'backup-manual', spellcheck: 'false' });
   area.value = texto;
   await modal({
@@ -580,6 +542,21 @@ async function abrirConfiguracoes() {
     autocomplete: 'off',
   });
   const removerPin = c.pinHash ? h('input', { type: 'checkbox', id: 'cfg-remover-pin' }) : null;
+  const pinTimeoutOpcoes = [
+    [0, 'Só ao abrir ou tocar em Bloquear'],
+    [1, '1 minuto sem uso'],
+    [2, '2 minutos sem uso'],
+    [5, '5 minutos sem uso'],
+    [10, '10 minutos sem uso'],
+    [15, '15 minutos sem uso'],
+    [30, '30 minutos sem uso'],
+  ];
+  const pinTimeoutSel = h(
+    'select',
+    { id: 'cfg-pin-timeout', value: String(c.pinTimeoutMin ?? 5) },
+    pinTimeoutOpcoes.map(([v, r]) => h('option', { value: String(v) }, r)),
+  );
+  const textoUltimoBackup = c.ultimoBackupEm ? `Último backup: ${fmtData(hojeISO(new Date(c.ultimoBackupEm)))}.` : 'Nenhum backup registrado ainda.';
 
   const backupPronto = backupEmTexto(app.estado);
   const arquivo = h('input', { type: 'file', accept: 'application/json,.json', class: 'ocultar' });
@@ -601,8 +578,8 @@ async function abrirConfiguracoes() {
       'p',
       { class: 'dica' },
       store.persistente
-        ? 'Os dados ficam só neste navegador. Faça um backup de vez em quando: copie o texto e guarde no app de notas, ou exporte um arquivo.'
-        : 'Aqui (artefato do Claude) nada fica salvo ao fechar. Antes de sair, copie o backup e cole no app de notas; ao voltar, cole o backup aqui.',
+        ? `Os dados ficam só neste navegador. ${textoUltimoBackup} As chaves de IA e o PIN não entram no backup (ficam só neste aparelho).`
+        : 'Aqui (artefato do Claude) nada fica salvo ao fechar. Antes de sair, copie o backup e cole no app de notas; ao voltar, cole o backup aqui. As chaves de IA e o PIN não entram no backup.',
     ),
     h(
       'div',
@@ -624,7 +601,13 @@ async function abrirConfiguracoes() {
     ),
     h('h3', null, 'Privacidade e proteção de tela (LGPD)'),
     h('p', { class: 'dica' }, 'Opcional: defina um PIN numérico para bloquear rapidamente o prontuário quando se afastar do computador ou celular.'),
-    h('div', { class: 'campos' }, campo('PIN de bloqueio', pinInput), removerPin ? h('label', { class: 'check', style: { alignSelf: 'end', paddingBottom: '0.45rem' } }, removerPin, 'Remover PIN') : null),
+    h(
+      'div',
+      { class: 'campos' },
+      campo('PIN de bloqueio', pinInput),
+      campo('Bloquear sozinho após', pinTimeoutSel),
+      removerPin ? h('label', { class: 'check', style: { alignSelf: 'end', paddingBottom: '0.45rem' } }, removerPin, 'Remover PIN') : null,
+    ),
     h('h3', null, 'Atalhos de teclado'),
     h(
       'ul',
@@ -646,8 +629,11 @@ async function abrirConfiguracoes() {
     c.iaModelo = modeloGemini.value;
     c.iaChaveOpenAI = chaveOpenAI.value.trim();
     c.iaModeloOpenAI = modeloOpenAI.value;
+    c.pinTimeoutMin = Number(pinTimeoutSel.value) || 0;
     if (removerPin?.checked) c.pinHash = '';
     else if (pinInput.value.trim()) c.pinHash = btoa(unescape(encodeURIComponent(pinInput.value.trim())));
+    ultimaAtividade = Date.now();
+    ocultoDesde = null;
     app.salvar();
     renderTopo();
     const nomeProvedor = provedorSelecionado === 'openai' ? 'OpenAI / Codex' : 'Google Gemini';
@@ -692,7 +678,11 @@ document.addEventListener('keydown', (e) => {
 
 /* ------------------------------- Render ------------------------------- */
 
+let diaDesenhado = '';
+
 function render() {
+  pararDitado();
+  diaDesenhado = app.hojeReal();
   app.rota = lerRota();
   buscaAbertaMobile = false;
   document.documentElement.dataset.rota = app.rota.tela;
@@ -717,42 +707,94 @@ function render() {
 }
 
 app.render = render;
+app.abrirConfiguracoes = abrirConfiguracoes;
 
 // Grava na hora o que estiver pendente no debounce antes de fechar/ocultar a aba.
 const gravarPendente = () => store.timer && store.salvarAgora();
 window.addEventListener('pagehide', gravarPendente);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && gravarPendente());
+
+// No celular o app fica aberto na memória de um dia para o outro: ao voltar, redesenha com a data certa.
+function conferirDia() {
+  if (document.visibilityState !== 'visible' || diaDesenhado === app.hojeReal()) return;
+  render();
+  toast(`Virou o dia: agora é ${fmtData(app.hojeReal())}.`, 'ok', 5000);
+}
+document.addEventListener('visibilitychange', conferirDia);
+window.addEventListener('focus', conferirDia);
 window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
 });
 
+let pinAberto = false;
+let ultimaAtividade = Date.now();
+let ocultoDesde = null;
+
+function registrarAtividade() {
+  if (!pinAberto) ultimaAtividade = Date.now();
+}
+
+function checarBloqueioAutomatico() {
+  if (!app.config.pinHash || pinAberto) return;
+  const min = Number(app.config.pinTimeoutMin ?? 5);
+  if (!(min > 0)) return;
+  const limite = min * 60 * 1000;
+  const agora = Date.now();
+  if ((ocultoDesde !== null && agora - ocultoDesde >= limite) || agora - ultimaAtividade >= limite) {
+    exigirPin();
+  }
+}
+
+for (const ev of ['pointerdown', 'keydown', 'input', 'scroll']) {
+  document.addEventListener(ev, registrarAtividade, { passive: true, capture: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') ocultoDesde = Date.now();
+  else {
+    checarBloqueioAutomatico();
+    if (!pinAberto) ocultoDesde = null;
+  }
+});
+window.addEventListener('focus', checarBloqueioAutomatico);
+setInterval(checarBloqueioAutomatico, 15000);
+
 async function exigirPin() {
-  if (!app.config.pinHash) return;
+  if (!app.config.pinHash || pinAberto) return;
+  pinAberto = true;
+  pararDitado();
   const esperado = decodeURIComponent(escape(atob(app.config.pinHash)));
-  while (true) {
-    const inp = h('input', { type: 'password', inputmode: 'numeric', placeholder: 'Digite o PIN', id: 'pin-desbloqueio' });
-    let erroMsg = h('span', { class: 'alergia-texto' });
-    const ok = await modal({
-      titulo: 'Tela bloqueada (LGPD)',
-      corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Informe seu PIN para acessar os dados dos pacientes.'), inp, erroMsg),
-      acoes: [
-        {
-          rotulo: 'Desbloquear',
-          valor: true,
-          classe: 'primario',
-          submit: true,
-          validar: () => {
-            if (inp.value === esperado) return true;
-            erroMsg.textContent = 'PIN incorreto.';
-            inp.select();
-            return false;
+  document.documentElement.dataset.bloqueado = 'sim';
+  try {
+    while (true) {
+      const inp = h('input', { type: 'password', inputmode: 'numeric', placeholder: 'Digite o PIN', id: 'pin-desbloqueio' });
+      const erroMsg = h('span', { class: 'alergia-texto' });
+      const ok = await modal({
+        titulo: 'Tela bloqueada (LGPD)',
+        corpo: h('div', { class: 'pilha' }, h('p', { class: 'dica' }, 'Informe seu PIN para acessar os dados dos pacientes.'), inp, erroMsg),
+        acoes: [
+          {
+            rotulo: 'Desbloquear',
+            valor: true,
+            classe: 'primario',
+            submit: true,
+            validar: () => {
+              if (inp.value === esperado) return true;
+              erroMsg.textContent = 'PIN incorreto.';
+              inp.select();
+              return false;
+            },
           },
-        },
-      ],
-      aoAbrir: () => inp.focus(),
-    });
-    if (ok) break;
+        ],
+        aoAbrir: () => inp.focus(),
+      });
+      if (ok) break;
+    }
+  } finally {
+    pinAberto = false;
+    ocultoDesde = null;
+    ultimaAtividade = Date.now();
+    delete document.documentElement.dataset.bloqueado;
   }
 }
 
@@ -767,6 +809,7 @@ if (location.hash === '#/novo') {
 }
 render();
 if (app.config.pinHash) exigirPin();
+if (corrompido) toast('Os dados salvos estavam ilegíveis. Guardei uma cópia; restaure seu último backup em Configurações.', 'erro', 12000);
 if (removidos) toast(`${removidos} paciente(s) apagado(s) da lixeira após 10 dias.`);
 
 if (!window.__PRONTUARIO_BUNDLE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

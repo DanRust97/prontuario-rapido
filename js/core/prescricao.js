@@ -100,6 +100,16 @@ export function buscarAtalhos(termo = '', categoria = 'todas') {
   return ATALHOS.filter((a) => (categoria === 'todas' || a.cat === categoria) && (!q || normalizar(a.rotulo).includes(q)));
 }
 
+const RE_ATB = /cefazolina|ceftriaxona|cefalexina|cefalotina|cefepime|cefuroxima|metronidazol|ciprofloxacino|levofloxacino|moxifloxacino|clavulin|amoxicilina|ampicilina|oxacilina|piperacilina|tazocin|meropenem|vancomicina|clindamicina|azitromicina|bactrim|sulfametoxazol/;
+
+export function ehAntibioticoTerapeutico(m) {
+  if (!m) return false;
+  const nome = normalizar(m.nome || '');
+  const freq = normalizar(m.freq || '');
+  if (!nome || /profilax/.test(nome) || /indu/.test(freq)) return false;
+  return RE_ATB.test(nome);
+}
+
 export function diaATB(m, hoje = hojeISO()) {
   const n = diasEntre(m?.dataInicio, hoje);
   if (n === null || n < 0) return null;
@@ -162,39 +172,33 @@ export function prescricaoPos(atual = prescricaoVazia()) {
 const paracetamol = () => med('Paracetamol', '750 mg', 'VO', '6/6h');
 const ondansetronaSN = () => med('Ondansetrona', '4 mg', 'EV', '8/8h', { sn: true, snMotivo: 'náuseas/vômitos' });
 
-/** Substitui medicações que batem com alergia cadastrada por alternativa segura conhecida. */
+const ALTERNATIVAS_ALERGIA = [
+  { nome: 'Dipirona', rotulo: 'Dipirona 1 g EV 6/6h', criar: dipirona, para: ['cetoprofeno', 'ibuprofeno', 'diclofenaco'] },
+  { nome: 'Paracetamol', rotulo: 'Paracetamol 750 mg VO 6/6h', criar: paracetamol, para: ['dipirona', 'metamizol', 'cetoprofeno', 'ibuprofeno', 'diclofenaco'] },
+];
+
+/**
+ * Substitui medicações que batem com alergia cadastrada por alternativa segura conhecida.
+ * Se a alternativa já está prescrita, só retira o alérgeno (nunca dobra a dose do analgésico).
+ */
 export function substituirAlergiasRx(rx, p = {}) {
   const alergias = p.alergias || '';
   if (!alergias.trim()) return { rx, trocas: [] };
   const trocas = [];
   const novas = [];
+  const ativa = (lista, nome) => lista.some((x) => !x.suspensa && contemPalavra(normalizar(x.nome), normalizar(nome)));
   for (const m of rx.meds || []) {
-    const ach = checarAlergia(m.nome, alergias);
-    if (!ach.length) {
-      novas.push(m);
-      continue;
-    }
     const n = normalizar(m.nome);
-    if (contemPalavra(n, 'dipirona') || contemPalavra(n, 'metamizol')) {
-      if (!checarAlergia('Paracetamol', alergias).length) {
-        novas.push({ ...paracetamol(), sn: m.sn, snMotivo: m.snMotivo });
-        trocas.push(`${m.nome} -> Paracetamol 750 mg VO 6/6h`);
-        continue;
-      }
+    const alt =
+      !m.suspensa && checarAlergia(m.nome, alergias).length
+        ? ALTERNATIVAS_ALERGIA.find((a) => a.para.some((t) => contemPalavra(n, t)) && !checarAlergia(a.nome, alergias).length)
+        : null;
+    if (!alt) novas.push(m);
+    else if (ativa(rx.meds, alt.nome) || ativa(novas, alt.nome)) trocas.push(`${m.nome} retirado (já tem ${alt.nome})`);
+    else {
+      novas.push({ ...alt.criar(), sn: m.sn, snMotivo: m.snMotivo });
+      trocas.push(`${m.nome} -> ${alt.rotulo}`);
     }
-    if (contemPalavra(n, 'cetoprofeno') || contemPalavra(n, 'ibuprofeno') || contemPalavra(n, 'diclofenaco')) {
-      if (!checarAlergia('Dipirona', alergias).length) {
-        novas.push(dipirona());
-        trocas.push(`${m.nome} -> Dipirona 1 g EV 6/6h`);
-        continue;
-      }
-      if (!checarAlergia('Paracetamol', alergias).length) {
-        novas.push(paracetamol());
-        trocas.push(`${m.nome} -> Paracetamol 750 mg VO 6/6h`);
-        continue;
-      }
-    }
-    novas.push(m);
   }
   return { rx: { ...rx, meds: novas }, trocas };
 }
@@ -282,17 +286,22 @@ export const PACOTES_CIRURGIA = [
   },
 ];
 
-/** Aplica pacote pós-op por procedimento, ajustando observação por peso e substituindo alérgenos quando possível. */
-export function prescricaoPacote(idPacote, p = {}, atual = prescricaoVazia()) {
+/** Aplica pacote pós-op por procedimento, ajustando observação por peso, início de ATB e substituindo alérgenos quando possível. */
+export function prescricaoPacote(idPacote, p = {}, atual = prescricaoVazia(), hoje = hojeISO()) {
   const pkg = PACOTES_CIRURGIA.find((x) => x.id === idPacote);
   if (!pkg) return { rx: prescricaoPos(atual), substituicoes: [] };
   const base = { ...prescricaoVazia(), usoContinuo: atual.usoContinuo || '', modelo: 'pos', ...pkg.criar() };
   const peso = pesoKg(p);
-  if (Number.isFinite(peso) && peso >= 120) {
-    base.meds = base.meds.map((m) =>
-      contemPalavra(normalizar(m.nome), 'enoxaparina') ? { ...m, obs: `peso ${peso} kg (≥ 120 kg): avaliar ajuste 40 mg 12/12h` } : m,
-    );
-  }
+  base.meds = base.meds.map((m) => {
+    let out = m;
+    if (Number.isFinite(peso) && peso >= 120 && contemPalavra(normalizar(out.nome), 'enoxaparina')) {
+      out = { ...out, obs: `peso ${peso} kg (≥ 120 kg): avaliar ajuste 40 mg 12/12h` };
+    }
+    if (ehAntibioticoTerapeutico(out) && !out.dataInicio) {
+      out = { ...out, dataInicio: hoje };
+    }
+    return out;
+  });
   const { rx, trocas } = substituirAlergiasRx(base, p);
   return { rx, substituicoes: trocas };
 }
@@ -360,35 +369,37 @@ export function diferencasPrescricao(atualRx, anteriorRx, hoje = hojeISO()) {
 
 /* ---------------------------- Alergias ---------------------------- */
 
+// Alergia a qualquer remédio de `meds` vale para o grupo todo; `nomes` são só os nomes da classe.
 const GRUPOS_ALERGIA = [
   {
-    nomes: ['penicilina', 'penicilinas', 'betalactamico', 'betalactamicos', 'amoxicilina', 'ampicilina'],
-    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin'],
+    nomes: ['penicilinas', 'betalactamico', 'betalactamicos', 'beta lactamico', 'beta lactamicos'],
+    meds: ['amoxicilina', 'clavulin', 'ampicilina', 'oxacilina', 'penicilina', 'benzetacil', 'piperacilina', 'tazocin'],
     cruzada: ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima'],
   },
   {
-    nomes: ['cefalosporina', 'cefalosporinas', 'cefazolina', 'ceftriaxona', 'cefalexina'],
+    nomes: ['cefalosporina', 'cefalosporinas'],
     meds: ['cefazolina', 'ceftriaxona', 'cefalexina', 'cefalotina', 'cefepime', 'cefuroxima'],
   },
-  { nomes: ['dipirona', 'metamizol', 'novalgina'], meds: ['dipirona', 'metamizol', 'novalgina'] },
+  // Compostos de farmácia que levam dipirona entram aqui (aparecem no uso contínuo).
+  { nomes: [], meds: ['dipirona', 'metamizol', 'novalgina', 'anador', 'neosaldina', 'dorflex', 'buscopan composto'] },
   {
-    nomes: ['aine', 'aines', 'anti inflamatorio', 'anti inflamatorios', 'antiinflamatorio', 'antiinflamatorios', 'ibuprofeno', 'diclofenaco', 'cetoprofeno'],
-    meds: ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'cetorolaco', 'nimesulida', 'naproxeno', 'profenid'],
+    nomes: ['aine', 'aines', 'anti inflamatorio', 'anti inflamatorios', 'antiinflamatorio', 'antiinflamatorios'],
+    meds: ['cetoprofeno', 'ibuprofeno', 'diclofenaco', 'tenoxicam', 'meloxicam', 'cetorolaco', 'nimesulida', 'naproxeno', 'profenid', 'aas', 'aspirina', 'acido acetilsalicilico'],
   },
   {
-    nomes: ['opioide', 'opioides', 'opiaceo', 'opiaceos', 'morfina', 'tramadol', 'codeina'],
+    nomes: ['opioide', 'opioides', 'opiaceo', 'opiaceos'],
     meds: ['morfina', 'tramadol', 'codeina', 'fentanil', 'metadona', 'oxicodona', 'tramal'],
   },
   {
-    nomes: ['quinolona', 'quinolonas', 'ciprofloxacino', 'levofloxacino'],
+    nomes: ['quinolona', 'quinolonas'],
     meds: ['ciprofloxacino', 'levofloxacino', 'moxifloxacino'],
   },
-  { nomes: ['sulfa', 'sulfas', 'sulfonamida', 'sulfametoxazol', 'bactrim'], meds: ['sulfametoxazol', 'bactrim'] },
-  { nomes: ['metronidazol', 'flagyl'], meds: ['metronidazol', 'flagyl'] },
-  { nomes: ['heparina', 'enoxaparina', 'clexane'], meds: ['heparina', 'enoxaparina', 'clexane'] },
-  { nomes: ['paracetamol', 'acetaminofeno', 'tylenol'], meds: ['paracetamol', 'acetaminofeno', 'tylenol'] },
-  { nomes: ['escopolamina', 'buscopan', 'hioscina'], meds: ['escopolamina', 'buscopan', 'hioscina'] },
-  { nomes: ['metoclopramida', 'plasil'], meds: ['metoclopramida', 'plasil'] },
+  { nomes: ['sulfa', 'sulfas', 'sulfonamida'], meds: ['sulfametoxazol', 'bactrim'] },
+  { nomes: [], meds: ['metronidazol', 'flagyl'] },
+  { nomes: [], meds: ['heparina', 'enoxaparina', 'clexane'] },
+  { nomes: [], meds: ['paracetamol', 'acetaminofeno', 'tylenol'] },
+  { nomes: [], meds: ['escopolamina', 'buscopan', 'hioscina'] },
+  { nomes: [], meds: ['metoclopramida', 'plasil'] },
 ];
 
 const PALAVRAS_IGNORADAS = new Set(['alergia', 'alergico', 'alergica', 'reacao', 'leve', 'grave', 'rash', 'prurido', 'edema', 'urticaria', 'choque', 'anafilaxia', 'medicamento', 'medicamentosa']);
@@ -412,7 +423,7 @@ export function checarAlergia(nomeMed, alergias) {
       continue;
     }
     for (const g of GRUPOS_ALERGIA) {
-      if (!g.nomes.some((n) => contemPalavra(a, n))) continue;
+      if (![...g.nomes, ...g.meds].some((n) => contemPalavra(a, n))) continue;
       if (g.meds.some((m) => contemPalavra(medN, m))) {
         achados.push({ alergeno: al, tipo: 'classe' });
         break;
@@ -438,6 +449,16 @@ export function alertasAlergia(p, rx) {
   ];
   const out = [];
   for (const nome of todos) for (const a of checarAlergia(nome, p.alergias)) out.push(descreverAlergia(nome, a));
+  return out;
+}
+
+/** Alergias citadas num texto livre (receita, alta, modelo): uma mensagem por linha do texto. */
+export function alertasAlergiaTexto(texto, alergias) {
+  const out = [];
+  for (const l of linhas(texto)) {
+    if (/al[eé]rgi/i.test(l)) continue;
+    for (const a of checarAlergia(l, alergias)) out.push(descreverAlergia(l.replace(/\s*-{3,}.*$/, '').slice(0, 80), a));
+  }
   return out;
 }
 
@@ -484,7 +505,7 @@ export function camposTasy(m) {
 }
 
 /** Lista linear de itens para lançar no Tasy, cada um com chave estável para "lançado". */
-export function itensTasy(rx) {
+export function itensTasy(rx, hoje = hojeISO()) {
   const itens = [];
   const add = (grupo, texto, extra = {}) => {
     const chave = `${grupo}:${normalizar(texto)}`;
@@ -493,7 +514,7 @@ export function itensTasy(rx) {
   if ((rx.dieta || '').trim()) add('DIETA', rx.dieta.trim());
   for (const l of linhas(rx.hidratacao)) add('SOLUÇÕES', l);
   for (const m of (rx.meds || []).filter((x) => !x.suspensa && (x.nome || '').trim()))
-    add('MEDICAMENTOS', linhaMed(m), { campos: camposTasy(m), sn: m.sn });
+    add('MEDICAMENTOS', linhaMed(m, hoje), { campos: camposTasy(m), sn: m.sn });
   for (const l of linhas(rx.usoContinuo))
     add('USO CONTÍNUO DO PACIENTE', l, { campos: [['Medicamento', l], ['Uso contínuo', 'Confirma']] });
   for (const r of recomendacoes(rx)) add('RECOMENDAÇÕES', r);
@@ -520,7 +541,8 @@ const MULT_DIA = { '4/4h': 6, '6/6h': 4, '8/8h': 3, '12/12h': 2, '1x/dia': 1, '2
 
 function mgPorDose(dose) {
   const { dose: d, unidade } = quebrarDose(dose);
-  const v = num(String(d).replace(/\./g, '').replace(',', '.'));
+  // Ponto só é milhar em "1.000"; em "0.5" é decimal.
+  const v = num(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(d) ? d.replace(/\./g, '') : d);
   if (!Number.isFinite(v)) return null;
   const u = unidade.toLowerCase();
   if (u === 'g') return v * 1000;

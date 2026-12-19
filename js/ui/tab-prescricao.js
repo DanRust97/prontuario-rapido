@@ -10,6 +10,7 @@ import {
   checarAlergia,
   diaATB,
   diferencasPrescricao,
+  ehAntibioticoTerapeutico,
   itensTasy,
   med,
   prescricaoPacote,
@@ -137,7 +138,7 @@ export function renderPrescricao(alvo, p) {
       });
       if (!ok) return;
     }
-    const { rx: novoRx, substituicoes } = prescricaoPacote(pkg.id, p, rx);
+    const { rx: novoRx, substituicoes } = prescricaoPacote(pkg.id, p, rx, hoje);
     p.prescricao = novoRx;
     app.salvar();
     toast(substituicoes.length ? `Pacote aplicado (${substituicoes.join('; ')}).` : `Pacote ${pkg.rotulo} aplicado. Confira.`);
@@ -407,7 +408,7 @@ export function renderPrescricao(alvo, p) {
                 class: 'opcao',
                 onclick: () => {
                   const novo = a.criar(p);
-                  if (a.cat === 'antibioticos' && !novo.dataInicio && !/indu/.test(novo.freq || '')) novo.dataInicio = hoje;
+                  if ((a.cat === 'antibioticos' || ehAntibioticoTerapeutico(novo)) && !novo.dataInicio && !/indu/.test(novo.freq || '')) novo.dataInicio = hoje;
                   rx.meds.push(novo);
                   app.salvar();
                   if (checarAlergia(novo.nome, p.alergias).length) toast(`Atenção: ${novo.nome} bate com a alergia cadastrada!`, 'erro', 5000);
@@ -510,7 +511,7 @@ export function renderPrescricao(alvo, p) {
   function desenharTasy() {
     tasyHost.replaceChildren();
     if (!modoTasy) return;
-    const itens = itensTasy(rx);
+    const itens = itensTasy(rx, hoje);
     const lancados = rx.lancados.itens;
     const feitos = itens.filter((i) => lancados[i.chave]).length;
     const lista = h('div');
@@ -639,6 +640,7 @@ export function renderPrescricao(alvo, p) {
             if (!(await revisarAntesDeConcluir())) return;
             await copiar(saida.value, { aviso: 'Prescrição copiada e salva' });
             salvarRx({ silencioso: true });
+            app.render();
           },
         }),
         botao('Copiar', {
@@ -655,6 +657,7 @@ export function renderPrescricao(alvo, p) {
           onClick: async () => {
             if (!(await revisarAntesDeConcluir())) return;
             salvarRx();
+            app.render();
           },
         }),
       ),

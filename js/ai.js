@@ -4,7 +4,7 @@
  * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
  */
 import { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } from './core/config.js';
-import { CAMPOS_CABECALHO, SECOES_RESUMO } from './core/resumo.js';
+import { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } from './core/resumo.js';
 import { calcDPO, idadeSexo, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -282,7 +282,12 @@ const objeto = (props) => ({
   properties: props,
 });
 
-export async function organizarResumo(config, { texto, imagens = [] }) {
+export async function organizarResumo(config, { texto, imagens = [], p = null }) {
+  // O nome sai do texto antes do envio e volta aqui, no próprio aparelho.
+  const nomeNoTexto = extrairCabecalho(texto).nome || '';
+  const nome = nomeNoTexto || (p?.nome || '').trim();
+  const textoSemNome = semNome(semNome(texto, p), { nome: nomeNoTexto });
+  const comNome = (x) => paraTasy(nome ? String(x).replaceAll('<nome>', nome) : x);
   const schema = objeto({
     secoes: objeto(Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, listaStr]))),
     faltando: listaStr,
@@ -300,11 +305,12 @@ export async function organizarResumo(config, { texto, imagens = [] }) {
       'Em cabecalho, preencha só o que estiver escrito: sexo como M ou F, peso só o número em kg, dataCirurgia como AAAA-MM-DD, alergias separadas por vírgula. Use "" para o que não estiver no material.',
       '',
       'MATERIAL:',
-      texto || '(somente fotos)',
+      textoSemNome || '(somente fotos)',
     ].join('\n'),
   });
-  for (const s of SECOES_RESUMO) r.secoes[s.id] = (r.secoes[s.id] || []).map((x) => paraTasy(x));
+  for (const s of SECOES_RESUMO) r.secoes[s.id] = (r.secoes[s.id] || []).map(comNome);
   r.faltando = (r.faltando || []).map((x) => paraTasy(x));
+  if (nomeNoTexto || r.cabecalho?.nome === '<nome>') r.cabecalho.nome = nomeNoTexto;
   return r;
 }
 
@@ -314,7 +320,7 @@ const ENUMS_FOTO = {
   alimentacao: ['liquida', 'pastosa', 'branda', 'sem_vo', 'sne', 'zero', 'nao_identificado'],
   nauseas: ['sem', 'nauseas', 'vomitos', 'ambos', 'nao_identificado'],
   diurese: ['espontanea', 'ausente', 'svd', 'nao_identificado'],
-  evacuacao: ['presente', 'ausente', 'nao_identificado'],
+  evacuacao: ['presente', 'flatos', 'ausente', 'nao_identificado'],
   deambulacao: ['ativa', 'restricoes', 'nao', 'nao_identificado'],
   fo: ['boa', 'hiperemia', 'serosa', 'purulenta', 'deiscencia', 'sem', 'nao_identificado'],
 };
@@ -341,7 +347,7 @@ export async function transcreverEvolucao(config, imagem) {
       'A foto é de uma evolução de cirurgia geral escrita à mão. Transcreva para os campos.',
       'Escolhas: leito enfermaria|cti; queixas sem|com; alimentacao liquida|pastosa|branda|sem_vo (sem dieta por via oral)|sne (sonda nasoenteral)|zero (dieta zero);',
       'nauseas sem|nauseas|vomitos|ambos (náuseas e vômitos); diurese espontanea|ausente|svd (saco coletor externo/SVD);',
-      'evacuacao presente|ausente; deambulacao ativa (sem auxílio)|restricoes (com auxílio)|nao (restrição à deambulação);',
+      'evacuacao presente|flatos (eliminou flatos, sem evacuar)|ausente; deambulacao ativa (sem auxílio)|restricoes (com auxílio)|nao (restrição à deambulação);',
       'fo boa (bom aspecto, seca)|hiperemia|serosa|purulenta|deiscencia|sem (sem FO).',
       'Para qualquer campo de escolha acima que não esteja na foto ou esteja ilegível, use "nao_identificado".',
       'Sinais vitais só com o número/valor escrito (pa como 120x80). Use "" para os demais campos ausentes ou ilegíveis.',

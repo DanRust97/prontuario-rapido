@@ -15,6 +15,9 @@ export function configPadrao() {
     iaModelo: MODELO_IA_PADRAO,
     iaModeloOpenAI: MODELO_OPENAI_PADRAO,
     pinHash: '',
+    pinTimeoutMin: 5,
+    ultimoBackupEm: '',
+    lembreteBackupAdiadoAte: '',
     ultimoPaciente: null,
   };
 }
@@ -68,6 +71,10 @@ export function migrar(bruto) {
   if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
   if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
   if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
+  const timeoutPin = Number(config.pinTimeoutMin);
+  config.pinTimeoutMin = Number.isFinite(timeoutPin) && timeoutPin >= 0 ? timeoutPin : 5;
+  if (typeof config.ultimoBackupEm !== 'string') config.ultimoBackupEm = '';
+  if (typeof config.lembreteBackupAdiadoAte !== 'string') config.lembreteBackupAdiadoAte = '';
   const modelosUsuario = Array.isArray(bruto.modelosUsuario) ? bruto.modelosUsuario : [];
   const prescricoesFavoritas = Array.isArray(bruto.prescricoesFavoritas) ? bruto.prescricoesFavoritas : [];
   return {
@@ -227,8 +234,18 @@ export function salvarDiario(estado, entrada, agora = new Date()) {
   return { item: adicionarHistorico(estado, { ...entrada, dia }, agora), atualizado: false };
 }
 
+/** Remove do histórico. Exame laboratorial sai também do comparativo do paciente. */
 export function removerHistorico(estado, id) {
   const antes = estado.historico.length;
+  const item = estado.historico.find((h) => h.id === id);
+  const p = item?.tipo === 'exame_lab' ? estado.pacientes.find((x) => x.id === item.pacienteId) : null;
+  if (p?.labs?.length) {
+    // Registros antigos não guardavam labId: casa pelo dia e por "nome: valor".
+    const i = p.labs.findIndex((l) =>
+      item.meta?.labId ? l.id === item.meta.labId : l.dia === item.dia && [item.titulo, item.texto].some((t) => String(t || '').startsWith(`${l.nome}: ${l.valor}`)),
+    );
+    if (i >= 0) p.labs.splice(i, 1);
+  }
   estado.historico = estado.historico.filter((h) => h.id !== id);
   return antes !== estado.historico.length;
 }
@@ -269,7 +286,7 @@ export function alertasClinicos(p, hoje = hojeISO()) {
 
 /** Próximo paciente ativo ordenado por leito, priorizando quem ainda não tem evolução hoje. */
 export function proximoPacienteVisita(estado, atualId, hoje = hojeISO()) {
-  const ativos = (estado?.pacientes || []).filter((p) => p.status === 'ativo' && p.id !== atualId).sort(compararLeito);
+  const ativos = (estado?.pacientes || []).filter((p) => p.status === 'ativo' && p.id !== atualId).sort((a, b) => compararLeito(a.leito, b.leito));
   if (!ativos.length) return { proximo: null, faltam: 0 };
   const semEvolucao = ativos.filter((p) => !evoluidoHoje(estado, p.id, hoje));
   return { proximo: semEvolucao[0] || ativos[0], faltam: semEvolucao.length };
@@ -305,15 +322,18 @@ export class Store {
 
   carregar() {
     let bruto = null;
+    let corrompido = false;
+    const txt = this.storage.getItem(this.chave);
     try {
-      const txt = this.storage.getItem(this.chave);
       bruto = txt ? JSON.parse(txt) : null;
     } catch {
-      bruto = null;
+      // Guarda o original antes que o app comece do zero e grave por cima.
+      corrompido = true;
+      this.storage.setItem(`${this.chave}:ilegivel`, txt);
     }
     this.estado = migrar(bruto);
     const removidos = purgarLixeira(this.estado);
-    return { novo: bruto === null, removidos };
+    return { novo: bruto === null, removidos, corrompido };
   }
 
   on(fn) {

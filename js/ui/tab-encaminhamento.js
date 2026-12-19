@@ -11,6 +11,7 @@ import {
   objetivoPadrao,
 } from '../core/encaminhamento.js';
 import { adicionarHistorico } from '../core/store.js';
+import { fmtData } from '../core/util.js';
 import { app } from './app.js';
 import { anexar, autoAltura, botao, campo, copiar, escolhas, h, imprimir, ocupado, toast } from './dom.js';
 import { botaoDitado } from './voz.js';
@@ -21,15 +22,23 @@ export function renderEncaminhamento(alvo, p) {
   const ctx = () => ({ hoje: app.hoje(), local: app.config.local });
 
   const saida = h('textarea', { class: 'saida', id: 'saida-encaminhamento', spellcheck: 'false', 'aria-label': 'Texto do encaminhamento' });
+  // Só o texto editado à mão fica guardado; o resto é refeito com a data e os dados atuais.
+  const avisoAntigo =
+    enc.texto && enc.textoDia !== app.hoje()
+      ? h('div', { class: 'alerta ambar', id: 'encaminhamento-antigo' }, `Texto guardado de ${enc.textoDia ? fmtData(enc.textoDia) : 'outro dia'}: confira a data e os dados, ou toque em "Montar".`)
+      : null;
   const montar = () => {
-    enc.texto = montarEncaminhamento(p, enc, ctx());
-    saida.value = enc.texto;
+    enc.texto = '';
+    avisoAntigo?.remove();
+    saida.value = montarEncaminhamento(p, enc, ctx());
     autoAltura(saida);
     app.salvar();
   };
   saida.value = enc.texto || montarEncaminhamento(p, enc, ctx());
   saida.addEventListener('input', () => {
     enc.texto = saida.value;
+    enc.textoDia = app.hoje();
+    avisoAntigo?.remove();
     app.salvar();
   });
   const mudou = () => {
@@ -88,6 +97,7 @@ export function renderEncaminhamento(alvo, p) {
             enc.tipo = 'Ambulatorial';
             enc.objetivo = objetivoPadrao(enc.especialidade);
           }
+          enc.texto = '';
           app.salvar();
           app.render();
         },
@@ -112,7 +122,7 @@ export function renderEncaminhamento(alvo, p) {
         }
         try {
           const r = await melhorarEncaminhamento(app.config, p, enc, app.hoje());
-          Object.assign(enc, r);
+          Object.assign(enc, r, { texto: '' });
           toast('Texto melhorado pela IA: revise antes de usar.');
           app.salvar();
           app.render();
@@ -182,6 +192,7 @@ export function renderEncaminhamento(alvo, p) {
             },
           }),
         ),
+        avisoAntigo,
         saida,
       ),
     ),

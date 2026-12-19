@@ -97,6 +97,8 @@ export const CAMPOS_EVOLUCAO = [
   },
 ];
 
+export const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
+
 const CAMPO = Object.fromEntries(CAMPOS_EVOLUCAO.map((c) => [c.chave, c]));
 
 export function exameFisicoPadrao(p = {}) {
@@ -217,6 +219,19 @@ export function montarEvolucao(p, ev, { hoje = hojeISO(), uti = null } = {}) {
   if (faltando.length) out.push('', 'FALTANDO (completar):', ...faltando.map((f) => `- ${f}`));
 
   return paraTasy(out.join('\n'), { markdown: false });
+}
+
+/** Entrada do histórico para uma evolução (texto + campos, para "Repetir" e para reabrir o dia). */
+export function entradaEvolucao(p, ev) {
+  return {
+    pacienteId: p.id,
+    pacienteNome: p.nome,
+    tipo: 'evolucao',
+    titulo: ev.incluirUti ? 'Evolução (com UTI)' : 'Evolução',
+    texto: (ev.texto || montarEvolucao(p, ev, { hoje: ev.dia, uti: ev.incluirUti ? ev.uti : null })).trim(),
+    dia: ev.dia,
+    meta: structuredClone(Object.fromEntries(CAMPOS_EVOLUCAO_SALVOS.filter((c) => ev[c] !== undefined).map((c) => [c, ev[c]]))),
+  };
 }
 
 /** Compara a evolução atual com os metadados da evolução anterior, destacando alterações. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backupEmTexto, lerBackupTexto } from '../../js/core/backup.js';
+import { backupEmTexto, diasSemBackup, estadoParaBackup, lerBackupTexto, precisaBackupSemanal } from '../../js/core/backup.js';
 import { Store, migrar, storageSeguro } from '../../js/core/store.js';
 
 const estadoReal = () =>
@@ -49,4 +49,45 @@ test('sem armazenamento do navegador (artefato do Claude) o Store avisa que não
   const mem = new Map();
   const ok = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
   assert.equal(new Store({ storage: storageSeguro(ok) }).persistente, true);
+});
+
+test('backup remove chaves de IA e PIN para não vazar nas notas ou no arquivo', async () => {
+  const estado = migrar({
+    pacientes: [{ id: 'p1', nome: 'Ana Teste' }],
+    config: { iaChave: 'AIza-secreta', iaChaveOpenAI: 'sk-secreta', pinHash: btoa('9876'), local: 'RJ' },
+  });
+  const limpo = estadoParaBackup(estado);
+  assert.equal(limpo.config.iaChave, '');
+  assert.equal(limpo.config.iaChaveOpenAI, '');
+  assert.equal(limpo.config.pinHash, '');
+  assert.equal(limpo.config.local, 'RJ');
+  // Não altera o estado original em memória.
+  assert.equal(estado.config.iaChave, 'AIza-secreta');
+  const lido = await lerBackupTexto(await backupEmTexto(estado));
+  assert.equal(lido.config.iaChave, '');
+  assert.equal(lido.config.iaChaveOpenAI, '');
+  assert.equal(lido.config.pinHash, '');
+});
+
+test('lembrete de backup semanal dispara com 7+ dias e respeita adiamento', () => {
+  const agora = new Date('2026-12-18T12:00:00');
+  const recente = migrar({ pacientes: [{ id: 'p1', criadoEm: '2026-12-15T10:00:00.000Z' }] });
+  assert.equal(diasSemBackup(recente, agora), 3);
+  assert.equal(precisaBackupSemanal(recente, agora), false);
+
+  const semBackup = migrar({ pacientes: [{ id: 'p1', criadoEm: '2026-12-10T10:00:00.000Z' }] });
+  assert.equal(diasSemBackup(semBackup, agora), 8);
+  assert.equal(precisaBackupSemanal(semBackup, agora), true);
+
+  const backupAntigo = migrar({
+    pacientes: [{ id: 'p1', criadoEm: '2026-12-01T10:00:00.000Z' }],
+    config: { ultimoBackupEm: '2026-12-11T10:00:00.000Z' },
+  });
+  assert.equal(diasSemBackup(backupAntigo, agora), 7);
+  assert.equal(precisaBackupSemanal(backupAntigo, agora), true);
+
+  backupAntigo.config.lembreteBackupAdiadoAte = '2026-12-19';
+  assert.equal(precisaBackupSemanal(backupAntigo, agora), false);
+
+  assert.equal(diasSemBackup(migrar({ pacientes: [] }), agora), null);
 });

@@ -1,4 +1,4 @@
-import { normalizar, paraTasy } from './util.js';
+import { listaAlergias, normalizar, paraTasy, temAlergia } from './util.js';
 
 export const SECOES_RESUMO = [
   { id: 'identificacao', titulo: 'IDENTIFICAÇÃO' },
@@ -60,6 +60,54 @@ const pega = (re, texto) => {
   return m ? m[1].trim().replace(/[.;,]+$/, '') : '';
 };
 
+/** Alergias escritas no texto. Alergia citada sempre vence "nega outras alergias"; na dúvida devolve ''. */
+function extrairAlergias(texto) {
+  const achadas = [];
+  let nega = /\bnkda\b/i.test(texto);
+  for (const frase of texto.split(/\n|;|\||\.(?:\s|$)/)) {
+    const m = frase.match(/^(.*?)\bal[eé]rgi(?:as?|c[oa]s?)\b(.*)$/i);
+    if (!m) continue;
+    const resto = m[2]
+      .replace(/^\s*(?:(?:medicamentos[ao]s?|alimentar(?:es)?)\b)?\s*(?:[:-]|(?:aos?|às?|as?|com|de|por)\s)?\s*(?:medicamentos?\s*:)?\s*/i, '')
+      .replace(/[.,\s]+$/, '');
+    if (/^[<[]/.test(resto)) continue;
+    if (/\b(?:nega|negou|sem|n[ãa]o)\b[^,]*$/i.test(m[1])) {
+      // "Nega alergia a penicilina" só exclui a penicilina: não dá para concluir que nega todas.
+      if (!resto || !temAlergia(`nega ${resto}`)) nega = true;
+    } else if (resto && !temAlergia(resto)) nega = true;
+    else achadas.push(...listaAlergias(resto));
+  }
+  if (achadas.length) return achadas.join(', ');
+  return nega ? 'Nega' : '';
+}
+
+const ROTULO_USO = /^.*?\b(?:em uso(?: cont[ií]nuo)?|(?:de )?uso cont[ií]nuo)\b(?: do paciente| de)?\s*:?\s*/i;
+
+/** Uso contínuo: só o que o texto chama de "em uso" / "uso contínuo" (a medicação da internação fica de fora). */
+function extrairUsoContinuo(texto) {
+  const itens = [];
+  let noBloco = false;
+  for (const bruta of texto.split('\n')) {
+    const linha = bruta.trim();
+    const rotulo = linha.match(ROTULO_USO);
+    if (!rotulo) {
+      // O bloco termina numa linha vazia ou no próximo título (RECOMENDAÇÕES, EXAMES:).
+      // Remédio em maiúsculas ("LOSARTANA 50 MG") não é título: título não tem número.
+      if (!linha || /^[^\d:]{3,40}:/.test(linha) || (linha === linha.toUpperCase() && !/\d/.test(linha))) noBloco = false;
+      if (noBloco) itens.push(linha);
+      continue;
+    }
+    const resto = linha.slice(rotulo[0].length);
+    noBloco = !resto && (/:$/.test(linha) || linha === linha.toUpperCase());
+    if (/\b(?:nega|sem|n[ãa]o)\b/i.test(rotulo[0])) continue;
+    itens.push(...resto.split(/;|\.\s+/));
+  }
+  return itens
+    .map((s) => s.replace(/^\s*(?:\d+\s*[-.)]|[-•*])\s+/, '').replace(/[.;,\s]+$/, '').trim())
+    .filter((s) => s && !s.startsWith('<') && !/^(?:nega|nenhum|n[ãa]o|sem)\b/i.test(s) && !['antibioticos', 'dispositivos'].includes(classificarTrecho(s)))
+    .join('\n');
+}
+
 /** Dados para o cabeçalho encontrados no texto (só o que está escrito; nada é deduzido). */
 export function extrairCabecalho(texto) {
   const t = String(texto ?? '');
@@ -67,15 +115,14 @@ export function extrairCabecalho(texto) {
   out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b\d{1,3}\s*anos\b|$))/i, t);
   out.leito = pega(/\bleito\s*(?:n[ºo°]\.?|:)?\s*([A-Za-z]?\d+[A-Za-z0-9-]*)/i, t);
   out.idade = pega(/\b(\d{1,3})\s*anos\b/i, t);
-  const sexo = t.match(/\b(masculino|feminino|sexo\s*:?\s*[MF])\b/i);
+  const sexo = t.match(/\b(masculin[oa]|feminin[oa]|sexo\s*:?\s*[MF])\b/i);
   if (sexo) out.sexo = /f/i.test(sexo[1].replace(/sexo\s*:?\s*/i, '').charAt(0)) ? 'F' : 'M';
   out.peso = pega(/\b(?:peso\s*:?\s*)?(\d{2,3}(?:[.,]\d)?)\s*kg\b/i, t);
   out.diagnostico = pega(/\b(?:hd|diagn[oó]stico|hip[oó]tese diagn[oó]stica)\s*:\s*([^\n;]+)/i, t);
   out.cirurgia = pega(/\b(?:submetid[oa] a|cirurgia realizada\s*:|cirurgia\s*:)\s*([^\n;.]+)/i, t);
   const data = t.match(/\b(?:cirurgia|operad[oa]|submetid[oa])[^\n]*?\b(\d{2})\/(\d{2})\/(\d{4})\b/i);
   if (data) out.dataCirurgia = `${data[3]}-${data[2]}-${data[1]}`;
-  if (/\bnega(?:\s+\w+)?\s+alergias?\b|\bnkda\b|sem alergias/i.test(t)) out.alergias = 'Nega';
-  else out.alergias = pega(/\balergi(?:a|as|co|ca)\s*(?:a|ao|à|:)?\s*([^\n;.]+)/i, t);
+  out.alergias = extrairAlergias(t);
   const comorb = [];
   for (const tr of trechos(t)) if (classificarTrecho(tr) === 'comorbidades') comorb.push(tr.replace(/^comorbidades?\s*:\s*/i, ''));
   out.comorbidades = comorb.join(', ');
@@ -113,10 +160,9 @@ export function importarTextoTasy(texto) {
   const bruto = String(texto ?? '').trim();
   const org = organizarLocal(bruto);
   const cab = { ...org.cabecalho };
-  const usoContinuo = (org.secoes.medicacoes || []).join('\n');
   return {
     cabecalho: cab,
-    usoContinuo,
+    usoContinuo: extrairUsoContinuo(bruto),
     resumo: { texto: bruto, organizado: textoResumo(org) },
   };
 }

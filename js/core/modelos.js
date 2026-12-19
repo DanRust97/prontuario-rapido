@@ -124,7 +124,7 @@ function resumoAlta(p, { hoje }) {
   return [
     'RESUMO DE ALTA - CIRURGIA GERAL',
     cabecalhoPaciente(p),
-    'Data da internação: <data da internação>',
+    `Data da internação: ${p.dataInternacao ? fmtData(p.dataInternacao) : '<data da internação>'}`,
     `Data da alta: ${fmtData(hoje)}`,
     '',
     `DIAGNÓSTICO: ${ph(p.diagnostico, 'diagnóstico')}`,

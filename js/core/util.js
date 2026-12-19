@@ -80,27 +80,15 @@ export function ph(valor, rotulo) {
   return v || `<${rotulo}>`;
 }
 
-const NEGATIVAS_ALERGIA = new Set([
-  'nega',
-  'nega alergia',
-  'nega alergias',
-  'nega alergias medicamentosas',
-  'sem alergia',
-  'sem alergias',
-  'nenhuma',
-  'nao',
-  'nao possui',
-  'nkda',
-  'nda',
-  'ausente',
-  'ausentes',
-]);
+// Só casa quando a frase inteira é negação; "nega alergia a dipirona" cita um remédio e continua avisando.
+const NEGATIVA_ALERGIA =
+  /^(?:alergi(?:as?|c[ao]s?) )?(?:nega|negou|negadas?|sem|nao|nenhuma?|ausentes?|desconhec(?:e|idas?)|nkda|nda|ndn)(?: (?:tem|possui|refere|relata|apresenta|ha|sabe|alergi(?:as?|c[ao]s?)|historico|historia|outr[ao]s?|qualquer|quaisquer|previas?|conhecid[ao]s?|medicament(?:os?|os[ao]s?)|medicac(?:ao|oes)|aliment(?:os?|ar|ares)|de|a|e|ou|ate|o|momento))*$/;
 
 export function listaAlergias(str) {
   return String(str ?? '')
     .split(/[,;\n]+/)
     .map((s) => s.trim())
-    .filter((s) => s && !NEGATIVAS_ALERGIA.has(normalizar(s)));
+    .filter((s) => s && !NEGATIVA_ALERGIA.test(normalizar(s)));
 }
 
 export function temAlergia(str) {
@@ -110,7 +98,8 @@ export function temAlergia(str) {
 export function textoAlergias(str) {
   const v = String(str ?? '').trim();
   if (!v) return '<alergias>';
-  return temAlergia(v) ? listaAlergias(v).join(', ') : 'Nega';
+  if (temAlergia(v)) return listaAlergias(v).join(', ');
+  return /desconhece/i.test(v) ? v : 'Nega';
 }
 
 export function idadeSexo(p) {

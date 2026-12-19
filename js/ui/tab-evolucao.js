@@ -8,6 +8,7 @@ import {
   calcPAM,
   checarLocal,
   diferencasEvolucao,
+  entradaEvolucao,
   escolhasPadrao,
   exameFisicoPadrao,
   montarEvolucao,
@@ -126,8 +127,12 @@ export function renderEvolucao(alvo, p) {
     atualizarAviso();
     app.salvar();
   };
-  const mudou = () => atualizarSaida();
+  const mudou = () => {
+    ev.mexido = true;
+    atualizarSaida();
+  };
   saida.addEventListener('input', () => {
+    ev.mexido = true;
     ev.texto = saida.value;
     app.salvar();
   });
@@ -301,6 +306,7 @@ export function renderEvolucao(alvo, p) {
           faltando,
           checar: [],
           origem: 'foto',
+          mexido: true,
           texto: '',
         });
         salvar({ silencioso: true });
@@ -406,29 +412,7 @@ export function renderEvolucao(alvo, p) {
 
   /* ---------- ações ---------- */
   function salvar({ silencioso = false } = {}) {
-    const texto = (ev.texto || gerar()).trim();
-    const { atualizado } = salvarDiario(app.estado, {
-      pacienteId: p.id,
-      pacienteNome: p.nome,
-      tipo: 'evolucao',
-      titulo: ev.incluirUti ? 'Evolução (com UTI)' : 'Evolução',
-      texto,
-      dia: hoje,
-      meta: {
-        escolhas: { ...ev.escolhas },
-        incluirExame: ev.incluirExame,
-        exameFisico: ev.exameFisico,
-        drenos: ev.drenos,
-        origem: ev.origem,
-        obs: ev.obs,
-        conduta: ev.conduta,
-        condutaAlta: [...(ev.condutaAlta || [])],
-        sinais: { ...ev.sinais },
-        exames: ev.exames,
-        incluirUti: ev.incluirUti,
-        uti: structuredClone(ev.uti),
-      },
-    });
+    const { atualizado } = salvarDiario(app.estado, entradaEvolucao(p, ev));
     app.salvar();
     if (!silencioso) toast(atualizado ? `Evolução de ${app.rotuloHoje()} atualizada no histórico.` : 'Evolução salva no histórico.');
   }
@@ -515,6 +499,7 @@ export function renderEvolucao(alvo, p) {
           checar: [],
           faltando: [],
           origem: 'repetida',
+          mexido: true,
           texto: '',
         });
         app.salvar();

@@ -1,3 +1,4 @@
+import { diasSemBackup, precisaBackupSemanal } from '../core/backup.js';
 import {
   FILTROS,
   alertasClinicos,
@@ -11,9 +12,9 @@ import {
   proximoPacienteVisita,
   restaurarDaLixeira,
 } from '../core/store.js';
-import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, temAlergia, textoAlergias } from '../core/util.js';
+import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, somarDias, temAlergia, textoAlergias } from '../core/util.js';
 import { app } from './app.js';
-import { abrirImportacaoTasy, darAlta, reinternar, textoTudo } from './cabecalho.js';
+import { abrirImportacaoTasy, copiarTudo, darAlta, reinternar } from './cabecalho.js';
 import { anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
 
 const TITULOS = {
@@ -103,7 +104,7 @@ function cartaoPaciente(p, extra = null) {
         icone: 'copiar',
         classe: 'pequeno fantasma',
         titulo: 'Copiar evolução + prescrição',
-        onClick: () => copiar(textoTudo(p), { aviso: 'Evolução + prescrição copiadas' }),
+        onClick: () => copiarTudo(p),
       }),
     );
 
@@ -132,7 +133,7 @@ function textoPlantao(lista) {
       [p.diagnostico, p.cirurgia].filter(Boolean).join('; ') || '<diagnóstico>',
       `DPO: ${dpo !== null ? rotuloDPO(dpo) : '-'} | Alta prevista: ${p.altaPrevista ? fmtData(p.altaPrevista) : '-'} | ALERGIAS: ${textoAlergias(p.alergias)}`,
       `Pendências: ${pend.length ? pend.join('; ') : 'nenhuma'}`,
-      `Evolução hoje: ${evoluidoHoje(app.estado, p.id, hoje) ? 'sim' : 'NÃO'}`,
+      `Evolução ${app.rotuloHoje()}: ${evoluidoHoje(app.estado, p.id, hoje) ? 'sim' : 'NÃO'}`,
     );
   }
   return paraTasy(out.join('\n'), { markdown: false });
@@ -189,7 +190,7 @@ function tabelaPlantao(lista) {
                 classe: 'pequeno',
                 onClick: (e) => {
                   e.stopPropagation();
-                  copiar(textoTudo(p), { aviso: 'Evolução + prescrição copiadas' });
+                  copiarTudo(p);
                 },
               }),
             ),
@@ -295,7 +296,39 @@ export function renderLista(alvo, filtro) {
     );
   }
 
+  const diasBackup = app.store.persistente && precisaBackupSemanal(app.estado) ? diasSemBackup(app.estado) : null;
+  const avisoBackup =
+    diasBackup !== null
+      ? h(
+          'div',
+          { class: 'alerta ambar lembrete-backup', id: 'lembrete-backup', role: 'status' },
+          icone('alerta'),
+          h(
+            'span',
+            { style: { flex: '1' } },
+            app.config.ultimoBackupEm
+              ? `Último backup há ${diasBackup} dia(s). Faça uma cópia para não perder os dados do aparelho.`
+              : `Você ainda não fez backup (${diasBackup} dia(s) de uso). Guarde uma cópia nas notas ou em arquivo.`,
+          ),
+          h(
+            'div',
+            { class: 'acoes' },
+            botao('Fazer backup', { classe: 'pequeno primario', id: 'btn-lembrete-backup', onClick: () => app.abrirConfiguracoes?.() }),
+            botao('Depois', {
+              classe: 'pequeno',
+              id: 'btn-adiar-backup',
+              onClick: () => {
+                app.config.lembreteBackupAdiadoAte = somarDias(app.hojeReal(), 1);
+                app.salvar();
+                app.render();
+              },
+            }),
+          ),
+        )
+      : null;
+
   anexar(alvo, [
+    avisoBackup,
     h('div', { class: 'titulo-pagina' }, h('h1', null, TITULOS[f]), h('span', { class: 'dica' }, `${lista.length} paciente(s)`), acoes),
     pilulas(f),
     mostrarTogglePendentes

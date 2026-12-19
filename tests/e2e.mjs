@@ -792,6 +792,195 @@ async function principal() {
     await prep();
     verificar('no navegador normal o aviso do Claude não aparece', !(await js(() => Boolean($('.faixa-memoria')))));
 
+    /* ---------------- 16. Segurança clínica e virada do dia (celular) ---------------- */
+    await js(() => localStorage.clear());
+    await irPara(`${base}?seguranca#/lista/todos`);
+    await prep();
+    const ids = await js(() => Object.fromEntries(JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes.map((p) => [p.nome.includes('Alfa') ? 'alfa' : 'beta', p.id])));
+    const abrir = async (nome) => {
+      await js((id, n) => { location.hash = `#/p/${id}/${n}`; }, ids.alfa, nome);
+      await espera(400);
+      await prep();
+    };
+    const copiaTudo = await js(async (id) => {
+      const w = (ms) => new Promise((r) => setTimeout(r, ms));
+      await navigator.clipboard.writeText('vazio');
+      botaoComTexto('Copiar', $(`[data-paciente="${id}"]`)).click();
+      await w(250);
+      const aviso = $('dialog[open]')?.textContent || '';
+      const antes = await navigator.clipboard.readText();
+      botaoComTexto('Copiar assim mesmo', $('dialog[open]'))?.click();
+      await w(250);
+      return { aviso, antes, depois: await navigator.clipboard.readText() };
+    }, ids.alfa);
+    verificar(
+      '"Copiar tudo" avisa alergia e evolução ainda não feita antes de copiar',
+      copiaTudo.aviso.includes('alergia cadastrada') && copiaTudo.aviso.includes('ainda não foi feita') && copiaTudo.antes === 'vazio' && copiaTudo.depois.startsWith('EVOLUÇÃO'),
+      JSON.stringify(copiaTudo),
+    );
+    const avisoAlta = await js(async () => {
+      $('.cartao-paciente .perigo').click();
+      await new Promise((r) => setTimeout(r, 250));
+      const texto = $('#alerta-alergia-alta')?.textContent || '';
+      botaoComTexto('Cancelar', $('dialog[open]')).click();
+      return texto;
+    });
+    verificar('alta avisa quando a receita cita remédio da alergia', /Dipirona/.test(avisoAlta), avisoAlta);
+
+    await abrir('prescricao');
+    const etiquetaRx = await js(async () => {
+      botaoComTexto('Salvar no histórico').click();
+      await new Promise((r) => setTimeout(r, 200));
+      botaoComTexto('Confirmar assim mesmo', $('dialog[open]')).click();
+      await new Promise((r) => setTimeout(r, 300));
+      return $('.cabecalho').textContent;
+    });
+    verificar('salvar a prescrição já marca "prescrito hoje"', etiquetaRx.includes('prescrito hoje'), etiquetaRx);
+
+    await abrir('historico');
+    const labApagado = await js(async () => {
+      const w = (ms) => new Promise((r) => setTimeout(r, ms));
+      $('#btn-registrar-evento').click();
+      await w(150);
+      digitar($('#hist-lab-nome'), 'Hb');
+      digitar($('#hist-lab-valor'), '1,14');
+      botaoComTexto('Registrar', $('dialog[open]')).click();
+      await w(250);
+      const antes = $('[data-aba]').textContent.includes('Hb: 1,14');
+      botaoComTexto('Apagar', $('[data-tipo="exame_lab"]')).click();
+      await confirmarDialogo('Apagar');
+      await w(150);
+      return { antes, depois: $('#principal').textContent.includes('1,14') };
+    });
+    verificar('apagar exame do histórico tira do comparativo', labApagado.antes && !labApagado.depois, JSON.stringify(labApagado));
+
+    await abrir('modelos');
+    const receitaAlergia = await js(async () => {
+      $('[data-modelo="altaApendicectomia"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const alerta = $('#alerta-alergia-modelo')?.textContent || '';
+      $('[data-modelo="receita"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      return { alerta, semAlerta: !$('#alerta-alergia-modelo') };
+    });
+    verificar('modelo de receita avisa alergia', receitaAlergia.alerta.includes('Dipirona 1 g') && receitaAlergia.semAlerta, JSON.stringify(receitaAlergia));
+    await js(async () => {
+      $('[data-modelo="admissao"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      digitar($('#texto-modelo'), `${$('#texto-modelo').value}\nEDITADO À MÃO`);
+      $('[data-modelo="receita"]').click();
+    });
+    await abrir('evolucao');
+    await js(() => digitar($('#ev-obs'), 'RASCUNHO NAO SALVO'));
+    await espera(400);
+    // O celular guarda o app aberto: o dia vira sem recarregar a página.
+    await js(() => {
+      const R = Date;
+      const off = 864e5;
+      window.Date = class extends R {
+        constructor(...a) {
+          if (a.length) super(...a);
+          else super(R.now() + off);
+        }
+        static now() {
+          return R.now() + off;
+        }
+      };
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await espera(300);
+    const virou = await js(() => ({ texto: $('#saida-evolucao').value.split('\n')[0], obs: $('#ev-obs').value }));
+    await abrir('historico');
+    const resgatado = await js(() => $('#principal').textContent);
+    verificar(
+      'o dia vira com o app aberto: data nova na tela e rascunho de ontem no Histórico',
+      virou.texto.endsWith(dataBR(1)) && virou.obs === '' && resgatado.includes('Evolução (rascunho não salvo)') && resgatado.includes('RASCUNHO NAO SALVO'),
+      JSON.stringify(virou),
+    );
+    await abrir('modelos');
+    const modelosAmanha = await js(async () => {
+      const receita = $('#texto-modelo').value;
+      $('[data-modelo="admissao"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const guardado = { texto: $('#texto-modelo').value.includes('EDITADO À MÃO'), aviso: Boolean($('#modelo-antigo')) };
+      botaoComTexto('Preencher de novo').click();
+      await new Promise((r) => setTimeout(r, 200));
+      return { receita, guardado, refeito: $('#texto-modelo').value.split('\n')[0], aviso: Boolean($('#modelo-antigo')) };
+    });
+    verificar(
+      'receita sai com a data do dia; texto editado em outro dia é mantido com aviso',
+      modelosAmanha.receita.includes(`Manhumirim, ${dataBR(1)}`) && modelosAmanha.guardado.texto && modelosAmanha.guardado.aviso && modelosAmanha.refeito.endsWith(dataBR(1)) && !modelosAmanha.aviso,
+      JSON.stringify(modelosAmanha),
+    );
+    await espera(400);
+
+    await js(() => {
+      const e = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      e.config.pinHash = btoa('1234');
+      localStorage.setItem('prontuario-rapido:v1', JSON.stringify(e));
+    });
+    await irPara(`${base}?pin#/lista/todos`);
+    await prep();
+    await captura('15-celular-pin');
+    const pin = await js(async () => {
+      const visivel = () => getComputedStyle($('.cartao-paciente')).visibility;
+      const bloqueado = visivel();
+      digitar($('#pin-desbloqueio'), '1234');
+      botaoComTexto('Desbloquear', $('dialog[open]')).click();
+      await new Promise((r) => setTimeout(r, 200));
+      return { bloqueado, liberado: visivel() };
+    });
+    verificar('PIN esconde os pacientes até desbloquear', pin.bloqueado === 'hidden' && pin.liberado === 'visible', JSON.stringify(pin));
+
+    /* ---------------- 17. Melhorias: topo compacto, lembrete de backup, chaves e ATB nos pacotes ---------------- */
+    await js(() => {
+      const e = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      e.config.pinHash = '';
+      localStorage.setItem('prontuario-rapido:v1', JSON.stringify(e));
+    });
+    await irPara(`${base}?compacto#/p/${ids.alfa}/evolucao`);
+    await prep();
+    const topoCompacto = await js(() => {
+      const dl = getComputedStyle($('.cabecalho dl')).display;
+      const evTopo = $('.conteudo-aba')?.getBoundingClientRect().top ?? 9999;
+      const alergiaVisivel = $('.cabecalho .etiqueta.alergia') !== null;
+      return { dl, evTopo, altura: window.innerHeight, alergiaVisivel };
+    });
+    verificar(
+      'celular: topo do paciente compacto deixa alergia visível e recolhe detalhes',
+      topoCompacto.dl === 'none' && topoCompacto.alergiaVisivel && topoCompacto.evTopo < topoCompacto.altura * 0.65,
+      JSON.stringify(topoCompacto),
+    );
+    await captura('17-celular-topo-compacto');
+
+    await js(() => {
+      const e = JSON.parse(localStorage.getItem('prontuario-rapido:v1'));
+      const d = new Date();
+      d.setDate(d.getDate() - 10);
+      e.config.ultimoBackupEm = d.toISOString();
+      e.config.lembreteBackupAdiadoAte = '';
+      localStorage.setItem('prontuario-rapido:v1', JSON.stringify(e));
+    });
+    await irPara(`${base}?lembrete-backup#/lista/todos`);
+    await prep();
+    const lembrete = await js(async () => {
+      const apareceu = Boolean($('#lembrete-backup'));
+      $('#btn-adiar-backup')?.click();
+      await new Promise((r) => setTimeout(r, 150));
+      return { apareceu, sumiu: !$('#lembrete-backup') };
+    });
+    verificar('lembrete de backup semanal aparece e some ao adiar', lembrete.apareceu && lembrete.sumiu, JSON.stringify(lembrete));
+
+    const cfgPin = await js(async () => {
+      $('button[aria-label="Configurações"]').click();
+      await new Promise((r) => setTimeout(r, 150));
+      const temTimeout = Boolean($('#cfg-pin-timeout'));
+      $('dialog[open] button[value="false"]')?.click();
+      await new Promise((r) => setTimeout(r, 100));
+      return { temTimeout };
+    });
+    verificar('configurações trazem tempo de bloqueio automático do PIN', cfgPin.temTimeout, JSON.stringify(cfgPin));
+
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
     cdp.ws.close();
   } finally {
