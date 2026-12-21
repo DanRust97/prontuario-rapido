@@ -21,83 +21,91 @@ export const CAMPOS_EVOLUCAO = [
   {
     chave: 'leito',
     titulo: 'Paciente em leito de',
+    curto: 'Leito',
     opcoes: [
-      { id: 'enfermaria', rotulo: 'enfermaria', frase: 'Paciente em leito de enfermaria' },
-      { id: 'cti', rotulo: 'UTI', frase: 'Paciente em leito de UTI' },
+      { id: 'enfermaria', rotulo: 'enfermaria', curto: 'enfermaria', frase: 'Paciente em leito de enfermaria' },
+      { id: 'cti', rotulo: 'UTI', curto: 'UTI', frase: 'Paciente em leito de UTI' },
     ],
   },
   {
     chave: 'queixas',
     titulo: 'Queixas',
+    curto: 'Queixas',
     opcoes: [
-      { id: 'sem', rotulo: 'sem queixas álgicas espontâneas', frase: 'sem queixas álgicas espontâneas.' },
-      { id: 'com', rotulo: 'com queixas (ver observação)', frase: 'com queixas (ver observação).' },
+      { id: 'sem', rotulo: 'sem queixas álgicas espontâneas', curto: 'sem queixas', frase: 'sem queixas álgicas espontâneas.' },
+      { id: 'com', rotulo: 'com queixas (ver observação)', curto: 'com queixas', frase: 'com queixas (ver observação).' },
     ],
   },
   {
     chave: 'alimentacao',
     titulo: 'Dieta',
+    curto: 'Dieta',
     opcoes: [
-      { id: 'liquida', rotulo: 'Aceitando bem dieta líquida', frase: 'Aceitando bem dieta líquida.' },
-      { id: 'pastosa', rotulo: 'Aceitando bem dieta pastosa', frase: 'Aceitando bem dieta pastosa.' },
-      { id: 'branda', rotulo: 'Aceitando bem dieta branda', frase: 'Aceitando bem dieta branda.' },
-      { id: 'sem_vo', rotulo: 'Sem dieta por via oral', frase: 'Sem dieta por via oral.' },
-      { id: 'sne', rotulo: 'Recebendo dieta por sonda nasoenteral', frase: 'Recebendo dieta por sonda nasoenteral.' },
-      { id: 'zero', rotulo: 'Dieta zero', frase: 'Dieta zero.' },
+      { id: 'liquida', rotulo: 'Aceitando bem dieta líquida', curto: 'líquida', frase: 'Aceitando bem dieta líquida.' },
+      { id: 'pastosa', rotulo: 'Aceitando bem dieta pastosa', curto: 'pastosa', frase: 'Aceitando bem dieta pastosa.' },
+      { id: 'branda', rotulo: 'Aceitando bem dieta branda', curto: 'branda', frase: 'Aceitando bem dieta branda.' },
+      { id: 'sem_vo', rotulo: 'Sem dieta por via oral', curto: 'sem VO', frase: 'Sem dieta por via oral.' },
+      { id: 'sne', rotulo: 'Recebendo dieta por sonda nasoenteral', curto: 'SNE', frase: 'Recebendo dieta por sonda nasoenteral.' },
+      { id: 'zero', rotulo: 'Dieta zero', curto: 'zero', frase: 'Dieta zero.' },
     ],
   },
   {
     chave: 'nauseas',
     titulo: 'Náuseas e vômitos',
+    curto: 'Náuseas/vômitos',
     opcoes: [
-      { id: 'sem', rotulo: 'Sem náuseas ou vômitos', frase: 'Sem náuseas ou vômitos.' },
-      { id: 'nauseas', rotulo: 'Presença de náuseas', frase: 'Presença de náuseas.' },
-      { id: 'vomitos', rotulo: 'Presença de vômitos', frase: 'Presença de vômitos.' },
-      { id: 'ambos', rotulo: 'Presença de náuseas e vômitos', frase: 'Presença de náuseas e vômitos.' },
+      { id: 'sem', rotulo: 'Sem náuseas ou vômitos', curto: 'sem', frase: 'Sem náuseas ou vômitos.' },
+      { id: 'nauseas', rotulo: 'Presença de náuseas', curto: 'náuseas', frase: 'Presença de náuseas.' },
+      { id: 'vomitos', rotulo: 'Presença de vômitos', curto: 'vômitos', frase: 'Presença de vômitos.' },
+      { id: 'ambos', rotulo: 'Presença de náuseas e vômitos', curto: 'náuseas + vômitos', frase: 'Presença de náuseas e vômitos.' },
     ],
   },
   {
     chave: 'diurese',
     titulo: 'Diurese',
+    curto: 'Diurese',
     opcoes: [
-      { id: 'espontanea', rotulo: 'Diurese presente e espontânea', frase: 'Diurese presente e espontânea.' },
-      { id: 'ausente', rotulo: 'Ainda não apresentou diurese', frase: 'Ainda não apresentou diurese.' },
-      { id: 'svd', rotulo: 'Diurese presente em saco coletor externo', frase: 'Diurese presente em saco coletor externo.' },
+      { id: 'espontanea', rotulo: 'Diurese presente e espontânea', curto: 'espontânea', frase: 'Diurese presente e espontânea.' },
+      { id: 'ausente', rotulo: 'Ainda não apresentou diurese', curto: 'ainda não', frase: 'Ainda não apresentou diurese.' },
+      { id: 'svd', rotulo: 'Diurese presente em saco coletor externo', curto: 'coletor externo', frase: 'Diurese presente em saco coletor externo.' },
     ],
   },
   {
     chave: 'evacuacao',
     titulo: 'Evacuação e flatos',
+    curto: 'Evacuação',
     opcoes: [
-      { id: 'presente', rotulo: 'Evacuação presente', frase: 'Evacuação presente.' },
-      { id: 'flatos', rotulo: 'Flatos presentes (sem evacuação)', frase: 'Eliminação de flatos presente, sem evacuação.' },
-      { id: 'ausente', rotulo: 'Evacuação ausente', frase: 'Evacuação ausente.' },
+      { id: 'presente', rotulo: 'Evacuação presente', curto: 'presente', frase: 'Evacuação presente.' },
+      { id: 'flatos', rotulo: 'Flatos presentes (sem evacuação)', curto: 'só flatos', frase: 'Eliminação de flatos presente, sem evacuação.' },
+      { id: 'ausente', rotulo: 'Evacuação ausente', curto: 'ausente', frase: 'Evacuação ausente.' },
     ],
   },
   {
     chave: 'deambulacao',
     titulo: 'Deambulação',
+    curto: 'Deambulação',
     opcoes: [
-      { id: 'ativa', rotulo: 'Deambulando ativamente, sem auxílio', frase: 'Deambulando ativamente, sem auxílio.' },
-      { id: 'restricoes', rotulo: 'Deambulando com auxílio', frase: 'Deambulando com auxílio.' },
-      { id: 'nao', rotulo: 'Paciente com restrição à deambulação', frase: 'Paciente com restrição à deambulação.' },
+      { id: 'ativa', rotulo: 'Deambulando ativamente, sem auxílio', curto: 'ativo', frase: 'Deambulando ativamente, sem auxílio.' },
+      { id: 'restricoes', rotulo: 'Deambulando com auxílio', curto: 'com auxílio', frase: 'Deambulando com auxílio.' },
+      { id: 'nao', rotulo: 'Paciente com restrição à deambulação', curto: 'restrito', frase: 'Paciente com restrição à deambulação.' },
     ],
   },
   {
     chave: 'fo',
     titulo: 'Ferida operatória',
+    curto: 'Ferida op.',
     opcoes: [
-      { id: 'boa', rotulo: 'Ferida operatória de bom aspecto, seca', frase: 'Ferida operatória de bom aspecto, seca.' },
-      { id: 'hiperemia', rotulo: 'hiperemia', frase: 'Ferida operatória com hiperemia.' },
-      { id: 'serosa', rotulo: 'secreção serosa', frase: 'Ferida operatória com secreção serosa.' },
-      { id: 'purulenta', rotulo: 'secreção purulenta', frase: 'Ferida operatória com secreção purulenta.' },
-      { id: 'deiscencia', rotulo: 'deiscência', frase: 'Ferida operatória com deiscência.' },
-      { id: 'sem', rotulo: 'sem FO', frase: 'Sem ferida operatória.' },
+      { id: 'boa', rotulo: 'Ferida operatória de bom aspecto, seca', curto: 'bom aspecto, seca', frase: 'Ferida operatória de bom aspecto, seca.' },
+      { id: 'hiperemia', rotulo: 'hiperemia', curto: 'hiperemia', frase: 'Ferida operatória com hiperemia.' },
+      { id: 'serosa', rotulo: 'secreção serosa', curto: 'serosa', frase: 'Ferida operatória com secreção serosa.' },
+      { id: 'purulenta', rotulo: 'secreção purulenta', curto: 'purulenta', frase: 'Ferida operatória com secreção purulenta.' },
+      { id: 'deiscencia', rotulo: 'deiscência', curto: 'deiscência', frase: 'Ferida operatória com deiscência.' },
+      { id: 'sem', rotulo: 'sem FO', curto: 'sem FO', frase: 'Sem ferida operatória.' },
     ],
   },
 ];
 
-export const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
+export const CAMPOS_EVOLUCAO_SALVOS = ['escolhas', 'foMarcada', 'foAuto', 'obs', 'conduta', 'condutaAlta', 'sinais', 'incluirExame', 'exameFisico', 'drenos', 'exames', 'incluirUti', 'uti', 'origem'];
 
 const CAMPO = Object.fromEntries(CAMPOS_EVOLUCAO.map((c) => [c.chave, c]));
 
@@ -115,8 +123,32 @@ export function exameFisicoPadrao(p = {}) {
 
 export const EXAME_FISICO_PADRAO = exameFisicoPadrao({ sexo: 'F' });
 
-export function escolhasPadrao() {
-  return Object.fromEntries(CAMPOS_EVOLUCAO.map((c) => [c.chave, c.opcoes[0].id]));
+/** Quem ainda não operou não tem ferida operatória. Cirurgia sem data conta como já feita ("<n>º DPO de ..."). */
+export function foPadrao(p, hoje = hojeISO()) {
+  if (!p || p.avulso) return 'boa';
+  const operou = p.dataCirurgia ? calcDPO(p.dataCirurgia, hoje) !== null : Boolean(String(p.cirurgia || '').trim());
+  return operou ? 'boa' : 'sem';
+}
+
+export function escolhasPadrao(p = null, hoje = hojeISO()) {
+  return { ...Object.fromEntries(CAMPOS_EVOLUCAO.map((c) => [c.chave, c.opcoes[0].id])), fo: foPadrao(p, hoje) };
+}
+
+/** Ferida que ninguém marcou acompanha o cadastro: muda sozinha quando o paciente opera. */
+export function acertarFerida(ev, p, hoje = hojeISO()) {
+  if (!ev.escolhas || ev.foMarcada) return;
+  const padrao = foPadrao(p, hoje);
+  if (padrao === 'sem' && ev.escolhas.fo === 'boa') ev.escolhas.fo = 'sem';
+  else if (padrao === 'boa' && ev.escolhas.fo === 'sem' && ev.foAuto) ev.escolhas.fo = 'boa';
+  if (padrao === 'sem' && ev.escolhas.fo === 'sem') ev.foAuto = true;
+  else delete ev.foAuto;
+}
+
+/** Escolhas de outro dia para usar em `hoje`: a ferida só vem junto se ele já tinha operado naquele dia. */
+export function escolhasRepetidas(p, meta, dia, hoje = hojeISO()) {
+  const escolhas = { ...escolhasPadrao(p, hoje), ...meta.escolhas };
+  if (!meta.foMarcada && foPadrao(p, hoje) !== foPadrao(p, dia)) escolhas.fo = foPadrao(p, hoje);
+  return escolhas;
 }
 
 export function opcaoValida(chave, id) {
@@ -136,7 +168,8 @@ function frase(chave, id) {
 export function rascunhoEvolucao(hoje = hojeISO(), p = null) {
   return {
     dia: hoje,
-    escolhas: escolhasPadrao(),
+    escolhas: escolhasPadrao(p, hoje),
+    ...(foPadrao(p, hoje) === 'sem' ? { foAuto: true } : {}),
     obs: '',
     conduta: '',
     condutaAlta: [],
@@ -195,10 +228,11 @@ export function linhaSSVV(s = {}) {
 
 /** Evolução padrão Cirurgia Geral com exame físico e condutas de alta opcionais. */
 export function montarEvolucao(p, ev, { hoje = hojeISO(), uti = null } = {}) {
-  const e = { ...escolhasPadrao(), ...(ev.escolhas || {}) };
-  const out = [`EVOLUÇÃO - CIRURGIA GERAL - ${fmtData(hoje)}`, linhaIdentificacao(p, hoje), ''];
+  const e = { ...escolhasPadrao(p, hoje), ...(ev.escolhas || {}) };
+  const out = p.avulso ? [`EVOLUÇÃO - CIRURGIA GERAL - ${fmtData(hoje)}`, ''] : [`EVOLUÇÃO - CIRURGIA GERAL - ${fmtData(hoje)}`, linhaIdentificacao(p, hoje), ''];
   out.push(`${frase('leito', e.leito)}, ${frase('queixas', e.queixas)}`);
-  for (const chave of ['alimentacao', 'nauseas', 'diurese', 'evacuacao', 'deambulacao', 'fo']) out.push(frase(chave, e[chave]));
+  for (const chave of ['alimentacao', 'nauseas', 'diurese', 'evacuacao', 'deambulacao']) out.push(frase(chave, e[chave]));
+  if (e.fo !== 'sem' || foPadrao(p, hoje) !== 'sem') out.push(frase('fo', e.fo));
 
   const ssvv = linhaSSVV(ev.sinais);
   if (ssvv) out.push(ssvv);
@@ -277,7 +311,7 @@ export function labsTendencia(p) {
 
 /** Itens CHECAR sem IA: regras simples a partir do que foi marcado (máx. 5). */
 export function checarLocal(p, ev, hoje = hojeISO()) {
-  const e = { ...escolhasPadrao(), ...(ev.escolhas || {}) };
+  const e = { ...escolhasPadrao(p, hoje), ...(ev.escolhas || {}) };
   const dpo = calcDPO(p.dataCirurgia, hoje);
   const tax = num(String(ev.sinais?.tax ?? '').replace(/\s*°?\s*c$/i, ''));
   const sat = num(String(ev.sinais?.sat ?? '').replace(/%$/, ''));

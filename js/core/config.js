@@ -38,22 +38,19 @@ export const PROVEDORES_IA = [
   { id: 'openai', rotulo: 'OpenAI / Codex' },
 ];
 
-export const MODELO_IA_PADRAO = 'gemini-4-hydrogen';
-export const MODELO_OPENAI_PADRAO = 'gpt-5.3-codex';
+export const MODELO_IA_PADRAO = 'gemini-3.8-flash';
+export const MODELO_OPENAI_PADRAO = 'gpt-6.1-terra';
 
 export const MODELOS_IA_POR_PROVEDOR = {
   gemini: [
-    { id: 'gemini-4-hydrogen', rotulo: 'Gemini 4 Hydrogen (padrão — rápido)' },
-    { id: 'gemini-4-neon', rotulo: 'Gemini 4 Neon (equilibrado)' },
-    { id: 'gemini-4-carbon', rotulo: 'Gemini 4 Carbon (mais profundo)' },
-    { id: 'gemini-3.8-flash', rotulo: 'Gemini 3.8 Flash (econômico)' },
+    { id: 'gemini-3.8-flash', rotulo: 'Gemini 3.8 Flash (padrão, rápido)' },
+    { id: 'gemini-4-argon', rotulo: 'Gemini 4 Argon (mais profundo)' },
   ],
   openai: [
-    { id: 'gpt-5.3-codex', rotulo: 'GPT-5.3 Codex (padrão OpenAI)' },
-    { id: 'gpt-5.4', rotulo: 'GPT-5.4 (raciocínio avançado)' },
-    { id: 'gpt-5.2-codex', rotulo: 'GPT-5.2 Codex' },
-    { id: 'gpt-5.1-codex-mini', rotulo: 'GPT-5.1 Codex Mini (econômico)' },
-    { id: 'gpt-5-mini', rotulo: 'GPT-5 Mini (rápido)' },
+    { id: 'gpt-6.1-terra', rotulo: 'GPT-6.1 Terra (padrão, rápido)' },
+    { id: 'gpt-6.2-sol', rotulo: 'GPT-6.2 Sol (mais profundo)' },
+    { id: 'gpt-5.6-luna', rotulo: 'GPT-5.6 Luna (econômico)' },
+    { id: 'gpt-5.4', rotulo: 'GPT-5.4' },
   ],
 };
 

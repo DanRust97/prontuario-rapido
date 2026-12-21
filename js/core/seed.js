@@ -61,7 +61,7 @@ export function semear(estado, agora = new Date()) {
 
   estado.pacientes.push(alfa, beta);
 
-  const evOntem = { ...rascunhoEvolucao(ontem, alfa), escolhas: { ...escolhasPadrao(), alimentacao: 'zero', deambulacao: 'nao' }, conduta: 'Manter analgesia. Progredir dieta amanhã.' };
+  const evOntem = { ...rascunhoEvolucao(ontem, alfa), escolhas: { ...escolhasPadrao(alfa, ontem), alimentacao: 'zero', deambulacao: 'nao' }, conduta: 'Manter analgesia. Progredir dieta amanhã.' };
   adicionarHistorico(
     estado,
     {
@@ -76,8 +76,7 @@ export function semear(estado, agora = new Date()) {
     new Date(agora.getTime() - 86400000),
   );
 
-  const evBeta = { ...rascunhoEvolucao(hoje, beta), escolhas: escolhasPadrao(), conduta: 'Aguarda risco cirúrgico. Manter jejum a partir das 22h.' };
-  evBeta.escolhas.fo = 'sem';
+  const evBeta = { ...rascunhoEvolucao(hoje, beta), escolhas: escolhasPadrao(beta, hoje), conduta: 'Aguarda risco cirúrgico. Manter jejum a partir das 22h.' };
   adicionarHistorico(
     estado,
     {

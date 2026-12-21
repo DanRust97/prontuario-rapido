@@ -98,6 +98,8 @@ test('modo Tasy: dose quebrada em unidade/dose e horários sugeridos', () => {
   assert.equal(horariosSugeridos('8/8h'), '06 14 22');
   assert.equal(horariosSugeridos('12/12h'), '08 20');
   assert.equal(horariosSugeridos('1x/dia'), '08');
+  for (const f of ['2x/dia', '2x ao dia', '2 vezes ao dia']) assert.equal(horariosSugeridos(f), '08 20');
+  for (const f of ['3x/dia', '3X POR DIA']) assert.equal(horariosSugeridos(f), '08 14 20');
 });
 
 test('modelo Alta - Apendicectomia convencional mantém o texto exato', () => {
@@ -106,7 +108,6 @@ test('modelo Alta - Apendicectomia convencional mantém o texto exato', () => {
     'RECEITUARIO',
     '',
     'Paciente: Paciente Fictício',
-    'Alergias: Dipirona',
     '',
     'USO ORAL:',
     '',

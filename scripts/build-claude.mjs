@@ -103,6 +103,7 @@ html = html
   .replace(/<link rel="apple-touch-icon"[^>]*>\n?/i, '')
   .replace(/<link rel="preload"[^>]*>\n?/i, '')
   .replace(/href="icons\/logo\.svg"/g, `href="${logoDataUri}"`)
+  .replace(/(<title>[^<]*<\/title>)/, (t) => `${t}\n    <meta name="claude:search" content="Aplicativo de cirurgia geral para montar evolução, prescrição, receitas, encaminhamentos, altas e descrição de procedimentos em textos prontos para colar no Tasy. Guarda a lista de pacientes, o histórico por dia e a lista do plantão na conta de quem usa." />`)
   .replace(/<link rel="stylesheet" href="css\/app\.css" \/>/, () => `<style>\n${css}\n</style>`)
   .replace(/<script type="module" src="js\/main\.js"><\/script>/, () => `<script>\n${jsBundle}\n</script>`);
 

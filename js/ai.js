@@ -3,6 +3,7 @@
  * Sem chave configurada para o provedor ativo, cada ação usa a alternativa local (sem IA) da tela.
  * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
  */
+import { claude } from './claude.js';
 import { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } from './core/config.js';
 import { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } from './core/resumo.js';
 import { calcDPO, idadeSexo, normalizar, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
@@ -27,7 +28,8 @@ export function chaveAtiva(config) {
 }
 
 export function iaConfigurada(config) {
-  return Boolean(chaveAtiva(config).trim());
+  // Dentro do Claude, a internet do app é fechada: chave de fora não funciona, e a IA do próprio Claude não precisa de chave.
+  return claude.dentro ? Boolean(claude.sample) : Boolean(chaveAtiva(config).trim());
 }
 
 const SISTEMA = [
@@ -235,7 +237,47 @@ async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchem
   }
 }
 
+/** Garante o formato combinado: campo que a IA deixou de fora fica vazio, e opção desconhecida também. */
+function completar(schema, v) {
+  if (schema.type === 'object') return Object.fromEntries(Object.entries(schema.properties).map(([k, s]) => [k, completar(s, v?.[k])]));
+  if (schema.type === 'array') return Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined).map((x) => completar(schema.items, x)) : [];
+  const t = typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+  return schema.enum && !schema.enum.includes(t) ? '' : t;
+}
+
+const ERROS_CLAUDE = {
+  not_granted: 'A IA do Claude não foi autorizada neste app. Libere em Permissões, no menu do artefato.',
+  sampling_disabled: 'A IA do Claude está desligada nesta conta.',
+  rate_limited: 'Limite de uso do Claude atingido. Tente mais tarde.',
+  refused: 'A IA não respondeu a este pedido. Faça sem IA.',
+  image_rejected: 'A IA não aceitou esta foto. Tente outra mais nítida.',
+  images_unavailable: 'Leitura de foto não está disponível aqui.',
+};
+
+/** IA do próprio Claude (só existe quando o app roda como artefato). Não usa chave. */
+async function pedirClaude({ instrucao, conteudo = [], schema }) {
+  const images = conteudo.map((img) => {
+    const { mimeType, base64 } = normalizarImagem(img);
+    return new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: mimeType });
+  });
+  const pedido = [SISTEMA, '', instrucao, '', 'Responda SOMENTE com um objeto JSON neste formato (JSON Schema), sem nenhum texto antes ou depois:', JSON.stringify(schema)].join('\n');
+  let r;
+  try {
+    r = await claude.sample(pedido, { cache: false, ...(images.length ? { images } : {}) });
+  } catch (e) {
+    throw new ErroIA(e?.code || 'api', ERROS_CLAUDE[e?.code] || 'A IA do Claude não respondeu. Tente de novo.');
+  }
+  if (r?.truncated) throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
+  const t = String(r?.text || '');
+  try {
+    return completar(schema, extrairJSON(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)));
+  } catch {
+    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
+  }
+}
+
 async function pedirJSON(config, opts) {
+  if (claude.sample) return pedirClaude(opts);
   if (!iaConfigurada(config)) throw new ErroIA('sem-chave', 'IA não configurada (Configurações > Chave da API).');
   return provedorIA(config) === 'openai' ? pedirOpenAI(config, opts) : pedirGemini(config, opts);
 }

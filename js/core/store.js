@@ -75,8 +75,9 @@ export function migrar(bruto) {
   const historico = Array.isArray(bruto.historico) ? bruto.historico : [];
   const config = { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) };
   if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
-  if (!String(config.iaModelo || '').startsWith('gemini-')) config.iaModelo = MODELO_IA_PADRAO;
-  if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || ''))) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
+  // Modelos que as empresas desligaram (ou que não constam na lista delas) passam para o padrão atual.
+  if (!String(config.iaModelo || '').startsWith('gemini-') || /^gemini-4-(hydrogen|neon|carbon)$/.test(config.iaModelo)) config.iaModelo = MODELO_IA_PADRAO;
+  if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || '')) || /^(gpt-5\.[123]-codex(-mini)?|gpt-5-mini)$/.test(config.iaModeloOpenAI)) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
   const timeoutPin = Number(config.pinTimeoutMin);
   config.pinTimeoutMin = Number.isFinite(timeoutPin) && timeoutPin >= 0 ? timeoutPin : 5;
   if (typeof config.ultimoBackupEm !== 'string') config.ultimoBackupEm = '';
@@ -107,7 +108,8 @@ export function migrar(bruto) {
         if (r.origens && typeof r.origens === 'object') out.rascunhos.origens = { ...r.origens };
         return out;
       }),
-    historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId),
+    historico: historico.filter((h) => h && typeof h === 'object' && h.id && h.pacienteId && h.pacienteId !== 'avulso'),
+    avulso: bruto.avulso && typeof bruto.avulso === 'object' ? { ...novoPaciente(), ...bruto.avulso, id: 'avulso', nome: '', leito: '', avulso: true } : null,
   };
 }
 
@@ -208,6 +210,7 @@ export function ultimoDoTipo(estado, pacienteId, tipo, { antesDoDia, ateODia } =
 /** Acrescenta uma entrada ao histórico (nunca expira). */
 export function adicionarHistorico(estado, entrada, agora = new Date()) {
   const iso = agora.toISOString();
+  if (entrada.pacienteId === 'avulso') return { id: uid(), dia: hojeISO(agora), criadoEm: iso, atualizadoEm: iso, meta: {}, ...entrada };
   const item = {
     id: uid(),
     dia: hojeISO(agora),
@@ -223,6 +226,7 @@ export function adicionarHistorico(estado, entrada, agora = new Date()) {
 /** Salvar de novo no mesmo dia atualiza a mesma entrada preservando a versão anterior (nunca sobrescreve silenciosamente). */
 export function salvarDiario(estado, entrada, agora = new Date()) {
   const dia = entrada.dia || hojeISO(agora);
+  if (entrada.pacienteId === 'avulso') return { item: { id: uid(), meta: {}, ...entrada, dia }, atualizado: false };
   const existente = estado.historico.find(
     (h) => h.pacienteId === entrada.pacienteId && h.tipo === entrada.tipo && h.dia === dia,
   );
@@ -447,6 +451,10 @@ export class Store {
   }
 
   paciente(id) {
+    if (id === 'avulso') {
+      if (!this.estado.avulso) this.estado.avulso = novoPaciente({ id: 'avulso', avulso: true, status: 'ativo' });
+      return this.estado.avulso;
+    }
     return this.estado.pacientes.find((p) => p.id === id) || null;
   }
 

@@ -162,7 +162,6 @@ function receitaSimples(p, { hoje, local }) {
     'RECEITUÁRIO',
     '',
     `Paciente: ${ph(p.nome, 'nome')}`,
-    `Alergias: ${textoAlergias(p.alergias)}`,
     '',
     'USO <ORAL>:',
     '',
@@ -184,7 +183,6 @@ function altaApendicectomia(p, { hoje, local }) {
     'RECEITUARIO',
     '',
     `Paciente: ${ph(p.nome, 'nome')}`,
-    `Alergias: ${textoAlergias(p.alergias)}`,
     '',
     'USO ORAL:',
     '',
@@ -208,6 +206,33 @@ function altaApendicectomia(p, { hoje, local }) {
     'Dr. Daniel Rust Elias - CRM 93656/MG',
     '',
     enderecoLocal(local),
+  ].join('\n');
+}
+
+function altaLaparotomia(p, { hoje, local }) {
+  return [
+    'RECEITUARIO',
+    '',
+    `Paciente: ${ph(p.nome, 'nome')}`,
+    '',
+    'USO ORAL:',
+    '',
+    '1- Dipirona 1 g ------------------------- 1 cx',
+    'Tomar 01 cp de 6/6h, se dor.',
+    '',
+    '2- Ondansetrona 8 mg -------------------- 1 cx',
+    'Tomar 01 cp de 8/8h, se náuseas ou vômitos.',
+    '',
+    '3- Clavulin 875/125 mg ------------------ 1 cx',
+    'Tomar 01 cp de 12/12h, por 5 dias',
+    '',
+    '# Orientações:',
+    '-- Retirar os pontos a partir do 15º dia de pós-operatório no ESF local.',
+    '-- Lavar bem a ferida com água e sabão, secar bem e realizar curativo.',
+    '-- Evitar esforço físico intenso por no mínimo 60 dias.',
+    '-- Retornar à emergência do HPJM em caso de alterações do quadro geral.',
+    '',
+    `Manhumirim, ${fmtData(hoje)}`,
   ].join('\n');
 }
 
@@ -254,6 +279,7 @@ export const MODELOS = [
   { id: 'resumoAlta', titulo: 'Resumo de alta', gerar: resumoAlta },
   { id: 'receita', titulo: 'Receita simples do HPJM', gerar: receitaSimples },
   { id: 'altaApendicectomia', titulo: 'Alta - Apendicectomia convencional', gerar: altaApendicectomia },
+  { id: 'altaLaparotomia', titulo: 'Alta - Laparotomia', gerar: altaLaparotomia },
   { id: 'controleEspecial', titulo: 'Receita de controle especial (2 vias)', gerar: controleEspecial },
 ];
 
