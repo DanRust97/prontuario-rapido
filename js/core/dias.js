@@ -1,4 +1,4 @@
-import { CAMPOS_EVOLUCAO_SALVOS, entradaEvolucao, montarEvolucao, rascunhoEvolucao } from './evolucao.js';
+import { CAMPOS_EVOLUCAO_SALVOS, acertarFerida, entradaEvolucao, montarEvolucao, rascunhoEvolucao } from './evolucao.js';
 import { montarEncaminhamento } from './encaminhamento.js';
 import { conteudoPrescricao, diferencasPrescricao, juntarPrescricao, prescricaoPre, textoPrescricao } from './prescricao.js';
 import { adicionarHistorico, ultimoDoTipo } from './store.js';
@@ -216,6 +216,7 @@ export function novaInternacao(estado, p, { dia, outroProblema = false, manterPe
 export function textoDoDia(estado, p, dia, hojeReal) {
   const mudou = abrirDia(estado, p, dia, hojeReal);
   const ev = p.evolucao?.dia === dia ? p.evolucao : rascunhoEvolucao(dia, p);
+  acertarFerida(ev, p, dia);
   const evolucao = ev.texto || montarEvolucao(p, ev, { hoje: dia, uti: ev.incluirUti ? ev.uti : null });
   return { texto: `${evolucao}\n\n${textoPrescricao(p, p.prescricao || prescricaoPre(), dia)}`, mudou };
 }

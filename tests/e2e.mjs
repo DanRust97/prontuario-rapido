@@ -145,9 +145,14 @@ async function principal() {
     // Utilitários dentro da página.
     const prep = () =>
       js(() => {
+        window.abrirConfig = async () => {
+          document.querySelector('[aria-label="Configurações"]').click();
+          await new Promise((r) => setTimeout(r, 80));
+        };
+        window.fecharConfig = () => document.querySelector('dialog[open]')?.close();
         window.$ = (s) => document.querySelector(s);
         window.$$ = (s) => [...document.querySelectorAll(s)];
-        window.botaoComTexto = (t, raiz = document) => [...raiz.querySelectorAll('button')].find((b) => b.textContent.trim() === t);
+        window.botaoComTexto = (t, raiz = document) => [...raiz.querySelectorAll('button')].find((b) => b.textContent.trim() === t) || [...raiz.querySelectorAll('button')].find((b) => b.title === t);
         window.confirmarDialogo = async (t) => {
           await new Promise((r) => setTimeout(r, 50));
           const dlg = document.querySelector('dialog[open]');
@@ -177,9 +182,7 @@ async function principal() {
       novoVermelho: getComputedStyle($('.lateral .novo')).backgroundColor,
     }));
     verificar('título e logo próprio', topo.titulo === 'Prontuário rápido' && topo.logo);
-    verificar('médico e CRM na barra superior', topo.texto.includes('Dr. Daniel Rust Elias') && topo.texto.includes('CRM 93656/MG'), topo.texto);
     verificar('seletor de local HP / RJ', JSON.stringify(topo.locais) === '["HP","RJ"]', topo.locais);
-    verificar('zoom A− 100% A+ e tema', /A−\s*100%\s*A\+/.test(topo.texto) && topo.texto.includes('Tema escuro'), topo.texto);
     verificar('fonte Quicksand e fundo branco no tema claro', topo.fonte.includes('Quicksand') && topo.fundo === 'rgb(255, 255, 255)', `${topo.fonte} ${topo.fundo}`);
     verificar(
       'menu lateral completo',
@@ -199,7 +202,7 @@ async function principal() {
     verificar('2 pacientes fictícios pré-carregados', lista.cartoes.length === 2 && lista.cartoes.every((t) => t.includes('fictício')), lista.cartoes);
     verificar(
       'filtros com contagem',
-      JSON.stringify(lista.pilulas) === JSON.stringify({ todos: 2, posop: 1, alergia: 1, semResumo: 1, plantao: 2, altas: 0, lixeira: 0 }),
+      JSON.stringify(lista.pilulas) === JSON.stringify({ todos: 2, posop: 1, alergia: 1, semResumo: 1, lixeira: 0 }),
       JSON.stringify(lista.pilulas),
     );
     verificar('cartão mostra DPO e alergia em vermelho', lista.cartoes.some((t) => t.includes('1º DPO') && t.includes('Alergia: Dipirona')) && lista.alergiaVermelha === 'rgb(208, 20, 47)');
@@ -234,7 +237,7 @@ async function principal() {
       ev1,
     );
     const ev2 = await js(async () => {
-      botaoComTexto('Presença de náuseas e vômitos').click();
+      botaoComTexto('náuseas + vômitos').click();
       $('#incluir-exame').click();
       digitar($('[data-sinal="sat"]'), '97');
       digitar($('#ev-conduta'), 'Manter conduta');
@@ -253,18 +256,7 @@ async function principal() {
     });
     verificar('Redigir sem chave usa regras locais e acrescenta CHECAR', /\nCHECAR:\n1- Alergia: Dipirona/.test(ev3.texto), ev3.texto);
     verificar('botão mantém o ícone depois de "Aguarde…"', ev3.icone);
-    const uti = await js(async () => {
-      $('#uti').open = true;
-      digitar($('[data-uti="pas"]'), '120');
-      digitar($('[data-uti="pad"]'), '80');
-      digitar($('[data-uti="fr"]'), '18');
-      const r = { pam: $('[data-calc="pam"]').textContent, gcs: $('[data-calc="glasgow"]').textContent };
-      $('#montar-uti').click();
-      r.texto = $('#saida-evolucao').value;
-      return r;
-    });
-    verificar('PAM calculada (120x80 = 93) e Glasgow 15', uti.pam === '93' && uti.gcs === '15', JSON.stringify(uti));
-    verificar('Montar evolução de UTI junta com a curta', uti.texto.includes('EVOLUÇÃO DE UTI - TURNO:') && uti.texto.includes('PAM 93 mmHg') && uti.texto.includes('FR 18 irpm'), uti.texto);
+    verificar('sem a parte de UTI na evolução (pedido do médico)', !(await js(() => Boolean($('#uti')))));
     const telaDiv = await js(async () => {
       $('#btn-tela-dividida')?.click();
       await new Promise((r) => setTimeout(r, 100));
@@ -342,6 +334,8 @@ async function principal() {
     });
     verificar('revisão aponta alergia e interação (sem IA configurada)', revisao.includes('ALERGIA') && revisao.includes('INTERAÇÃO') && revisao.includes('IA não configurada'), revisao.slice(0, 300));
     const atalho = await js(async () => {
+      digitar($('#busca-med'), 'cefazolina');
+      await new Promise((r) => setTimeout(r, 80));
       botaoComTexto('Cefazolina profilaxia 2 g EV na indução').click();
       await new Promise((r) => setTimeout(r, 100));
       return $('#saida-prescricao').value;
@@ -371,10 +365,10 @@ async function principal() {
       await new Promise((r) => setTimeout(r, 100));
       return { total: $$('[data-modelo]').length, texto: $('#texto-modelo').value };
     });
-    verificar('7 modelos disponíveis', modelo.total === 7, modelo.total);
+    verificar('8 modelos disponíveis', modelo.total === 8, modelo.total);
     verificar(
       'Alta - Apendicectomia preenchida com paciente e local',
-      modelo.texto.startsWith('RECEITUARIO\n\nPaciente: Paciente Teste Alfa (fictício)\nAlergias: Dipirona') && modelo.texto.endsWith('HOSPITAL PADRE JÚLIO MARIA (HPJM)\nRua Maria Olinda, nº 132, Centro, Manhumirim-MG\nTel (33) 3341-1569'),
+      modelo.texto.startsWith('RECEITUARIO\n\nPaciente: Paciente Teste Alfa (fictício)\n\nUSO ORAL') && modelo.texto.endsWith('HOSPITAL PADRE JÚLIO MARIA (HPJM)\nRua Maria Olinda, nº 132, Centro, Manhumirim-MG\nTel (33) 3341-1569'),
       modelo.texto,
     );
     const meuMod = await js(async () => {
@@ -430,7 +424,7 @@ async function principal() {
     /* ---------------- 8. Histórico ---------------- */
     await tecla('Digit5', '5', 53);
     await prep();
-    const hist = await js(() => ({ tipos: $$('.entrada-historico').map((e) => e.dataset.tipo), dias: $$('.dia-historico').map((d) => d.textContent) }));
+    const hist = await js(() => ({ tipos: $$('.entrada-historico').map((e) => e.dataset.tipo), dias: $$('.pasta-dia').map((d) => d.dataset.dia) }));
     verificar('histórico do mais novo ao mais antigo, por dia', hist.tipos.filter((t) => t === 'evolucao').length === 2 && hist.dias.length === 2, JSON.stringify(hist));
     const apagou = await js(async () => {
       $('#btn-registrar-evento')?.click();
@@ -454,19 +448,30 @@ async function principal() {
     verificar('"/" foca a busca', await js(() => document.activeElement?.id === 'busca'));
     await js(() => document.activeElement.blur());
     await tecla('Equal', '=', 187);
-    const zoom = await js(() => ({ z: getComputedStyle(document.documentElement).fontSize, rotulo: $$('.zoom button')[1].textContent }));
+    const zoom = await js(async () => {
+      await abrirConfig();
+      const r = { z: getComputedStyle(document.documentElement).fontSize, rotulo: $$('.zoom button')[1].textContent };
+      fecharConfig();
+      return r;
+    });
     verificar('Alt+= aumenta o zoom (110%)', zoom.rotulo === '110%' && zoom.z === '17.6px', JSON.stringify(zoom));
     await tecla('Minus', '-', 189);
     const tema = await js(async () => {
+      await abrirConfig();
       $('#btn-tema').click();
       const escuro = { tema: document.documentElement.dataset.tema, fundo: getComputedStyle(document.body).backgroundColor, botao: $('#btn-tema').textContent };
+      fecharConfig();
       return escuro;
     });
     verificar('tema escuro', tema.tema === 'escuro' && tema.fundo !== 'rgb(255, 255, 255)' && tema.botao.includes('Tema claro'), JSON.stringify(tema));
     await irPara(`${base}#/p/${idAlfa}/evolucao`);
     await prep();
     await captura('09-tema-escuro');
-    await js(() => $('#btn-tema').click());
+    await js(async () => {
+      await abrirConfig();
+      $('#btn-tema').click();
+      fecharConfig();
+    });
     const local = await js(async () => {
       botaoComTexto('RJ', $('.locais')).click();
       location.hash = location.hash.replace('/evolucao', '/encaminhamento');
@@ -499,7 +504,7 @@ async function principal() {
       botaoComTexto('Dar alta').click();
       await confirmarDialogo('Dar alta');
       await aguardar();
-      const alta = { hash: location.hash, status: est().pacientes.find((p) => p.id === idA).status, n: $('[data-filtro="altas"] .n').textContent };
+      const alta = { hash: location.hash, status: est().pacientes.find((p) => p.id === idA).status, n: String(est().pacientes.filter((p) => p.status === 'alta').length) };
       botaoComTexto('Reinternar').click();
       await confirmarDialogo('Reinternar');
       await aguardar();
@@ -576,23 +581,36 @@ async function principal() {
         cfgModal.texto.includes('OpenAI / Codex') &&
         cfgModal.phGemini === 'AIza…' &&
         cfgModal.phOpenAI === 'sk-…' &&
-        cfgModal.selGemini === 'gemini-4-hydrogen' &&
-        cfgModal.selOpenAI === 'gpt-5.3-codex' &&
+        cfgModal.selGemini === 'gemini-3.8-flash' &&
+        cfgModal.selOpenAI === 'gpt-6.1-terra' &&
         cfgModal.modelosGemini.every((m) => m.startsWith('gemini-')) &&
-        cfgModal.modelosOpenAI.some((m) => m.includes('codex')) &&
+        cfgModal.modelosOpenAI.every((m) => m.startsWith('gpt-')) &&
         cfgModal.provedorSalvo === 'openai' &&
         cfgModal.ativoOpenAI === 'true',
       JSON.stringify(cfgModal),
     );
 
     /* ---------------- 12. Persistência ---------------- */
-    await js(() => $$('.zoom button')[2].click());
+    await js(async () => {
+      await abrirConfig();
+      $$('.zoom button')[2].click();
+      fecharConfig();
+    });
     await espera(400);
     await irPara(base);
     await prep();
-    const persistiu = await js(() => ({ cartoes: $$('.cartao-paciente').length, zoom: $$('.zoom button')[1].textContent }));
+    const persistiu = await js(async () => {
+      await abrirConfig();
+      const r = { cartoes: $$('.cartao-paciente').length, zoom: $$('.zoom button')[1].textContent };
+      fecharConfig();
+      return r;
+    });
     verificar('dados e zoom continuam após recarregar', persistiu.cartoes === 3 && persistiu.zoom === '110%', JSON.stringify(persistiu));
-    await js(() => $$('.zoom button')[1].click());
+    await js(async () => {
+      await abrirConfig();
+      $$('.zoom button')[1].click();
+      fecharConfig();
+    });
 
     /* ---------------- 13. Celular ---------------- */
     await cdp.enviar('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -810,7 +828,7 @@ async function principal() {
     const copiaTudo = await js(async (id) => {
       const w = (ms) => new Promise((r) => setTimeout(r, ms));
       await navigator.clipboard.writeText('vazio');
-      botaoComTexto('Copiar', $(`[data-paciente="${id}"]`)).click();
+      botaoComTexto('Copiar evolução + prescrição', $(`[data-paciente="${id}"]`)).click();
       await w(250);
       const aviso = $('dialog[open]')?.textContent || '';
       const antes = await navigator.clipboard.readText();
@@ -996,7 +1014,7 @@ async function principal() {
       const baixos = $$('.conteudo-aba .opcao, .cabecalho .btn').filter((x) => x.offsetParent && x.getBoundingClientRect().height < 43).length;
       const s = $('#saida-evolucao');
       digitar(s, 'TEXTO A MAO');
-      botaoComTexto('Presença de náuseas').click();
+      botaoComTexto('náuseas').click();
       const refeito = s.value;
       botaoComTexto('Desfazer').click();
       const topbar = $('.topbar').offsetHeight;
@@ -1132,13 +1150,13 @@ async function principal() {
       await ate(() => $('#cfg-senha-backup'));
       $('#cfg-senha-backup').value = 'minha senha';
       $('#cfg-senha-backup').dispatchEvent(new Event('change'));
-      botaoComTexto('Copiar backup', $('dialog[open]')).click();
+      $('#btn-copiar-backup').click();
       await ate(() => $('#toasts').textContent.includes('Backup copiado com senha'));
       const texto = await navigator.clipboard.readText();
       // Simula outro aparelho: sem a senha guardada, o app precisa perguntar.
       $('#cfg-senha-backup').value = '';
       $('#cfg-senha-backup').dispatchEvent(new Event('change'));
-      botaoComTexto('Colar backup', $('dialog[open]')).click();
+      $('#btn-colar-backup').click();
       (await ate(() => $('#backup-texto'))).value = texto;
       botaoComTexto('Restaurar', $('#backup-texto').closest('dialog')).click();
       (await ate(() => $('#backup-senha-abrir'))).value = 'minha senha';
@@ -1282,8 +1300,10 @@ async function principal() {
       awaitPromise: true,
       returnByValue: true,
       expression: `(async () => {
-        for (let i = 0; i < 100 && !document.querySelector('#btn-tema'); i += 1) await new Promise((r) => setTimeout(r, 100));
+        for (let i = 0; i < 100 && !document.querySelector('[aria-label="Configurações"]'); i += 1) await new Promise((r) => setTimeout(r, 100));
         window.dispatchEvent(new Event('focus'));
+        document.querySelector('[aria-label="Configurações"]').click();
+        await new Promise((r) => setTimeout(r, 200));
         document.querySelector('#btn-tema').click();
         await new Promise((r) => setTimeout(r, 600));
         return localStorage.getItem('prontuario-rapido:v1').includes('ESCRITO NA ABA 1');

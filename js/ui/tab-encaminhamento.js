@@ -13,7 +13,7 @@ import {
 import { adicionarHistorico } from '../core/store.js';
 import { digital, fmtData } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, autoAltura, botao, campo, copiar, escolhas, h, imprimir, ocupado, toast } from './dom.js';
+import { menuMais, anexar, autoAltura, botao, campo, copiar, escolhas, h, imprimir, ocupado, toast } from './dom.js';
 import { botaoDitado } from './voz.js';
 
 export function renderEncaminhamento(alvo, p) {
@@ -144,14 +144,23 @@ export function renderEncaminhamento(alvo, p) {
         { class: 'card pilha' },
         h('h2', null, ehParecer ? 'Solicitação de parecer' : 'Encaminhamento'),
         campo('Modo', modoHost),
-        campo('Especialidade', h('div', { class: 'pilha' }, especialidade, outra), { dica: '55 especialidades do CFM + outros serviços' }),
+        campo('Especialidade', h('div', { class: 'pilha' }, especialidade, outra)),
         ehParecer ? null : grupo('Tipo', TIPOS, 'tipo'),
         grupo('Prioridade', PRIORIDADES, 'prioridade'),
-        ehParecer ? null : campo('Objetivo', objetivo, { dica: 'Cardiologia: risco cirúrgico pré-operatório por padrão.' }),
+        ehParecer ? null : campo('Objetivo', objetivo),
         h('div', { class: 'campo' }, h('span', { class: 'acoes' }, h('span', { class: 'rotulo' }, ehParecer ? 'Quadro resumido / motivo' : 'Motivo'), botaoDitado(motivo, (v) => ((enc.motivo = v), mudou()))), motivo),
-        campo('CID-10', cid),
-        campo('Exames relevantes', texto('exames', 'Exames relevantes', { placeholder: 'Exames relevantes' })),
-        campo(ehParecer ? 'Dúvida / solicitação pontual' : 'Pedido ao colega', texto('pedido', 'Pedido ao colega', { placeholder: ehParecer ? 'O que você pergunta ou solicita ao especialista' : 'O que você pede ao colega' })),
+        h(
+          'details',
+          { class: 'secao' },
+          h('summary', null, 'CID, exames e pedido ao colega'),
+          h(
+            'div',
+            { class: 'pilha', style: { marginTop: '0.5rem' } },
+            campo('CID-10', cid),
+            campo('Exames relevantes', texto('exames', 'Exames relevantes', { placeholder: 'Exames relevantes' })),
+            campo(ehParecer ? 'Dúvida / solicitação pontual' : 'Pedido ao colega', texto('pedido', 'Pedido ao colega', { placeholder: ehParecer ? 'O que você pergunta ou solicita ao especialista' : 'O que você pede ao colega' })),
+          ),
+        ),
       ),
       h(
         'section',
@@ -160,8 +169,6 @@ export function renderEncaminhamento(alvo, p) {
         h(
           'div',
           { class: 'acoes', style: { marginBottom: '0.7rem' } },
-          botao('Montar', { icone: 'encaminhamento', classe: 'pequeno', onClick: () => (montar(), toast('Encaminhamento montado.')) }),
-          btnIA,
           botao('Copiar e salvar', {
             icone: 'copiar',
             classe: 'pequeno primario',
@@ -178,6 +185,9 @@ export function renderEncaminhamento(alvo, p) {
             },
           }),
           botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(saida.value, { aviso: 'Encaminhamento copiado' }) }),
+          menuMais([
+          botao('Montar de novo', { icone: 'encaminhamento', classe: 'pequeno', onClick: () => (montar(), toast('Encaminhamento montado.')) }),
+          btnIA,
           botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir('Encaminhamento', saida.value) }),
           botao('Salvar no histórico', {
             icone: 'salvar',
@@ -194,6 +204,7 @@ export function renderEncaminhamento(alvo, p) {
               toast('Encaminhamento salvo no histórico.');
             },
           }),
+          ]),
         ),
         avisoAntigo,
         saida,

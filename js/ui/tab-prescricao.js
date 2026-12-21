@@ -28,7 +28,7 @@ import {
 import { adicionarHistorico, ultimoDoTipo } from '../core/store.js';
 import { fmtData, uid } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, modal, ocupado, toast } from './dom.js';
+import { menuMais, anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, modal, ocupado, toast } from './dom.js';
 
 let modoTasy = false;
 let categoriaMed = 'todas';
@@ -261,6 +261,7 @@ export function renderPrescricao(alvo, p) {
       { class: 'acoes' },
       botao('Pré-operatório', { icone: 'prescricao', classe: rx.modelo === 'pre' ? 'primario' : '', onClick: () => aplicarPadrao('pre') }),
       botao('Pós-operatório (rascunho)', { icone: 'prescricao', classe: rx.modelo === 'pos' ? 'primario' : '', onClick: () => aplicarPadrao('pos') }),
+      menuMais([
       botao('Repetir a última prescrição', {
         icone: 'repetir',
         onClick: async () => {
@@ -276,9 +277,14 @@ export function renderPrescricao(alvo, p) {
           redesenhar();
         },
       }),
-      btnRevisar,
-      h('label', { class: 'check', style: { marginLeft: 'auto' } }, h('input', { type: 'checkbox', checked: modoTasy, id: 'modo-tasy', onchange: (e) => ((modoTasy = e.target.checked), desenharTasy()) }), 'Modo Tasy (item por item)'),
+        btnRevisar,
+      ]),
+      h('label', { class: 'check', style: { marginLeft: 'auto' } }, h('input', { type: 'checkbox', checked: modoTasy, id: 'modo-tasy', onchange: (e) => ((modoTasy = e.target.checked), desenharTasy()) }), 'Modo Tasy'),
     ),
+    h(
+      'details',
+      { class: 'pacotes-fav', style: { marginTop: '0.5rem' } },
+      h('summary', null, 'Pacotes por cirurgia e favoritas'),
     h(
       'div',
       { class: 'atalhos', style: { marginTop: '0.5rem' } },
@@ -357,6 +363,7 @@ export function renderPrescricao(alvo, p) {
         },
       }),
     ),
+    ),
     h('div', { style: { marginTop: '0.7rem' } }, mudancasHost, alertaHost),
   );
 
@@ -389,7 +396,7 @@ export function renderPrescricao(alvo, p) {
   const cardBase = h(
     'section',
     { class: 'card' },
-    h('div', { class: 'pilha' }, campo('Dieta', h('div', { class: 'pilha' }, dieta, dietaTexto)), campo('Hidratação / soluções', hidratacao), campo('Uso contínuo do paciente', usoContinuo, { dica: 'Vai para USO CONTÍNUO DO PACIENTE (Tasy: Medicamentos em uso, Uso contínuo: Confirma).' })),
+    h('div', { class: 'pilha' }, campo('Dieta', h('div', { class: 'pilha' }, dieta, dietaTexto)), campo('Hidratação / soluções', hidratacao), campo('Uso contínuo do paciente', usoContinuo)),
   );
 
   /* ---------- medicações ---------- */
@@ -493,6 +500,10 @@ export function renderPrescricao(alvo, p) {
   });
   const atalhosHost = h('div', { class: 'atalhos', id: 'atalhos-med', style: { marginTop: '0.45rem' } });
   const desenharAtalhos = () => {
+    if (!buscaMedTexto.trim() && categoriaMed === 'todas') {
+      atalhosHost.replaceChildren(h('span', { class: 'dica' }, 'Digite o nome ou escolha uma categoria.'));
+      return;
+    }
     const itens = buscarAtalhos(buscaMedTexto, categoriaMed);
     atalhosHost.replaceChildren(
       ...(itens.length
@@ -551,7 +562,7 @@ export function renderPrescricao(alvo, p) {
     h(
       'div',
       { class: 'pilha', style: { marginTop: '0.8rem' } },
-      h('span', { class: 'rotulo' }, 'Inclusão rápida por categoria (adulto, sempre conferir)'),
+      h('span', { class: 'rotulo' }, 'Incluir medicamento'),
       h(
         'div',
         { class: 'acoes' },
@@ -585,9 +596,9 @@ export function renderPrescricao(alvo, p) {
   const outros = autoAltura(h('textarea', { rows: 2, value: rx.outrosCuidados, placeholder: 'Outros cuidados (um por linha)' }));
   outros.addEventListener('input', () => ((rx.outrosCuidados = outros.value), atualizarDerivados()));
   const cardCuidados = h(
-    'section',
-    { class: 'card' },
-    h('h2', null, 'Cuidados / recomendações'),
+    'details',
+    { class: 'card cuidados-compacto' },
+    h('summary', null, h('strong', null, 'Cuidados'), h('span', { class: 'dica' }, rx.cuidados.length ? rx.cuidados.join(' · ') : 'nenhum marcado')),
     h(
       'div',
       { class: 'opcoes', role: 'group', 'aria-label': 'Cuidados' },
@@ -767,20 +778,21 @@ export function renderPrescricao(alvo, p) {
             copiar(saida.value, { aviso: 'Prescrição copiada' });
           },
         }),
-        botao('Salvar no histórico', {
-          icone: 'salvar',
-          classe: 'pequeno',
-          onClick: async () => {
-            if (!(await revisarAntesDeConcluir())) return;
-            salvarRx();
-            app.render();
-          },
-        }),
+        menuMais([
+          botao('Salvar no histórico', {
+            icone: 'salvar',
+            classe: 'pequeno',
+            onClick: async () => {
+              if (!(await revisarAntesDeConcluir())) return;
+              salvarRx();
+              app.render();
+            },
+          }),
+        ]),
       ),
     ),
     diffHost,
     saida,
-    h('p', { class: 'dica' }, 'Grupos do Tasy: DIETA, SOLUÇÕES, MEDICAMENTOS, USO CONTÍNUO DO PACIENTE, RECOMENDAÇÕES.'),
   );
 
   anexar(alvo, [

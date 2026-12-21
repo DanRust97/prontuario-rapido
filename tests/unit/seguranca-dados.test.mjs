@@ -96,21 +96,21 @@ test('persistência: ida e volta pelo storage e migração tolerante sem perder 
   assert.equal(m.historico.length, 0);
   assert.equal(m.config.local, 'HP');
   assert.equal(m.config.iaProvedor, 'gemini');
-  assert.equal(m.config.iaModelo, 'gemini-4-hydrogen');
-  assert.equal(m.config.iaModeloOpenAI, 'gpt-5.3-codex');
+  assert.equal(m.config.iaModelo, 'gemini-3.8-flash');
+  assert.equal(m.config.iaModeloOpenAI, 'gpt-6.1-terra');
 
   const mDual = migrar({
     config: {
       iaProvedor: 'openai',
       iaChave: 'AIza1',
       iaChaveOpenAI: 'sk-1',
-      iaModelo: 'gemini-4-neon',
+      iaModelo: 'gemini-4-argon',
       iaModeloOpenAI: 'gpt-5.4',
     },
   });
   assert.equal(mDual.config.iaProvedor, 'openai');
   assert.equal(mDual.config.iaChave, 'AIza1');
   assert.equal(mDual.config.iaChaveOpenAI, 'sk-1');
-  assert.equal(mDual.config.iaModelo, 'gemini-4-neon');
+  assert.equal(mDual.config.iaModelo, 'gemini-4-argon');
   assert.equal(mDual.config.iaModeloOpenAI, 'gpt-5.4');
 });

@@ -59,5 +59,6 @@ export const ABAS = [
   { id: 'prescricao', rotulo: 'Prescrição', icone: 'prescricao', tecla: '3' },
   { id: 'modelos', rotulo: 'Modelos', icone: 'modelos', tecla: '4' },
   { id: 'encaminhamento', rotulo: 'Encaminhamento', icone: 'encaminhamento', tecla: '8' },
+  { id: 'procedimentos', rotulo: 'Procedimentos', icone: 'procedimentos', tecla: '9' },
   { id: 'historico', rotulo: 'Histórico', icone: 'historico', tecla: '5' },
 ];

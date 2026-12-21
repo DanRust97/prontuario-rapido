@@ -2,7 +2,7 @@ import { ErroIA, iaConfigurada, imagemParaBloco, organizarResumo } from '../ai.j
 import { organizarLocal, propostasCabecalho, textoResumo } from '../core/resumo.js';
 import { fmtData, validaISO } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } from './dom.js';
+import { menuMais, anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } from './dom.js';
 
 // Fotos e propostas de cada paciente: a resposta da IA pode chegar com outro paciente já aberto.
 const sessoes = new Map();
@@ -166,7 +166,6 @@ export function renderResumo(alvo, p) {
         'section',
         { class: 'card' },
         h('h2', null, 'Material do paciente'),
-        h('p', { class: 'dica' }, 'Cole texto bagunçado, cole prints (Ctrl+V) ou anexe fotos de documentos. A IA organiza em seções e propõe dados para o cabeçalho; nada é aplicado sem você tocar em "Aplicar".'),
         entrada,
         listaFotos,
         h('div', { class: 'acoes', style: { marginTop: '0.7rem' } }, btnIA, botao('Organizar sem IA', { icone: 'resumo', onClick: semIA, id: 'organizar-sem-ia' }), botao('Anexar fotos', { icone: 'camera', onClick: () => arquivo.click() }), arquivo),
@@ -180,7 +179,6 @@ export function renderResumo(alvo, p) {
           { class: 'card' },
           h('header', null, h('h2', null, 'Resumo organizado'), h('div', { class: 'acoes' }, botao('Copiar', { icone: 'copiar', onClick: () => copiar(organizado.value, { aviso: 'Resumo copiado' }) }))),
           organizado,
-          h('p', { class: 'dica' }, 'IDENTIFICAÇÃO, DIAGNÓSTICO E HISTÓRIA, COMORBIDADES, ALERGIAS, MEDICAÇÕES EM USO, CIRURGIA / PROCEDIMENTOS, EXAMES RELEVANTES, DISPOSITIVOS, ANTIBIÓTICOS (dia de uso), PENDÊNCIAS, PONTOS DE ATENÇÃO e FALTANDO NO PRONTUÁRIO.'),
         ),
       ),
     ),

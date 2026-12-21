@@ -1,27 +1,9 @@
 import { checarEvolucao, ErroIA, iaConfigurada, imagemParaBloco, transcreverEvolucao } from '../ai.js';
-import {
-  CAMPOS_EVOLUCAO,
-  CONDUTAS_ALTA,
-  PROCEDIMENTOS_EVOLUCAO,
-  UTI_OPCOES,
-  calcGlasgow,
-  calcPAM,
-  checarLocal,
-  diferencasEvolucao,
-  entradaEvolucao,
-  escolhasPadrao,
-  exameFisicoPadrao,
-  identificacaoAntiga,
-  linhaIdentificacao,
-  montarEvolucao,
-  opcaoValida,
-  rascunhoEvolucao,
-  utiPadrao,
-} from '../core/evolucao.js';
+import { CAMPOS_EVOLUCAO, CONDUTAS_ALTA, PROCEDIMENTOS_EVOLUCAO, UTI_OPCOES, acertarFerida, calcGlasgow, calcPAM, checarLocal, diferencasEvolucao, entradaEvolucao, escolhasPadrao, escolhasRepetidas, exameFisicoPadrao, foPadrao, identificacaoAntiga, linhaIdentificacao, montarEvolucao, opcaoValida, rascunhoEvolucao, utiPadrao } from '../core/evolucao.js';
 import { historicoDe, proximoPacienteVisita, salvarDiario, ultimoDoTipo } from '../core/store.js';
 import { fmtData } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } from './dom.js';
+import { menuMais, anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } from './dom.js';
 import { botaoDitado } from './voz.js';
 
 /** Rascunho do dia (novo dia = rascunho novo; "Repetir" traz as escolhas anteriores). */
@@ -39,7 +21,7 @@ function rascunho(p) {
     if (v === '' || opcaoValida(c.chave, v)) escolhas[c.chave] = v;
   }
   // No mesmo objeto: foto e IA que respondem depois de trocar de aba ainda gravam aqui.
-  return Object.assign(atual, {
+  Object.assign(atual, {
     ...base,
     ...atual,
     escolhas,
@@ -47,10 +29,12 @@ function rascunho(p) {
     sinais: { ...base.sinais, ...atual.sinais },
     uti: { ...utiPadrao(), ...atual.uti },
   });
+  acertarFerida(atual, p, hoje);
+  return atual;
 }
 
 /** Botões de um toque estilo segmented control que atualizam aria-pressed no lugar. */
-function grupoEscolha(rotulo, opcoes, obter, definir) {
+function grupoEscolha(rotulo, opcoes, obter, definir, { curto = false } = {}) {
   const grupo = h('div', { class: 'opcoes segmentado', role: 'group', 'aria-label': rotulo });
   const desenhar = () => {
     for (const b of grupo.children) b.setAttribute('aria-pressed', String(b.dataset.valor === String(obter())));
@@ -69,12 +53,43 @@ function grupoEscolha(rotulo, opcoes, obter, definir) {
             desenhar();
           },
         },
-        typeof o === 'object' ? o.rotulo : String(o),
+        typeof o === 'object' ? (curto && o.curto) || o.rotulo : String(o),
       ),
     );
   }
   desenhar();
   return grupo;
+}
+
+/** Uma linha por item: mostra só o marcado; clica para abrir as opções, escolhe e fecha. */
+function linhaEscolha(c, obter, definir, padrao = c.opcoes[0].id) {
+  const det = h('details', { class: 'linha-escolha', 'data-campo': c.chave });
+  const valor = h('span', { class: 'valor' });
+  const pintar = () => {
+    // Vazio = a foto não deu para ler: não pode parecer que o padrão foi marcado.
+    if (obter() === '') {
+      valor.textContent = 'não informado';
+      det.classList.add('alterado');
+      return;
+    }
+    const o = c.opcoes.find((x) => x.id === obter()) || c.opcoes[0];
+    valor.textContent = o.curto || o.rotulo;
+    det.classList.toggle('alterado', o.id !== padrao);
+  };
+  det.append(
+    h('summary', { title: c.titulo }, h('span', { class: 'nome' }, c.curto || c.titulo), valor, h('span', { class: 'seta', 'aria-hidden': 'true' }, '▾')),
+    grupoEscolha(c.titulo, c.opcoes, obter, (v) => {
+      definir(v);
+      pintar();
+      det.open = false;
+    }, { curto: true }),
+  );
+  det.addEventListener('toggle', () => {
+    if (!det.open) return;
+    for (const outro of det.parentElement?.querySelectorAll('details.linha-escolha[open]') || []) if (outro !== det) outro.open = false;
+  });
+  pintar();
+  return det;
 }
 
 function botaoCopiarValor(obter, rotulo) {
@@ -158,9 +173,10 @@ export function renderEvolucao(alvo, p) {
     if (diffs.length) {
       aviso.append(
         h(
-          'div',
-          { class: 'alerta info', id: 'diff-evolucao' },
-          h('div', null, h('strong', null, `Alterações vs ${fmtData(antEvolucao.dia)}: `), diffs.map((d) => `${d.campo}: ${d.antes} → ${d.depois}`).join(' · ')),
+          'details',
+          { class: 'diff-compacto', id: 'diff-evolucao' },
+          h('summary', null, `${diffs.length} alteração(ões) vs ${fmtData(antEvolucao.dia).slice(0, 5)}`),
+          h('div', { class: 'dica' }, diffs.map((d) => `${d.campo}: ${d.antes} → ${d.depois}`).join(' · ')),
         ),
       );
     }
@@ -224,19 +240,19 @@ export function renderEvolucao(alvo, p) {
     h(
       'details',
       { class: 'proc-atalho', open: !p.cirurgia ? true : null },
-      h('summary', null, p.cirurgia ? `Procedimento: ${p.cirurgia} (trocar)` : 'Selecionar procedimento cirúrgico'),
+      h('summary', null, h('span', { class: 'nome' }, 'Procedimento'), h('span', { class: 'valor' }, p.cirurgia || 'escolher'), h('span', { class: 'seta', 'aria-hidden': 'true' }, '▾')),
       procedimentosGrupo,
     ),
-    CAMPOS_EVOLUCAO.map((c) =>
-      h(
-        'div',
-        { class: 'grupo-opcao', 'data-campo': c.chave },
-        h('span', { class: 'rotulo' }, c.titulo),
-        grupoEscolha(c.titulo, c.opcoes, () => ev.escolhas[c.chave], (v) => {
+    h(
+      'div',
+      { class: 'linhas-escolha' },
+      CAMPOS_EVOLUCAO.map((c) =>
+        linhaEscolha(c, () => ev.escolhas[c.chave], (v) => {
           ev.escolhas[c.chave] = v;
+          if (c.chave === 'fo') ev.foMarcada = true;
           if (c.chave === 'leito' && v === 'cti') detalhesUti.open = true;
           mudou();
-        }),
+        }, c.chave === 'fo' ? foPadrao(p, hoje) : undefined),
       ),
     ),
   );
@@ -254,9 +270,9 @@ export function renderEvolucao(alvo, p) {
   });
   const condutaAlta = Array.isArray(ev.condutaAlta) ? ev.condutaAlta : (ev.condutaAlta = []);
   const checksAlta = h(
-    'div',
-    { class: 'pilha', id: 'condutas-alta' },
-    h('span', { class: 'rotulo' }, 'Conduta de alta hospitalar (opcional)'),
+    'details',
+    { class: 'pilha condutas-alta', id: 'condutas-alta', open: condutaAlta.length > 0 },
+    h('summary', null, `Conduta de alta hospitalar (opcional)${condutaAlta.length ? ` · ${condutaAlta.length} marcada(s)` : ''}`),
     CONDUTAS_ALTA.map((item) =>
       h(
         'label',
@@ -317,7 +333,7 @@ export function renderEvolucao(alvo, p) {
   const maisCampos = h(
     'details',
     { class: 'card secao', open: Object.values(ev.sinais).some(Boolean) || ev.drenos || ev.exames ? true : null },
-    h('summary', null, 'Mais campos e Exame físico (exame físico incluído por padrão)'),
+    h('summary', null, 'Exame físico e mais campos'),
     h('div', { class: 'campos' }, sinal('pa', 'PA', 'mmHg'), sinal('fc', 'FC', 'bpm'), sinal('fr', 'FR', 'irpm'), sinal('tax', 'Tax', '°C'), sinal('sat', 'SatO2', '%')),
     h('div', { class: 'pilha', style: { marginTop: '0.8rem' } },
       h('label', { class: 'check' }, incluirExame, 'Incluir o exame físico na evolução'),
@@ -345,10 +361,10 @@ export function renderEvolucao(alvo, p) {
         const r = await transcreverEvolucao(app.config, await imagemParaBloco(f));
         if (app.paciente(p.id) !== p) throw new ErroIA('mudou', 'Os dados mudaram em outra aba enquanto a foto era lida. Envie a foto de novo.');
         const faltando = [...(r.faltando || [])];
-        const escolhas = escolhasPadrao();
+        const escolhas = escolhasPadrao(p, hoje);
         for (const c of CAMPOS_EVOLUCAO) {
           if (opcaoValida(c.chave, r[c.chave])) escolhas[c.chave] = r[c.chave];
-          else {
+          else if (c.chave !== 'fo' || foPadrao(p, hoje) !== 'sem') {
             escolhas[c.chave] = '';
             if (!faltando.some((x) => x.toLowerCase().startsWith(c.titulo.toLowerCase()))) faltando.push(`${c.titulo}: não identificado na foto`);
           }
@@ -356,6 +372,7 @@ export function renderEvolucao(alvo, p) {
         guardarManual();
         Object.assign(ev, {
           escolhas,
+          foMarcada: opcaoValida('fo', r.fo),
           obs: r.obs || '',
           conduta: r.conduta || '',
           sinais: { pa: r.pa || '', fc: r.fc || '', fr: r.fr || '', tax: r.tax || '', sat: r.sat || '' },
@@ -378,9 +395,7 @@ export function renderEvolucao(alvo, p) {
   const cardFoto = h(
     'section',
     { class: 'card' },
-    h('h2', null, 'Foto da evolução escrita à mão'),
-    h('p', { class: 'dica' }, 'Fotografe a evolução sem o nome do paciente. A IA transcreve, preenche os campos, monta e já salva; o que faltar ou estiver ilegível vai para FALTANDO (completar).'),
-    h('div', { class: 'acoes' }, btnFoto, arquivo),
+    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnFoto, arquivo),
     previa,
   );
 
@@ -558,7 +573,7 @@ export function renderEvolucao(alvo, p) {
       disabled: !ativo,
       onClick: copiarESalvar,
     }),
-    proximo
+    proximo && !p.avulso
       ? botao(`Salvar e próximo (${proximo.leito || 'leito'})`, {
           icone: 'proximo',
           classe: 'pequeno',
@@ -569,6 +584,7 @@ export function renderEvolucao(alvo, p) {
         })
       : null,
     botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: async () => (await dadosConferidos()) && copiar(saida.value, { aviso: 'Evolução copiada' }) }),
+    menuMais([
     botao('Salvar no histórico', {
       icone: 'salvar',
       classe: 'pequeno',
@@ -590,7 +606,8 @@ export function renderEvolucao(alvo, p) {
         }
         guardarManual();
         Object.assign(ev, {
-          escolhas: { ...escolhasPadrao(), ...ant.meta.escolhas },
+          escolhas: escolhasRepetidas(p, ant.meta, ant.dia, hoje),
+          foMarcada: Boolean(ant.meta.foMarcada),
           incluirExame: ant.meta.incluirExame !== undefined ? Boolean(ant.meta.incluirExame) : true,
           exameFisico: ant.meta.exameFisico || exameFisicoPadrao(p),
           drenos: ant.meta.drenos || '',
@@ -615,6 +632,13 @@ export function renderEvolucao(alvo, p) {
       },
     }),
     btnIA,
+    botao(telaDividida ? 'Ocultar histórico ao lado' : 'Tela dividida (histórico ao lado)', {
+      icone: 'historico',
+      classe: 'pequeno',
+      id: 'btn-tela-dividida',
+      onClick: () => ((telaDividida = !telaDividida), app.render()),
+    }),
+    ], { id: 'menu-mais-evolucao' }),
   );
 
   atualizarSaida({ manterManual: true });
@@ -647,7 +671,7 @@ export function renderEvolucao(alvo, p) {
     h(
       'div',
       { class: 'grade-2' },
-      h('div', { class: 'pilha' }, cardEscolhas, cardTexto, maisCampos, cardFoto, detalhesUti),
+      h('div', { class: 'pilha' }, cardEscolhas, cardTexto, maisCampos, cardFoto),
       h(
         'div',
         { class: 'pilha', style: { position: 'sticky', top: 'calc(var(--topo) + 0.8rem)' } },
@@ -658,18 +682,11 @@ export function renderEvolucao(alvo, p) {
             'header',
             null,
             h('h2', null, `Evolução - ${fmtData(hoje)}`),
-            ativo ? h('span', { class: `etiqueta ${faltam ? 'ambar' : 'verde'}` }, faltam ? `${faltam} outro(s) sem evolução` : 'Visita em dia') : null,
-            botao(telaDividida ? 'Ocultar histórico' : 'Tela dividida', {
-              icone: 'historico',
-              classe: `pequeno${telaDividida ? ' primario' : ''}`,
-              id: 'btn-tela-dividida',
-              onClick: () => ((telaDividida = !telaDividida), app.render()),
-            }),
+            ativo && !p.avulso ? h('span', { class: `etiqueta ${faltam ? 'ambar' : 'verde'}` }, faltam ? `${faltam} outro(s) sem evolução` : 'Visita em dia') : null,
           ),
           acoes,
           h('div', { style: { marginTop: '0.6rem' } }, aviso),
           h('div', { style: { marginTop: '0.6rem' } }, saida),
-          h('p', { class: 'dica' }, 'O texto se atualiza ao mudar os campos. Pode editar aqui antes de copiar; mudar os campos depois refaz o texto (dá para desfazer).'),
         ),
         painelDividido,
       ),

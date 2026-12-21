@@ -331,8 +331,10 @@ export function textoPrescricao(p, rx, hoje = hojeISO()) {
   const id = [ph(p.nome, 'nome'), `Leito ${ph(p.leito, 'x')}`];
   const dpo = textoDPO(p, hoje);
   if (dpo) id.push(dpo);
-  out.push(id.join(' - '));
-  out.push(`ALERGIAS: ${textoAlergias(p.alergias)}`);
+  if (!p.avulso) {
+    out.push(id.join(' - '));
+    out.push(`ALERGIAS: ${textoAlergias(p.alergias)}`);
+  }
   if (String(p.peso ?? '').trim()) out.push(`PESO: ${String(p.peso).replace(/\s*kg$/i, '')} kg`);
 
   const grupo = (titulo, itens) => {
@@ -559,17 +561,23 @@ export const HORARIOS = {
   '8/8h': '06 14 22',
   '12/12h': '08 20',
   '1x/dia': '08',
+  '2x/dia': '08 20',
+  '3x/dia': '08 14 20',
   '24/24h': '08',
   '4/4h': '06 10 14 18 22 02',
 };
 
-export function horariosSugeridos(freq) {
-  const k = String(freq ?? '')
+/** "2 vezes ao dia", "2x dia" e "2x/dia" são a mesma frequência. */
+function normFreq(freq) {
+  return String(freq ?? '')
     .toLowerCase()
     .replace(/\s+/g, '')
-    .replace('1xaodia', '1x/dia')
+    .replace(/^(\d)(?:x|vez|vezes)(?:ao|por|\/)?dia$/, '$1x/dia')
     .replace(/^(\d+\/\d+)$/, '$1h');
-  return HORARIOS[k] || '';
+}
+
+export function horariosSugeridos(freq) {
+  return HORARIOS[normFreq(freq)] || '';
 }
 
 /** "1 g (2 mL)" -> { dose: '1', unidade: 'g' }. Texto livre fica inteiro em dose. */
@@ -700,7 +708,7 @@ const ANALGESICOS = ['dipirona', 'novalgina', 'dorflex', 'paracetamol', 'tylenol
 const ANTIEMETICOS = ['ondansetrona', 'vonau', 'nausedron', 'metoclopramida', 'plasil', 'bromoprida', 'digesan'];
 const TEV = ['enoxaparina', 'clexane', 'cutenox', 'dalteparina', 'heparina'];
 
-const MULT_DIA = { '4/4h': 6, '6/6h': 4, '8/8h': 3, '12/12h': 2, '1x/dia': 1, '24/24h': 1 };
+const MULT_DIA = { '4/4h': 6, '6/6h': 4, '8/8h': 3, '12/12h': 2, '1x/dia': 1, '2x/dia': 2, '3x/dia': 3, '24/24h': 1 };
 
 function mgPorDose(dose) {
   const { dose: d, unidade } = quebrarDose(dose);
@@ -758,7 +766,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
   for (const m of meds) {
     const n = normMed(m.nome);
     const mg = mgPorDose(m.dose);
-    const vezes = MULT_DIA[String(m.freq || '').toLowerCase().replace(/\s+/g, '')];
+    const vezes = MULT_DIA[normFreq(m.freq)];
     const diaria = mg !== null && vezes ? mg * vezes : null;
     if (contemPalavra(n, 'dipirona') && mg !== null && (mg > 2000 || (diaria && diaria > 4000)))
       add('dose', `Dipirona acima do habitual (máx. 4 g/dia): ${linhaMed(m)}.`);
@@ -773,7 +781,7 @@ export function revisarPrescricao(p, rx, hoje = hojeISO()) {
     if (contemPalavra(n, 'cefazolina') && /indu/.test(normalizar(m.freq)) && Number.isFinite(peso) && peso >= 120 && mg !== null && mg < 3000)
       add('dose', `Cefazolina profilaxia: paciente com ${peso} kg, usar 3 g (≥ 120 kg).`);
     if (['enoxaparina', 'clexane', 'cutenox'].some((t) => contemPalavra(n, t)) && Number.isFinite(peso) && (peso < 50 || peso > 120))
-      add('ajuste', `Enoxaparina 40 mg com peso ${peso} kg: considerar ajuste por peso.`);
+      add('ajuste', `${[m.nome, m.dose].filter(Boolean).join(' ')} com peso ${peso} kg: considerar ajuste por peso.`);
     const dAtb = diaATB(m, hoje);
     if (dAtb !== null && dAtb >= 7) {
       add('ajuste', `${m.nome} em D${dAtb}: reavaliar tempo total de antibioticoterapia.`);

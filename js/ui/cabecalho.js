@@ -16,7 +16,7 @@ import {
 } from '../core/store.js';
 import { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } from '../core/util.js';
 import { app } from './app.js';
-import { botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, toast } from './dom.js';
+import { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, toast } from './dom.js';
 
 const CAMPOS = [
   ['nome', 'Nome', 'text', { required: true, autocomplete: 'off', classe: 'largo' }],
@@ -438,25 +438,21 @@ export function renderCabecalho(p) {
         titulo: 'Evolução do dia + prescrição, para colar no Tasy',
         onClick: () => copiarTudo(p),
       }),
-      botao('Editar dados', {
-        icone: 'editar',
-        classe: 'pequeno',
-        onClick: async () => {
-          if (await abrirEdicaoPaciente(p)) app.render();
-        },
-      }),
-      ativo ? '' : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
-      // Longe do "Copiar tudo", para não dar alta nem apagar sem querer no celular.
-      h(
-        'details',
-        { class: 'menu-mais' },
-        h('summary', { class: 'btn pequeno', title: 'Alta e lixeira', 'aria-label': 'Mais ações: alta e lixeira' }, '⋯', h('span', { class: 'so-computador' }, ' Mais')),
-        h(
-          'div',
-          { class: 'acoes' },
-          ativo ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) }) : null,
+      ativo
+        ? botao('Dar alta', { icone: 'sair', classe: 'pequeno vermelho', onClick: () => darAlta(p) })
+        : botao('Reinternar', { icone: 'entrar', classe: 'pequeno primario', onClick: () => reinternar(p) }),
+      menuMais(
+        [
+          botao('Editar dados', {
+            icone: 'editar',
+            classe: 'pequeno',
+            onClick: async () => {
+              if (await abrirEdicaoPaciente(p)) app.render();
+            },
+          }),
           botao('Mover para a lixeira', { icone: 'lixo', classe: 'pequeno perigo', onClick: () => paraLixeira(p) }),
-        ),
+        ],
+        { rotulo: '', titulo: 'Editar dados / Lixeira', id: 'menu-paciente' },
       ),
     );
   }
@@ -499,7 +495,6 @@ export function renderCabecalho(p) {
       p.altaPrevista ? h('span', { class: 'etiqueta petroleo' }, `Alta prevista: ${fmtData(p.altaPrevista)}`) : null,
       atbs.length ? h('span', { class: 'etiqueta petroleo' }, `ATB: ${atbs.join(', ')}`) : null,
       clinicos.map((a) => h('span', { class: `etiqueta ${a.nivel}` }, a.texto)),
-      h('span', { class: 'dica', style: { marginLeft: 'auto' } }, 'Detalhes / Pendências'),
     ),
     resumo10s,
     h('div', { class: 'base' }, pendencias(p, atualizar), campo('Alta prevista', altaPrevista)),
@@ -537,7 +532,7 @@ export function renderCabecalho(p) {
       null,
       item('Diagnóstico', p.diagnostico || '[não informado]'),
       item('Cirurgia realizada', p.cirurgia ? `${p.cirurgia}${p.dataCirurgia ? ` (${fmtData(p.dataCirurgia)})` : ''}` : '[não informado]'),
-      item('Alergias', textoAlergias(p.alergias).replace('<alergias>', '[não informado]'), alergico ? 'alergia-texto' : ''),
+      alergico ? null : item('Alergias', textoAlergias(p.alergias).replace('<alergias>', '[não informado]')),
       item('Comorbidades', p.comorbidades || '[não informado]'),
       item('Função renal', clcr ? textoClearance(clcr) : '[falta creatinina, peso, idade ou sexo]'),
     ),

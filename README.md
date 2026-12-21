@@ -8,7 +8,7 @@ App web para Cirurgia Geral que monta textos prontos para colar no Tasy: evoluç
 
 ## Como abrir
 
-No celular: abra **https://danrust97.github.io/prontuario-rapido/** no navegador e use "Adicionar à tela inicial". Abra sempre pelo ícone: os dados ficam só naquele navegador. Dentro do app do Claude nada fica salvo ao fechar.
+No celular: abra **https://danrust97.github.io/prontuario-rapido/** no navegador e use "Adicionar à tela inicial". Abra sempre pelo ícone: os dados ficam só naquele navegador. No artefato do Claude os dados ficam na conta do Claude; os dois não se conversam (use o backup para levar de um para o outro).
 
 Antes de publicar qualquer mudança, rode `npm run build:claude` e `npm run verify`: o primeiro carimba a versão no `sw.js` e, sem esse carimbo, os celulares continuam na versão antiga.
 
@@ -41,7 +41,8 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 | Prescrição | Pré e pós-operatório, atalhos de medicamentos, alerta de alergia (direta, por classe e cruzada), de anticoagulante de casa e de função renal, grupos do Tasy, Modo Tasy item por item, revisão |
 | Modelos | Admissão, descrição cirúrgica, passagem de plantão, resumo de alta, receita simples, alta de apendicectomia, controle especial |
 | Encaminhamento | 55 especialidades do CFM e outros serviços, com tipo, prioridade, objetivo e CID |
-| Histórico | Tudo que foi salvo, por dia e por tipo |
+| Procedimentos | 34 modelos de descrição de procedimento; os 12 marcados como rascunho ainda precisam de revisão médica |
+| Histórico | Tudo que foi salvo, em pastas por dia |
 
 ## Atalhos
 
@@ -57,7 +58,7 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 
 ## IA (opcional)
 
-Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), configure em **Configurações** o provedor ativo: **Google Gemini** (`gemini-4-hydrogen` padrão, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`) ou **OpenAI / Codex** (`gpt-5.3-codex` padrão, `gpt-5.4`, `gpt-5.2-codex`, `gpt-5.1-codex-mini`, `gpt-5-mini`). As duas chaves e modelos ficam salvos no `localStorage` deste navegador.
+Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), configure em **Configurações** o provedor ativo: **Google Gemini** (`gemini-3.8-flash` padrão, `gemini-4-argon`) ou **OpenAI / Codex** (`gpt-6.1-terra` padrão, `gpt-6.2-sol`, `gpt-5.6-luna`, `gpt-5.4`). As duas chaves e modelos ficam salvos no `localStorage` deste navegador.
 
 Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA.
 
@@ -65,7 +66,7 @@ Use apenas em computador de uso pessoal. O nome do paciente é retirado dos text
 
 Os dados ficam no `localStorage` do navegador, neste computador. Nada vai para servidor, exceto o que for enviado à IA quando ela estiver ligada. Em Configurações há backup por texto (copiar e colar, compactado, começa com `PRONTUARIO-BACKUP-1:` e termina com `:FIM`) e por arquivo (JSON). Com senha (mínimo de 6 caracteres) o backup sai criptografado (`PRONTUARIO-BACKUP-2:`). Restaurar guarda os dados anteriores por até 10 dias: Configurações, "Desfazer restauração". Quando o espaço passa de 80%, a lista avisa; "Arquivar altas antigas" guarda as altas num arquivo separado e tira do app (importar esse arquivo soma os pacientes, sem substituir os atuais). O PIN só esconde a tela; não criptografa o que está guardado no aparelho.
 
-No artefato do Claude não há `localStorage`: o app avisa com uma faixa vermelha e o botão Backup copia e cola os dados. Passo a passo em `COMO-USAR-NO-CLAUDE.txt`.
+No artefato do Claude os dados ficam na área privada da conta (`js/nuvem.js`, `js/core/juntar.js`), com uma cópia por dia de uso (últimos 10): Configurações, Backup, "⋯", "Voltar a um dia anterior". Lá a IA, o ditado e o PDF usam os recursos do próprio Claude (`js/claude.js`); neste app do navegador nada disso é usado. Se a conta não responder, o app avisa com uma faixa e o botão Backup copia e cola os dados. Passo a passo em `COMO-USAR-NO-CLAUDE.txt`.
 
 ## Verificações
 

@@ -3,7 +3,7 @@ import { diaATB, ehAntibioticoTerapeutico } from '../core/prescricao.js';
 import { adicionarHistorico, diasInternacao, historicoDe, removerHistorico } from '../core/store.js';
 import { fmtData, fmtHora, hojeISO, rotuloDPO, textoAlergias, textoDPO, calcDPO, uid } from '../core/util.js';
 import { app } from './app.js';
-import { anexar, botao, campo, confirmar, copiar, h, modal, toast } from './dom.js';
+import { menuMais, anexar, botao, campo, confirmar, copiar, h, icone, modal, toast } from './dom.js';
 
 const TIPOS = [
   { id: 'todos', rotulo: 'Tudo' },
@@ -17,6 +17,7 @@ const TIPOS = [
   { id: 'pendencia', rotulo: 'Pendências' },
   { id: 'modelo', rotulo: 'Modelos' },
   { id: 'encaminhamento', rotulo: 'Encaminhamentos' },
+  { id: 'procedimento', rotulo: 'Procedimentos' },
   { id: 'alta', rotulo: 'Altas / Internações' },
 ];
 
@@ -31,12 +32,15 @@ const ROTULO = {
   pendencia: 'Pendência',
   modelo: 'Modelo',
   encaminhamento: 'Encaminhamento',
+  procedimento: 'Procedimento',
   alta: 'Alta / Internação',
 };
 
 let filtro = 'todos';
 let filtroData = '';
 let filtroDe = null;
+// Pastas de dia abertas, por paciente (só a mais recente abre sozinha).
+const pastasAbertas = new Map();
 
 async function abrirRegistroEvento(p) {
   const tipo = h(
@@ -156,13 +160,46 @@ export function renderHistorico(alvo, p) {
     ),
   );
 
-  const lista = h('div');
-  let dia = '';
+  // Uma pasta por dia (mais recente primeiro); dentro dela, os registros daquele dia.
+  if (!pastasAbertas.has(p.id)) pastasAbertas.set(p.id, new Set(itens[0]?.dia ? [itens[0].dia] : []));
+  const abertas = pastasAbertas.get(p.id);
+  const lista = h('div', { class: 'pastas-historico' });
+  const grupos = [];
   for (const it of itens) {
-    if (it.dia !== dia) {
-      dia = it.dia;
-      lista.append(h('h3', { class: 'dia-historico' }, fmtData(dia)));
-    }
+    if (!grupos.length || grupos.at(-1).dia !== it.dia) grupos.push({ dia: it.dia, itens: [] });
+    grupos.at(-1).itens.push(it);
+  }
+  const pastas = [];
+  for (const g of grupos) {
+    const conteudo = h('div', { class: 'conteudo-pasta' });
+    const dpoDia = calcDPO(p.dataCirurgia, g.dia);
+    const dihDia = diasInternacao(p, g.dia);
+    const semana = new Date(`${g.dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long' });
+    const tiposDia = {};
+    for (const x of g.itens) tiposDia[x.tipo] = (tiposDia[x.tipo] || 0) + 1;
+    const pasta = h(
+      'details',
+      { class: 'pasta-dia', 'data-dia': g.dia, open: abertas.has(g.dia) },
+      h(
+        'summary',
+        null,
+        h('span', { class: 'seta', 'aria-hidden': 'true' }, '▶'),
+        icone('pasta'),
+        h('span', { class: 'data' }, fmtData(g.dia)),
+        h('span', { class: 'semana' }, semana),
+        dpoDia !== null && dpoDia >= 0 ? h('span', { class: 'etiqueta petroleo' }, rotuloDPO(dpoDia)) : dihDia !== null ? h('span', { class: 'etiqueta' }, `${dihDia}º DIH`) : null,
+        h(
+          'span',
+          { class: 'conta' },
+          Object.entries(tiposDia).map(([t, n]) => h('span', { class: `etiqueta ${t === 'intercorrencia' ? 'vermelho' : t === 'alta' ? 'verde' : ''}` }, `${ROTULO[t] || t}${n > 1 ? ` (${n})` : ''}`)),
+        ),
+      ),
+      conteudo,
+    );
+    pasta.addEventListener('toggle', () => (pasta.open ? abertas.add(g.dia) : abertas.delete(g.dia)));
+    pastas.push(pasta);
+    lista.append(pasta);
+    for (const it of g.itens) {
     const versoes = Array.isArray(it.versoes) && it.versoes.length
       ? h(
           'details',
@@ -173,7 +210,7 @@ export function renderHistorico(alvo, p) {
           ),
         )
       : null;
-    lista.append(
+    conteudo.append(
       h(
         'article',
         { class: 'card entrada-historico', 'data-historico': it.id, 'data-tipo': it.tipo },
@@ -205,7 +242,26 @@ export function renderHistorico(alvo, p) {
         versoes,
       ),
     );
+    }
   }
+
+  const abrirTodas = (abrir) => {
+    for (const pt of pastas) pt.open = abrir;
+  };
+  const cabecalhoPasta = h(
+    'div',
+    { class: 'pasta-paciente' },
+    h('h2', null, icone('pasta'), `Pasta de ${p.nome || 'paciente sem nome'}`),
+    h('span', { class: 'dica' }, `${grupos.length} dia(s) · ${itens.length} registro(s)`),
+    grupos.length > 1
+      ? h(
+          'div',
+          { class: 'acoes' },
+          botao('Abrir todos os dias', { classe: 'pequeno', id: 'btn-abrir-pastas', onClick: () => abrirTodas(true) }),
+          botao('Fechar todos', { classe: 'pequeno', id: 'btn-fechar-pastas', onClick: () => abrirTodas(false) }),
+        )
+      : null,
+  );
 
   const inputData = h('input', {
     type: 'date',
@@ -227,7 +283,7 @@ export function renderHistorico(alvo, p) {
       h(
         'nav',
         { class: 'pilulas', 'aria-label': 'Tipo de registro', style: { marginBottom: 0, flex: '1 1 20rem' } },
-        TIPOS.filter((t) => t.id === 'todos' || ['evolucao', 'prescricao', 'exame_lab', 'imagem', 'intercorrencia', 'alta'].includes(t.id) || contagem(t.id) > 0).map((t) =>
+        TIPOS.filter((t) => t.id === 'todos' || t.id === filtro || contagem(t.id) > 0).map((t) =>
           h(
             'a',
             {
@@ -252,6 +308,7 @@ export function renderHistorico(alvo, p) {
         filtroData ? botao('Limpar data', { classe: 'pequeno', onClick: () => ((filtroData = ''), app.render()) }) : null,
       ),
     ),
+    cabecalhoPasta,
     itens.length ? lista : h('div', { class: 'card vazio' }, h('p', null, 'Nada salvo neste filtro ainda.')),
   ]);
 }

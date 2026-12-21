@@ -1,7 +1,7 @@
 // Funciona sem internet: baixa a versão inteira do app de uma vez e abre sempre pela cópia guardada.
 // Versão nova só substitui a antiga depois de baixada por completo (nunca mistura arquivos das duas).
 // VERSAO e ARQUIVOS são preenchidos por scripts/versao-sw.mjs; não edite à mão.
-const VERSAO = 'da12920bd33d';
+const VERSAO = '56076886ed75';
 const ARQUIVOS = [
   'css/app.css',
   'fonts/quicksand-latin-ext.woff2',
@@ -12,11 +12,13 @@ const ARQUIVOS = [
   'icons/logo.svg',
   'index.html',
   'js/ai.js',
+  'js/claude.js',
   'js/core/backup.js',
   'js/core/config.js',
   'js/core/dias.js',
   'js/core/encaminhamento.js',
   'js/core/evolucao.js',
+  'js/core/juntar.js',
   'js/core/modelos.js',
   'js/core/prescricao.js',
   'js/core/resumo.js',
@@ -24,6 +26,7 @@ const ARQUIVOS = [
   'js/core/store.js',
   'js/core/util.js',
   'js/main.js',
+  'js/nuvem.js',
   'js/ui/app.js',
   'js/ui/cabecalho.js',
   'js/ui/dom.js',
@@ -35,6 +38,7 @@ const ARQUIVOS = [
   'js/ui/tab-historico.js',
   'js/ui/tab-modelos.js',
   'js/ui/tab-prescricao.js',
+  'js/ui/tab-procedimentos.js',
   'js/ui/tab-resumo.js',
   'js/ui/voz.js',
   'manifest.webmanifest',

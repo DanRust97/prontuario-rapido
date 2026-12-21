@@ -1,4 +1,5 @@
-import { paraTasy } from '../core/util.js';
+import { claude, pdfDeTexto } from '../claude.js';
+import { normalizar, paraTasy } from '../core/util.js';
 import { svgIcone } from './icones.js';
 
 /** Cria elementos sem innerHTML (dados do paciente nunca viram HTML). */
@@ -176,8 +177,28 @@ export async function confirmar({ titulo = 'Confirmar', texto, ok = 'Confirmar',
   return r === true;
 }
 
-/** Imprime um texto num iframe oculto (receitas, encaminhamentos). */
-export function imprimir(titulo, texto) {
+/** Dentro do Claude: oferece o arquivo para salvar. Devolve true só se foi mesmo salvo. */
+export async function salvarNoClaude(filename, data) {
+  if (!claude.downloads) {
+    toast('Aqui o Claude não deixa salvar arquivos. Use Copiar, ou abra pelo navegador no computador.', 'erro', 6000);
+    return false;
+  }
+  try {
+    await claude.downloads.save({ filename, data });
+    return true;
+  } catch (e) {
+    toast(e?.code === 'declined' ? 'Arquivo não salvo.' : 'Não consegui salvar o arquivo aqui. Use Copiar.', 'erro', 5000);
+    return false;
+  }
+}
+
+/** Imprime um texto num iframe oculto (receitas, encaminhamentos). Dentro do Claude, onde imprimir é bloqueado, gera um PDF. */
+export async function imprimir(titulo, texto) {
+  if (claude.dentro) {
+    const nome = normalizar(titulo).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'documento';
+    if (await salvarNoClaude(`${nome}.pdf`, pdfDeTexto(paraTasy(texto, { markdown: false })))) toast('PDF pronto: abra o arquivo e imprima.', 'ok', 5000);
+    return;
+  }
   const ifr = h('iframe', { title: 'impressão', style: { position: 'fixed', width: '0', height: '0', border: '0', right: '0', bottom: '0' } });
   document.body.append(ifr);
   const doc = ifr.contentDocument;
@@ -223,3 +244,20 @@ export async function ocupado(btn, fn) {
     if (span) span.textContent = original;
   }
 }
+
+/** Menu suspenso "Mais" (ou ⋯): guarda ações pouco usadas fora da vista. */
+export function menuMais(itens, { rotulo = 'Mais', icone: ic = 'pontos', titulo = 'Mais opções', id } = {}) {
+  const lista = itens.filter(Boolean);
+  if (!lista.length) return null;
+  const det = h('details', { class: 'menu-mais', id });
+  const sum = h('summary', { class: `btn pequeno${rotulo ? '' : ' icone fantasma'}`, title: titulo, 'aria-label': titulo }, icone(ic), rotulo ? h('span', null, rotulo) : null);
+  const painel = h('div', { class: 'menu-mais-painel', role: 'menu' }, lista);
+  painel.addEventListener('click', (e) => {
+    if (e.target.closest('button')) setTimeout(() => (det.open = false), 0);
+  });
+  det.append(sum, painel);
+  return det;
+}
+document.addEventListener('click', (e) => {
+  for (const d of document.querySelectorAll('details.menu-mais[open]')) if (!d.contains(e.target)) d.open = false;
+});

@@ -16,7 +16,7 @@ import {
 import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, somarDias, temAlergia, textoAlergias } from '../core/util.js';
 import { app } from './app.js';
 import { abrirImportacaoTasy, copiarTudo, darAlta, reinternar } from './cabecalho.js';
-import { anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
+import { menuMais, anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
 
 const TITULOS = {
   todos: 'Lista de pacientes',
@@ -33,7 +33,7 @@ function pilulas(filtro) {
   return h(
     'nav',
     { class: 'pilulas', 'aria-label': 'Filtros' },
-    FILTROS.map((f) =>
+    FILTROS.filter((f) => !['plantao', 'altas'].includes(f.id) || f.id === filtro).map((f) =>
       h(
         'a',
         { class: 'pilula', href: `#/lista/${f.id}`, 'aria-current': f.id === filtro ? 'page' : null, 'data-filtro': f.id },
@@ -99,14 +99,18 @@ function cartaoPaciente(p, extra = null) {
       { class: 'cartao-acoes' },
       h('a', { class: 'btn pequeno primario', href: `#/p/${p.id}/evolucao` }, icone('evolucao'), 'Evoluir'),
       h('a', { class: 'btn pequeno', href: `#/p/${p.id}/prescricao` }, icone('prescricao'), 'Prescrever'),
-      h('a', { class: 'btn pequeno fantasma', href: `#/p/${p.id}/historico` }, 'Histórico'),
-      botao('Alta', { classe: 'pequeno fantasma perigo', onClick: () => darAlta(p) }),
-      botao('Copiar', {
-        icone: 'copiar',
-        classe: 'pequeno fantasma',
-        titulo: 'Copiar evolução + prescrição',
-        onClick: () => copiarTudo(p),
-      }),
+      menuMais(
+        [
+          botao('Histórico', { icone: 'historico', classe: 'pequeno', onClick: () => app.abrirPaciente(p.id, 'historico') }),
+          botao('Copiar evolução + prescrição', {
+            icone: 'copiar',
+            classe: 'pequeno',
+            onClick: () => copiarTudo(p),
+          }),
+          botao('Dar alta', { icone: 'sair', classe: 'pequeno perigo', onClick: () => darAlta(p) }),
+        ],
+        { rotulo: '', titulo: 'Histórico, copiar, alta' },
+      ),
     );
 
   return h('article', { class: classe, 'data-paciente': p.id }, corpo, acoesRapidas);
@@ -292,8 +296,7 @@ export function renderLista(alvo, filtro) {
   if (f === 'plantao' && lista.length) acoes.append(botao('Copiar lista do plantão', { icone: 'copiar', onClick: () => copiar(textoPlantao(lista)) }));
   if (f === 'todos') {
     acoes.append(
-      botao('Colar do Tasy', { icone: 'resumo', onClick: abrirImportacaoTasy, id: 'btn-colar-tasy' }),
-      botao('Novo paciente', { icone: 'mais', classe: 'vermelho', onClick: () => document.querySelector('.lateral .novo')?.click() }),
+      menuMais([botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: abrirImportacaoTasy, id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
     );
   }
 
@@ -361,7 +364,7 @@ export function renderLista(alvo, filtro) {
                 app.render();
               },
             }),
-            `Mostrar apenas pendentes de evolução ou prescrição ${app.rotuloHoje()}`,
+            `Só pendentes ${app.rotuloHoje()}`,
           ),
         )
       : null,

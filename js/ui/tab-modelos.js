@@ -3,7 +3,7 @@ import { adicionarHistorico } from '../core/store.js';
 import { contarPlaceholders, digital, fmtData, proximoPlaceholder, uid } from '../core/util.js';
 import { app } from './app.js';
 import { avisoAlergiaTexto } from './cabecalho.js';
-import { anexar, autoAltura, botao, campo, confirmar, copiar, h, imprimir, modal, toast } from './dom.js';
+import { menuMais, anexar, autoAltura, botao, campo, confirmar, copiar, h, imprimir, modal, toast } from './dom.js';
 
 function rascunhos(p) {
   if (!p.modelos || typeof p.modelos !== 'object') p.modelos = { atual: MODELOS[0].id, textos: {} };
@@ -123,7 +123,6 @@ export function renderModelos(alvo, p) {
     'section',
     { class: 'card' },
     h('h2', null, 'Modelos'),
-    h('p', { class: 'dica' }, 'Preenchidos com os dados do paciente e do local escolhido no topo.'),
     h(
       'div',
       { class: 'pilha', role: 'list' },
@@ -194,21 +193,10 @@ export function renderModelos(alvo, p) {
             ),
           ),
         )
-      : h('p', { class: 'dica' }, 'Salve aqui seus modelos prontos (prescrição, alta, atestados, termos). Eles entram no backup JSON.'),
+      : h('p', { class: 'dica' }, 'Seus textos prontos aparecem aqui.'),
   );
 
   const acoesModelo = [
-    botao('Próximo campo < >', { icone: 'proximo', classe: 'pequeno', onClick: proximo, titulo: 'Seleciona o próximo campo a completar' }),
-    botao('Preencher de novo', {
-      icone: 'repetir',
-      classe: 'pequeno',
-      onClick: () => {
-        esquecerEdicao(modelo.id);
-        app.salvar();
-        app.render();
-        toast('Modelo preenchido de novo com os dados atuais.');
-      },
-    }),
     botao('Copiar e salvar', {
       icone: 'copiar',
       classe: 'pequeno primario',
@@ -221,6 +209,20 @@ export function renderModelos(alvo, p) {
     }),
     botao('Copiar', { icone: 'copiar', classe: 'pequeno', onClick: () => copiar(texto.value, { aviso: `${modelo.titulo} copiado` }) }),
     botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir(modelo.titulo, texto.value) }),
+    botao('Próximo campo < >', { icone: 'proximo', classe: 'pequeno', onClick: proximo, titulo: 'Seleciona o próximo campo a completar' }),
+    botao('Preencher de novo', {
+      icone: 'repetir',
+      classe: 'pequeno',
+      onClick: () => {
+        esquecerEdicao(modelo.id);
+        app.salvar();
+        app.render();
+        toast('Modelo preenchido de novo com os dados atuais.');
+      },
+    }),
+
+
+
     botao('Imprimir receita + orientações', {
       icone: 'imprimir',
       classe: 'pequeno',
@@ -293,7 +295,7 @@ export function renderModelos(alvo, p) {
         'section',
         { class: 'card' },
         h('header', null, h('h2', null, modelo.titulo), contador),
-        h('div', { class: 'acoes', style: { marginBottom: '0.7rem' } }, acoesModelo),
+        h('div', { class: 'acoes', style: { marginBottom: '0.7rem' } }, acoesModelo.slice(0, 3), menuMais(acoesModelo.slice(3))),
         avisoAntigo,
         alergia.host,
         texto,
