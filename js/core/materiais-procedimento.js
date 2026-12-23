@@ -22,7 +22,7 @@ const MATERIAIS = {
     {
       grupo: 'Material',
       itens: [
-        'Luva cirúrgica 8: uma para o cirurgião e a sua',
+        'Luva cirúrgica 7,5',
         'Lâmina 23',
         'Seringa descartável 20 mL luer, sem agulha',
         'Lidocaína 2% sem vasoconstritor',
@@ -33,7 +33,7 @@ const MATERIAIS = {
       ],
     },
     {
-      grupo: 'Se o cirurgião orientar',
+      grupo: 'Se precisar',
       itens: ['Caneta de cautério e placa'],
     },
   ],
