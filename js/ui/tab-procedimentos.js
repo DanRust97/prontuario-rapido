@@ -1,5 +1,5 @@
 import { ASSINATURA } from '../core/config.js';
-import { materiaisDoProcedimento, textoPedidoMaterial } from '../core/materiais-procedimento.js';
+import { materiaisDoProcedimento, textoPedidoGrupo, textoPedidoMaterial } from '../core/materiais-procedimento.js';
 import { adicionarHistorico } from '../core/store.js';
 import { contarPlaceholders, fmtData, normalizar, proximoPlaceholder } from '../core/util.js';
 import { app } from './app.js';
@@ -284,7 +284,16 @@ function blocoPedido(proc, p) {
       h(
         'div',
         { class: 'pedido-grupo' },
-        g.grupo ? h('strong', null, g.grupo) : null,
+        h(
+          'div',
+          { class: 'pedido-grupo-topo' },
+          g.grupo ? h('strong', null, g.grupo) : h('strong', null, 'Material'),
+          botao('Copiar pedido', {
+            icone: 'copiar',
+            classe: 'pequeno',
+            onClick: () => copiar(textoPedidoGrupo(proc, g, p), { aviso: `${g.grupo || 'Material'} copiado` }),
+          }),
+        ),
         h(
           'ul',
           null,

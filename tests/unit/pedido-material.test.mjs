@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { materiaisDoProcedimento, textoPedidoMaterial } from '../../js/core/materiais-procedimento.js';
+import { materiaisDoProcedimento, textoPedidoGrupo, textoPedidoMaterial } from '../../js/core/materiais-procedimento.js';
 
 const proc = (id, titulo) => ({ id, titulo, materiais: materiaisDoProcedimento(id) });
 
@@ -28,4 +28,19 @@ test('pedido de material dos quatro procedimentos fica em texto simples, com os 
 test('procedimento sem lista de material não gera pedido', () => {
   assert.equal(materiaisDoProcedimento('p02'), null);
   assert.equal(textoPedidoMaterial(proc('p02', 'Toracocentese'), { avulso: true }), '');
+});
+
+test('cada grupo do pedido pode ser copiado sozinho', () => {
+  const p = proc('p08', 'Acesso venoso central');
+  const equipe = textoPedidoGrupo(p, p.materiais[0], { avulso: true });
+  assert.match(equipe, /^PEDIDO DE MATERIAL - ACESSO VENOSO CENTRAL/);
+  assert.match(equipe, /EQUIPE/);
+  assert.match(equipe, /Avental \/ capote/);
+  assert.doesNotMatch(equipe, /Kit cateter duplo lúmen 7F/);
+
+  const sistema = textoPedidoGrupo(p, p.materiais[1], { nome: 'Paciente Fictício', leito: '12' });
+  assert.match(sistema, /Paciente: Paciente Fictício - Leito 12/);
+  assert.match(sistema, /SISTEMA/);
+  assert.match(sistema, /Kit cateter duplo lúmen 7F/);
+  assert.doesNotMatch(sistema, /Avental \/ capote/);
 });

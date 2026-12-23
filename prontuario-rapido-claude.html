@@ -830,6 +830,17 @@ h3 {
 }
 .pedido-grupo {
   margin-top: 0.55rem;
+  padding: 0.5rem 0.6rem 0.4rem;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--superficie);
+}
+.pedido-grupo-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 .pedido-grupo strong {
   display: block;
@@ -9447,27 +9458,44 @@ function materiaisDoProcedimento(id) {
   return MATERIAIS[id] || null;
 }
 
+function cabecalhoPedido(proc, p) {
+  const out = [`PEDIDO DE MATERIAL - ${String(proc.titulo || '').toUpperCase()}`];
+  if (!p.avulso) out.push(`Paciente: ${p.nome || '<nome>'} - Leito ${p.leito || '<leito>'}`);
+  return out;
+}
+
+function linhasGrupo(grupo) {
+  const out = [];
+  if (grupo?.grupo) out.push(String(grupo.grupo).toUpperCase());
+  for (const item of grupo?.itens || []) out.push(`- ${item}`);
+  return out;
+}
+
+/** Texto de um grupo do pedido, pronto para copiar. Sem itens, devolve vazio. */
+function textoPedidoGrupo(proc, grupo, p = {}) {
+  if (!grupo?.itens?.length) return '';
+  return [...cabecalhoPedido(proc, p), '', ...linhasGrupo(grupo)].join('\n').trim();
+}
+
 /** Texto do pedido de material, pronto para copiar. Sem lista, devolve vazio. */
 function textoPedidoMaterial(proc, p = {}) {
   const grupos = Array.isArray(proc?.materiais) ? proc.materiais : materiaisDoProcedimento(proc?.id);
   if (!grupos?.length) return '';
-  const out = [`PEDIDO DE MATERIAL - ${String(proc.titulo || '').toUpperCase()}`];
-  if (!p.avulso) out.push(`Paciente: ${p.nome || '<nome>'} - Leito ${p.leito || '<leito>'}`);
+  const out = cabecalhoPedido(proc, p);
   out.push('');
   for (const g of grupos) {
-    if (g.grupo) out.push(String(g.grupo).toUpperCase());
-    for (const item of g.itens || []) out.push(`- ${item}`);
+    out.push(...linhasGrupo(g));
     out.push('');
   }
   return out.join('\n').trim();
 }
 
-__exp.materiaisDoProcedimento = materiaisDoProcedimento; __exp.textoPedidoMaterial = textoPedidoMaterial;
+__exp.materiaisDoProcedimento = materiaisDoProcedimento; __exp.textoPedidoGrupo = textoPedidoGrupo; __exp.textoPedidoMaterial = textoPedidoMaterial;
 });
 
 __def('js/ui/tab-procedimentos.js', (__exp, __req) => {
 const { ASSINATURA } = __req('js/core/config.js');
-const { materiaisDoProcedimento, textoPedidoMaterial } = __req('js/core/materiais-procedimento.js');
+const { materiaisDoProcedimento, textoPedidoGrupo, textoPedidoMaterial } = __req('js/core/materiais-procedimento.js');
 const { adicionarHistorico } = __req('js/core/store.js');
 const { contarPlaceholders, fmtData, normalizar, proximoPlaceholder } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
@@ -9752,7 +9780,16 @@ function blocoPedido(proc, p) {
       h(
         'div',
         { class: 'pedido-grupo' },
-        g.grupo ? h('strong', null, g.grupo) : null,
+        h(
+          'div',
+          { class: 'pedido-grupo-topo' },
+          g.grupo ? h('strong', null, g.grupo) : h('strong', null, 'Material'),
+          botao('Copiar pedido', {
+            icone: 'copiar',
+            classe: 'pequeno',
+            onClick: () => copiar(textoPedidoGrupo(proc, g, p), { aviso: `${g.grupo || 'Material'} copiado` }),
+          }),
+        ),
         h(
           'ul',
           null,

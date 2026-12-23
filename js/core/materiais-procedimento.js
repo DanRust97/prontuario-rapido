@@ -73,16 +73,33 @@ export function materiaisDoProcedimento(id) {
   return MATERIAIS[id] || null;
 }
 
+function cabecalhoPedido(proc, p) {
+  const out = [`PEDIDO DE MATERIAL - ${String(proc.titulo || '').toUpperCase()}`];
+  if (!p.avulso) out.push(`Paciente: ${p.nome || '<nome>'} - Leito ${p.leito || '<leito>'}`);
+  return out;
+}
+
+function linhasGrupo(grupo) {
+  const out = [];
+  if (grupo?.grupo) out.push(String(grupo.grupo).toUpperCase());
+  for (const item of grupo?.itens || []) out.push(`- ${item}`);
+  return out;
+}
+
+/** Texto de um grupo do pedido, pronto para copiar. Sem itens, devolve vazio. */
+export function textoPedidoGrupo(proc, grupo, p = {}) {
+  if (!grupo?.itens?.length) return '';
+  return [...cabecalhoPedido(proc, p), '', ...linhasGrupo(grupo)].join('\n').trim();
+}
+
 /** Texto do pedido de material, pronto para copiar. Sem lista, devolve vazio. */
 export function textoPedidoMaterial(proc, p = {}) {
   const grupos = Array.isArray(proc?.materiais) ? proc.materiais : materiaisDoProcedimento(proc?.id);
   if (!grupos?.length) return '';
-  const out = [`PEDIDO DE MATERIAL - ${String(proc.titulo || '').toUpperCase()}`];
-  if (!p.avulso) out.push(`Paciente: ${p.nome || '<nome>'} - Leito ${p.leito || '<leito>'}`);
+  const out = cabecalhoPedido(proc, p);
   out.push('');
   for (const g of grupos) {
-    if (g.grupo) out.push(String(g.grupo).toUpperCase());
-    for (const item of g.itens || []) out.push(`- ${item}`);
+    out.push(...linhasGrupo(g));
     out.push('');
   }
   return out.join('\n').trim();
