@@ -334,7 +334,7 @@ test('importarPacienteIA extrai cadastro, uso contínuo e resumo de fotos/prints
     { texto: '', imagens: [{ mimeType: 'image/jpeg', base64: 'YWJj' }] },
   );
   validarSchemaGemini(cGem[0].body.generationConfig.responseSchema);
-  assert.equal(rGem.cabecalho.nome, 'José Fictício');
+  assert.equal(rGem.cabecalho.nome, undefined, 'nome não vem da foto: o médico digita');
   assert.equal(rGem.cabecalho.sexo, 'M');
   assert.equal(rGem.cabecalho.creatinina, undefined, 'creatinina de foto pode ser antiga: não entra no cadastro com a data de hoje');
   assert.ok(rGem.secoes.exames.includes('Creatinina 1,1'));

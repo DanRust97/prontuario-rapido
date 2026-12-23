@@ -2293,3 +2293,29 @@ dialog.modal footer {
 .teste-ia-status.erro {
   color: var(--vermelho);
 }
+
+/* Tarja sobre o nome antes de mandar a foto para a IA */
+.tarja-moldura {
+  display: flex;
+  justify-content: center;
+}
+.tarja-tela {
+  max-width: 100%;
+  max-height: 44vh;
+  max-height: 44dvh;
+  border: 1px solid var(--borda-forte);
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tarja-aviso {
+  /* Espaço fixo: a foto não pode sair do lugar debaixo do dedo quando o aviso aparece ou some. */
+  min-height: 5.6em;
+  margin: 0;
+}
+.tarja-aviso.erro {
+  color: var(--vermelho);
+  font-weight: 600;
+}

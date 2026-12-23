@@ -1270,6 +1270,8 @@ async function principal() {
       dt.items.add(new File([blob], 'f.png', { type: 'image/png' }));
       $('#foto-evolucao').files = dt.files;
       $('#foto-evolucao').dispatchEvent(new Event('change'));
+      for (let i = 0; i < 50 && !$('#tarja-sem-nome'); i += 1) await pausa(50);
+      $('#tarja-sem-nome').click();
       const r2 = await pedido();
       await vai(`#/p/${alfa}/prescricao`);
       await vai(`#/p/${alfa}/evolucao`);
@@ -1344,11 +1346,27 @@ async function principal() {
         const tela = document.createElement('canvas');
         tela.width = 300;
         tela.height = 200;
+        const cx = tela.getContext('2d');
+        cx.fillStyle = '#ff0000';
+        cx.fillRect(0, 0, 300, 200);
         const png = await new Promise((r) => tela.toBlob(r, 'image/png'));
         const dt = new DataTransfer();
         dt.items.add(new File([png], 'print.png', { type: 'image/png' }));
         inp.files = dt.files;
         inp.dispatchEvent(new Event('change'));
+        // Sem tarja a foto não passa; com o traço, a faixa preta fica pintada na imagem.
+        const lona = await ate(() => $('#tarja-tela'));
+        const dlgTarja = lona.closest('dialog');
+        botaoComTexto('Usar com a tarja', dlgTarja).click();
+        const barrou = dlgTarja.open && dlgTarja.querySelector('.tarja-aviso').textContent.includes('primeiro');
+        const q = lona.getBoundingClientRect();
+        const dedo = (tipo, fx, fy) => lona.dispatchEvent(new PointerEvent(tipo, { pointerId: 1, isPrimary: true, bubbles: true, clientX: q.left + q.width * fx, clientY: q.top + q.height * fy }));
+        dedo('pointerdown', 0.2, 0.2);
+        dedo('pointermove', 0.8, 0.2);
+        dedo('pointerup', 0.8, 0.2);
+        const parada = lona.getBoundingClientRect().top === q.top;
+        botaoComTexto('Usar com a tarja', dlgTarja).click();
+        await ate(() => $('#importar-tasy-previa .foto-mini'));
         const extrair = () => botaoComTexto('Extrair e revisar', inp.closest('dialog')).click();
         extrair();
         const erro = await ate(() => inp.closest('dialog').querySelector('[role="alert"]'));
@@ -1358,17 +1376,24 @@ async function principal() {
         extrair();
         const nome = await ate(() => $('dialog[open] [name="nome"]'));
         const lido = nome?.value;
+        digitar(nome, 'Foto Teste (fictício)');
         botaoComTexto('Criar paciente', nome.closest('dialog')).click();
         const salvo = await ate(() => JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes.find((p) => p.nome === 'Foto Teste (fictício)'));
         const imagem = pedidos.at(-1).contents[0].parts.find((x) => x.inlineData)?.inlineData;
-        return { falhou, lido, leito: salvo?.leito, alergias: salvo?.alergias, creatinina: salvo?.creatinina, exameNoResumo: Boolean(salvo?.resumo?.organizado.includes('Creatinina 1,9')), imagem: imagem?.mimeType === 'image/jpeg' && imagem.data.length > 100 };
+        const enviada = new Image();
+        enviada.src = `data:image/jpeg;base64,${imagem.data}`;
+        await enviada.decode();
+        cx.drawImage(enviada, 0, 0);
+        const cor = (x, y) => [...cx.getImageData(x, y, 1, 1).data].slice(0, 3);
+        const tarja = barrou && parada && cor(150, 40).every((v) => v < 40) && cor(150, 150)[0] > 200;
+        return { falhou, tarja, medidas: { barrou, parada, faixa: cor(150, 40), fora: cor(150, 150), tamanho: [enviada.width, enviada.height] }, lido, leito: salvo?.leito, alergias: salvo?.alergias, creatinina: salvo?.creatinina, exameNoResumo: Boolean(salvo?.resumo?.organizado.includes('Creatinina 1,9')), imagem: imagem?.mimeType === 'image/jpeg' && imagem.data.length > 100 };
       } finally {
         window.fetch = original;
       }
     });
     verificar(
-      'foto na tela inicial vira paciente depois da revisão; se a IA falha, avisa e mantém a foto',
-      porFoto.falhou && porFoto.lido === 'Foto Teste (fictício)' && porFoto.leito === '412' && porFoto.alergias === 'Dipirona' && !porFoto.creatinina && porFoto.exameNoResumo && porFoto.imagem,
+      'foto vai com a tarja sobre o nome e vira paciente depois da revisão; se a IA falha, avisa e mantém a foto',
+      porFoto.falhou && porFoto.tarja && porFoto.lido === '' && porFoto.leito === '412' && porFoto.alergias === 'Dipirona' && !porFoto.creatinina && porFoto.exameNoResumo && porFoto.imagem,
       JSON.stringify(porFoto),
     );
 

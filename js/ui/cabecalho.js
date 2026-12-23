@@ -17,6 +17,7 @@ import {
 } from '../core/store.js';
 import { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid, validaISO } from '../core/util.js';
 import { app } from './app.js';
+import { tarjarFotos } from './tarja.js';
 import { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, ocupado, toast } from './dom.js';
 
 const CAMPOS = [
@@ -148,12 +149,14 @@ export async function abrirImportacaoTasy({ focoFoto = false } = {}) {
     );
   };
 
-  const adicionarArquivos = (lista) => {
+  const adicionarArquivos = async (lista) => {
     const novos = [...(lista || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
     if (!novos.length) return;
-    for (const file of novos) fotos.push({ file, url: URL.createObjectURL(file) });
     mostrarErro('');
-    desenharFotos();
+    await tarjarFotos(novos, (file) => {
+      fotos.push({ file, url: URL.createObjectURL(file) });
+      desenharFotos();
+    });
   };
 
   const inpCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'importar-tasy-camera' });
@@ -175,14 +178,13 @@ export async function abrirImportacaoTasy({ focoFoto = false } = {}) {
     e.preventDefault();
     const base = fotos.length;
     adicionarArquivos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
-    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
   });
 
   const avisoIA = h('div');
   const atualizarAvisoIA = () => {
     if (iaConfigurada(app.config)) {
       avisoIA.replaceChildren(
-        h('p', { class: 'dica', style: { margin: 0 } }, 'IA pronta para ler fotos, prints da tela do Tasy e texto. A foto vai inteira para a IA: se o nome aparecer nela, vai junto. Confira todos os campos antes de criar o paciente.'),
+        h('p', { class: 'dica', style: { margin: 0 } }, 'IA pronta para ler fotos, prints da tela do Tasy e texto. Antes do envio você cobre o nome na foto e depois digita o nome no cadastro. Confira todos os campos antes de criar o paciente.'),
       );
       return;
     }

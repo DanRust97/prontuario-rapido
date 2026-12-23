@@ -896,7 +896,7 @@ async function abrirConfiguracoes({ abrirIA = false } = {}) {
     { class: 'cfg-secao', open: abrirIA ? true : null },
     h('summary', null, h('span', { class: 'cfg-titulo' }, 'IA (opcional)'), statusIA),
     claude.dentro
-      ? h('p', { class: 'dica' }, claude.sample ? 'Ligada pelo próprio Claude, sem chave. O nome do paciente não é enviado no texto; foto vai como foi tirada.' : 'A IA do Claude não está disponível aqui. Use os botões "sem IA".')
+      ? h('p', { class: 'dica' }, claude.sample ? 'Ligada pelo próprio Claude, sem chave. O nome do paciente não é enviado no texto; na foto, você cobre o nome antes do envio.' : 'A IA do Claude não está disponível aqui. Use os botões "sem IA".')
       : [
           h(
             'p',

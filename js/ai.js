@@ -342,41 +342,40 @@ function desenharJPEG(fonte, largura, altura, maxLado, qualidade = 0.88) {
   return base64;
 }
 
-/** Reduz a foto/print (celular costuma mandar 4000 px) e devolve bloco JPEG neutro para Gemini ou OpenAI. */
-export async function imagemParaBloco(arquivo, maxLado = 2048) {
-  let fonte = null;
-  let largura = 0;
-  let altura = 0;
-  let fechar = null;
+/** Abre foto ou print. Quem chama usa fechar() quando terminar. */
+export async function abrirImagem(arquivo) {
+  let img = null;
   try {
     if (typeof createImageBitmap === 'function') {
-      try {
-        const bitmap = await createImageBitmap(arquivo);
-        fonte = bitmap;
-        largura = bitmap.width;
-        altura = bitmap.height;
-        fechar = () => bitmap.close?.();
-      } catch {
-        // iOS Safari / alguns prints/HEIC podem falhar em createImageBitmap: tenta via <img>.
-      }
+      const bitmap = await createImageBitmap(arquivo);
+      img = { fonte: bitmap, largura: bitmap.width, altura: bitmap.height, fechar: () => bitmap.close?.() };
     }
-    if (!fonte) {
-      const img = await carregarImagemHTML(arquivo);
-      fonte = img;
-      largura = img.naturalWidth || img.width;
-      altura = img.naturalHeight || img.height;
-    }
-    if (!largura || !altura) throw new ErroIA('imagem', 'A imagem parece vazia ou corrompida.');
-    let base64 = desenharJPEG(fonte, largura, altura, maxLado, 0.88);
+  } catch {
+    // iOS Safari / alguns prints/HEIC podem falhar em createImageBitmap: tenta via <img>.
+  }
+  if (!img) {
+    const el = await carregarImagemHTML(arquivo);
+    img = { fonte: el, largura: el.naturalWidth || el.width, altura: el.naturalHeight || el.height, fechar: () => {} };
+  }
+  if (!img.largura || !img.altura) throw new ErroIA('imagem', 'A imagem parece vazia ou corrompida.');
+  return img;
+}
+
+/** Reduz a foto/print (celular costuma mandar 4000 px) e devolve bloco JPEG neutro para Gemini ou OpenAI. */
+export async function imagemParaBloco(arquivo, maxLado = 2048) {
+  let img = null;
+  try {
+    img = await abrirImagem(arquivo);
+    let base64 = desenharJPEG(img.fonte, img.largura, img.altura, maxLado, 0.88);
     // Safari iOS pode devolver "data:," se o canvas estourar memória: tenta uma vez menor.
-    if (!base64) base64 = desenharJPEG(fonte, largura, altura, Math.min(1280, maxLado), 0.82);
+    if (!base64) base64 = desenharJPEG(img.fonte, img.largura, img.altura, Math.min(1280, maxLado), 0.82);
     if (!base64) throw new ErroIA('imagem', 'Não consegui converter esta imagem. Tente um print menor ou outra foto.');
     return { mimeType: 'image/jpeg', base64 };
   } catch (e) {
     if (e instanceof ErroIA) throw e;
     throw new ErroIA('imagem', 'Não consegui ler esta imagem. Tente um print em PNG/JPG ou outra foto.');
   } finally {
-    fechar?.();
+    img?.fechar();
   }
 }
 
@@ -456,6 +455,7 @@ export async function organizarResumo(config, { texto, imagens = [], p = null })
       SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; '),
       'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
       'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material (FALTANDO NO PRONTUÁRIO).',
+      'Tarja preta na imagem cobre o nome do paciente de propósito: não tente adivinhar o nome nem o cite em faltando.',
       'Em cabecalho, preencha só o que estiver escrito: sexo como M ou F, peso só o número em kg, dataCirurgia como AAAA-MM-DD, alergias separadas por vírgula. Use "" para o que não estiver no material.',
       '',
       'MATERIAL:',
@@ -491,6 +491,7 @@ export async function importarPacienteIA(config, { texto = '', imagens = [] }) {
       'Organize em secoes (itens curtos): ' + SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; ') + '.',
       'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
       'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material.',
+      'Tarja preta na imagem cobre o nome do paciente de propósito: não tente adivinhar o nome nem o cite em faltando.',
       'Em cabecalho, preencha APENAS o que estiver escrito no material (nunca invente): nome, leito, idade (só número), sexo (M ou F), peso (só número em kg), dataInternacao (AAAA-MM-DD), diagnostico, cirurgia, dataCirurgia (AAAA-MM-DD), alergias (separadas por vírgula, ou "Nega" se escrito), comorbidades. Use "" para o que não estiver escrito.',
       'Em usoContinuo, liste apenas medicações de uso contínuo domiciliar citadas no material (não inclua medicações da internação). Se não houver, devolva [].',
       '',
@@ -505,7 +506,9 @@ export async function importarPacienteIA(config, { texto = '', imagens = [] }) {
     const val = paraTasy(r.cabecalho?.[id] || '').trim();
     if (val) cab[id] = val;
   }
-  if (nomeNoTexto || cab.nome === '<nome>') cab.nome = nomeNoTexto;
+  // O nome vai coberto na foto e é digitado pelo médico: só vale o do texto colado, lido aqui no aparelho.
+  delete cab.nome;
+  if (nomeNoTexto) cab.nome = nomeNoTexto;
   if (cab.sexo) {
     const sx = cab.sexo.trim().toUpperCase();
     cab.sexo = sx.startsWith('F') ? 'F' : sx.startsWith('M') ? 'M' : '';

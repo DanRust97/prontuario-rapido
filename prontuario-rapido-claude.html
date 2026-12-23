@@ -2309,6 +2309,32 @@ dialog.modal footer {
   color: var(--vermelho);
 }
 
+/* Tarja sobre o nome antes de mandar a foto para a IA */
+.tarja-moldura {
+  display: flex;
+  justify-content: center;
+}
+.tarja-tela {
+  max-width: 100%;
+  max-height: 44vh;
+  max-height: 44dvh;
+  border: 1px solid var(--borda-forte);
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tarja-aviso {
+  /* Espaço fixo: a foto não pode sair do lugar debaixo do dedo quando o aviso aparece ou some. */
+  min-height: 5.6em;
+  margin: 0;
+}
+.tarja-aviso.erro {
+  color: var(--vermelho);
+  font-weight: 600;
+}
+
 </style>
     <script>
       // Aplica tema e zoom salvos antes da primeira pintura (evita piscar).
@@ -5200,41 +5226,40 @@ function desenharJPEG(fonte, largura, altura, maxLado, qualidade = 0.88) {
   return base64;
 }
 
-/** Reduz a foto/print (celular costuma mandar 4000 px) e devolve bloco JPEG neutro para Gemini ou OpenAI. */
-async function imagemParaBloco(arquivo, maxLado = 2048) {
-  let fonte = null;
-  let largura = 0;
-  let altura = 0;
-  let fechar = null;
+/** Abre foto ou print. Quem chama usa fechar() quando terminar. */
+async function abrirImagem(arquivo) {
+  let img = null;
   try {
     if (typeof createImageBitmap === 'function') {
-      try {
-        const bitmap = await createImageBitmap(arquivo);
-        fonte = bitmap;
-        largura = bitmap.width;
-        altura = bitmap.height;
-        fechar = () => bitmap.close?.();
-      } catch {
-        // iOS Safari / alguns prints/HEIC podem falhar em createImageBitmap: tenta via <img>.
-      }
+      const bitmap = await createImageBitmap(arquivo);
+      img = { fonte: bitmap, largura: bitmap.width, altura: bitmap.height, fechar: () => bitmap.close?.() };
     }
-    if (!fonte) {
-      const img = await carregarImagemHTML(arquivo);
-      fonte = img;
-      largura = img.naturalWidth || img.width;
-      altura = img.naturalHeight || img.height;
-    }
-    if (!largura || !altura) throw new ErroIA('imagem', 'A imagem parece vazia ou corrompida.');
-    let base64 = desenharJPEG(fonte, largura, altura, maxLado, 0.88);
+  } catch {
+    // iOS Safari / alguns prints/HEIC podem falhar em createImageBitmap: tenta via <img>.
+  }
+  if (!img) {
+    const el = await carregarImagemHTML(arquivo);
+    img = { fonte: el, largura: el.naturalWidth || el.width, altura: el.naturalHeight || el.height, fechar: () => {} };
+  }
+  if (!img.largura || !img.altura) throw new ErroIA('imagem', 'A imagem parece vazia ou corrompida.');
+  return img;
+}
+
+/** Reduz a foto/print (celular costuma mandar 4000 px) e devolve bloco JPEG neutro para Gemini ou OpenAI. */
+async function imagemParaBloco(arquivo, maxLado = 2048) {
+  let img = null;
+  try {
+    img = await abrirImagem(arquivo);
+    let base64 = desenharJPEG(img.fonte, img.largura, img.altura, maxLado, 0.88);
     // Safari iOS pode devolver "data:," se o canvas estourar memória: tenta uma vez menor.
-    if (!base64) base64 = desenharJPEG(fonte, largura, altura, Math.min(1280, maxLado), 0.82);
+    if (!base64) base64 = desenharJPEG(img.fonte, img.largura, img.altura, Math.min(1280, maxLado), 0.82);
     if (!base64) throw new ErroIA('imagem', 'Não consegui converter esta imagem. Tente um print menor ou outra foto.');
     return { mimeType: 'image/jpeg', base64 };
   } catch (e) {
     if (e instanceof ErroIA) throw e;
     throw new ErroIA('imagem', 'Não consegui ler esta imagem. Tente um print em PNG/JPG ou outra foto.');
   } finally {
-    fechar?.();
+    img?.fechar();
   }
 }
 
@@ -5314,6 +5339,7 @@ async function organizarResumo(config, { texto, imagens = [], p = null }) {
       SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; '),
       'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
       'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material (FALTANDO NO PRONTUÁRIO).',
+      'Tarja preta na imagem cobre o nome do paciente de propósito: não tente adivinhar o nome nem o cite em faltando.',
       'Em cabecalho, preencha só o que estiver escrito: sexo como M ou F, peso só o número em kg, dataCirurgia como AAAA-MM-DD, alergias separadas por vírgula. Use "" para o que não estiver no material.',
       '',
       'MATERIAL:',
@@ -5349,6 +5375,7 @@ async function importarPacienteIA(config, { texto = '', imagens = [] }) {
       'Organize em secoes (itens curtos): ' + SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; ') + '.',
       'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
       'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material.',
+      'Tarja preta na imagem cobre o nome do paciente de propósito: não tente adivinhar o nome nem o cite em faltando.',
       'Em cabecalho, preencha APENAS o que estiver escrito no material (nunca invente): nome, leito, idade (só número), sexo (M ou F), peso (só número em kg), dataInternacao (AAAA-MM-DD), diagnostico, cirurgia, dataCirurgia (AAAA-MM-DD), alergias (separadas por vírgula, ou "Nega" se escrito), comorbidades. Use "" para o que não estiver escrito.',
       'Em usoContinuo, liste apenas medicações de uso contínuo domiciliar citadas no material (não inclua medicações da internação). Se não houver, devolva [].',
       '',
@@ -5363,7 +5390,9 @@ async function importarPacienteIA(config, { texto = '', imagens = [] }) {
     const val = paraTasy(r.cabecalho?.[id] || '').trim();
     if (val) cab[id] = val;
   }
-  if (nomeNoTexto || cab.nome === '<nome>') cab.nome = nomeNoTexto;
+  // O nome vai coberto na foto e é digitado pelo médico: só vale o do texto colado, lido aqui no aparelho.
+  delete cab.nome;
+  if (nomeNoTexto) cab.nome = nomeNoTexto;
   if (cab.sexo) {
     const sx = cab.sexo.trim().toUpperCase();
     cab.sexo = sx.startsWith('F') ? 'F' : sx.startsWith('M') ? 'M' : '';
@@ -5488,7 +5517,7 @@ async function melhorarEncaminhamento(config, p, enc, hoje) {
   return { motivo: paraTasy(r.motivo), exames: paraTasy(r.exames), pedido: paraTasy(r.pedido) };
 }
 
-__exp.provedorIA = provedorIA; __exp.chaveAtiva = chaveAtiva; __exp.iaConfigurada = iaConfigurada; __exp.imagemParaBloco = imagemParaBloco; __exp.testarIA = testarIA; __exp.semNome = semNome; __exp.organizarResumo = organizarResumo; __exp.importarPacienteIA = importarPacienteIA; __exp.transcreverEvolucao = transcreverEvolucao; __exp.checarEvolucao = checarEvolucao; __exp.revisarPrescricaoIA = revisarPrescricaoIA; __exp.melhorarEncaminhamento = melhorarEncaminhamento; __exp.ErroIA = ErroIA;
+__exp.provedorIA = provedorIA; __exp.chaveAtiva = chaveAtiva; __exp.iaConfigurada = iaConfigurada; __exp.abrirImagem = abrirImagem; __exp.imagemParaBloco = imagemParaBloco; __exp.testarIA = testarIA; __exp.semNome = semNome; __exp.organizarResumo = organizarResumo; __exp.importarPacienteIA = importarPacienteIA; __exp.transcreverEvolucao = transcreverEvolucao; __exp.checarEvolucao = checarEvolucao; __exp.revisarPrescricaoIA = revisarPrescricaoIA; __exp.melhorarEncaminhamento = melhorarEncaminhamento; __exp.ErroIA = ErroIA;
 });
 
 __def('js/core/juntar.js', (__exp, __req) => {
@@ -7325,6 +7354,157 @@ document.addEventListener('click', (e) => {
 __exp.h = h; __exp.anexar = anexar; __exp.icone = icone; __exp.botao = botao; __exp.campo = campo; __exp.escolhas = escolhas; __exp.limpar = limpar; __exp.debounce = debounce; __exp.toast = toast; __exp.copiar = copiar; __exp.modal = modal; __exp.confirmar = confirmar; __exp.salvarNoClaude = salvarNoClaude; __exp.imprimir = imprimir; __exp.autoAltura = autoAltura; __exp.ocupado = ocupado; __exp.menuMais = menuMais;
 });
 
+__def('js/ui/tarja.js', (__exp, __req) => {
+const { ErroIA, abrirImagem } = __req('js/ai.js');
+const { botao, h, modal, toast } = __req('js/ui/dom.js');
+
+/** Mesmo tamanho que vai para a IA: a tarja é pintada na imagem final. */
+const MAX_LADO = 2048;
+/** Meia altura mínima da tarja, em pixels da tela: um risco fino do dedo já cobre a linha do nome. */
+const MARGEM = 9;
+
+/**
+ * Mostra a foto para o médico passar o dedo sobre o nome. Devolve um arquivo novo, com a tarja pintada
+ * por cima (a foto original nunca segue adiante), ou null se desistir ou se a imagem não abrir.
+ */
+async function tarjarFoto(arquivo, { titulo = 'Cubra o nome do paciente' } = {}) {
+  let img;
+  try {
+    img = await abrirImagem(arquivo);
+  } catch (e) {
+    toast(e instanceof ErroIA ? e.message : 'Não consegui abrir esta imagem.', 'erro', 6000);
+    return null;
+  }
+  const escala = Math.min(1, MAX_LADO / Math.max(img.largura, img.altura));
+  const tela = h('canvas', { class: 'tarja-tela', id: 'tarja-tela', role: 'img', 'aria-label': 'Foto: passe o dedo sobre o nome do paciente' });
+  tela.width = Math.max(1, Math.round(img.largura * escala));
+  tela.height = Math.max(1, Math.round(img.altura * escala));
+  const ctx = tela.getContext('2d');
+
+  const tarjas = [];
+  let atual = null;
+  let semNomeNaFoto = false;
+  let dlgRef = null;
+  const aviso = h('p', { class: 'dica tarja-aviso', 'aria-live': 'polite' });
+  const avisar = (falta) => {
+    aviso.classList.toggle('erro', falta);
+    aviso.textContent = falta
+      ? 'Passe o dedo sobre o nome primeiro. Se ele não está na foto, toque em "O nome não aparece".'
+      : 'Passe o dedo sobre o nome (e outros dados que identifiquem). A foto só vai para a IA com a tarja preta.';
+  };
+  avisar(false);
+  const desfazer = botao('Desfazer tarja', { icone: 'restaurar', classe: 'pequeno', id: 'tarja-desfazer', onClick: () => (tarjas.pop(), desenhar()) });
+
+  const desenhar = () => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, tela.width, tela.height);
+    ctx.drawImage(img.fonte, 0, 0, tela.width, tela.height);
+    ctx.fillStyle = '#000000';
+    for (const t of atual ? [...tarjas, atual] : tarjas) ctx.fillRect(t.x1, t.y1, t.x2 - t.x1, t.y2 - t.y1);
+    desfazer.disabled = !tarjas.length;
+  };
+
+  const estender = (e) => {
+    const r = tela.getBoundingClientRect();
+    const fx = tela.width / r.width;
+    const fy = tela.height / r.height;
+    const x = (e.clientX - r.left) * fx;
+    const y = (e.clientY - r.top) * fy;
+    atual ??= { id: e.pointerId, x1: x, y1: y, x2: x, y2: y };
+    atual.x1 = Math.min(atual.x1, x - MARGEM * fx);
+    atual.y1 = Math.min(atual.y1, y - MARGEM * fy);
+    atual.x2 = Math.max(atual.x2, x + MARGEM * fx);
+    atual.y2 = Math.max(atual.y2, y + MARGEM * fy);
+    desenhar();
+  };
+  tela.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button) return;
+    e.preventDefault();
+    try {
+      tela.setPointerCapture(e.pointerId);
+    } catch {
+      // Sem captura o traço só termina na borda da foto.
+    }
+    estender(e);
+  });
+  tela.addEventListener('pointermove', (e) => atual?.id === e.pointerId && estender(e));
+  tela.addEventListener('pointerup', (e) => {
+    if (atual?.id !== e.pointerId) return;
+    tarjas.push(atual);
+    atual = null;
+    avisar(false);
+    desenhar();
+  });
+  // Dois dedos (ampliar a foto) cancelam o traço.
+  tela.addEventListener('pointercancel', () => {
+    atual = null;
+    desenhar();
+  });
+  desenhar();
+
+  const ok = await modal({
+    titulo,
+    corpo: h(
+      'div',
+      { class: 'pilha' },
+      aviso,
+      h('div', { class: 'tarja-moldura' }, tela),
+      h(
+        'div',
+        { class: 'acoes' },
+        desfazer,
+        botao('O nome não aparece', {
+          classe: 'pequeno',
+          id: 'tarja-sem-nome',
+          onClick: () => {
+            semNomeNaFoto = true;
+            dlgRef?.close();
+          },
+        }),
+      ),
+    ),
+    acoes: [
+      { rotulo: 'Cancelar foto', valor: false },
+      {
+        rotulo: 'Usar com a tarja',
+        valor: true,
+        classe: 'primario',
+        submit: true,
+        validar: () => {
+          if (tarjas.length) return true;
+          avisar(true);
+          return false;
+        },
+      },
+    ],
+    aoAbrir: (d) => {
+      dlgRef = d;
+    },
+  });
+  atual = null;
+  desenhar();
+  img.fechar();
+  if (!ok && !semNomeNaFoto) return null;
+  const blob = await new Promise((r) => tela.toBlob(r, 'image/jpeg', 0.92));
+  if (!blob) {
+    toast('Não consegui preparar a foto com a tarja. Tente um print menor.', 'erro', 6000);
+    return null;
+  }
+  return new File([blob], 'foto.jpg', { type: 'image/jpeg' });
+}
+
+/** Uma foto de cada vez; as canceladas ficam de fora. */
+async function tarjarFotos(arquivos, aoPronta) {
+  const n = arquivos.length;
+  for (const [i, f] of arquivos.entries()) {
+    const pronta = await tarjarFoto(f, { titulo: n > 1 ? `Cubra o nome (foto ${i + 1} de ${n})` : undefined });
+    if (pronta) aoPronta(pronta);
+  }
+}
+
+__exp.tarjarFoto = tarjarFoto; __exp.tarjarFotos = tarjarFotos;
+});
+
 __def('js/ui/cabecalho.js', (__exp, __req) => {
 const { ErroIA, iaConfigurada, imagemParaBloco, importarPacienteIA } = __req('js/ai.js');
 const { linhasMudanca, mudancasPara, novaInternacao, rotuloDia, textoDoDia } = __req('js/core/dias.js');
@@ -7335,6 +7515,7 @@ const { importarTextoTasy, textoResumo } = __req('js/core/resumo.js');
 const { adicionarHistorico, alertasClinicos, diasInternacao, evoluidoHoje, moverParaLixeira, novoPaciente, prescritoHoje, restaurarDaLixeira, ultimoDoTipo } = __req('js/core/store.js');
 const { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid, validaISO } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
+const { tarjarFotos } = __req('js/ui/tarja.js');
 const { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, ocupado, toast } = __req('js/ui/dom.js');
 
 const CAMPOS = [
@@ -7466,12 +7647,14 @@ async function abrirImportacaoTasy({ focoFoto = false } = {}) {
     );
   };
 
-  const adicionarArquivos = (lista) => {
+  const adicionarArquivos = async (lista) => {
     const novos = [...(lista || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
     if (!novos.length) return;
-    for (const file of novos) fotos.push({ file, url: URL.createObjectURL(file) });
     mostrarErro('');
-    desenharFotos();
+    await tarjarFotos(novos, (file) => {
+      fotos.push({ file, url: URL.createObjectURL(file) });
+      desenharFotos();
+    });
   };
 
   const inpCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'importar-tasy-camera' });
@@ -7493,14 +7676,13 @@ async function abrirImportacaoTasy({ focoFoto = false } = {}) {
     e.preventDefault();
     const base = fotos.length;
     adicionarArquivos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
-    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
   });
 
   const avisoIA = h('div');
   const atualizarAvisoIA = () => {
     if (iaConfigurada(app.config)) {
       avisoIA.replaceChildren(
-        h('p', { class: 'dica', style: { margin: 0 } }, 'IA pronta para ler fotos, prints da tela do Tasy e texto. A foto vai inteira para a IA: se o nome aparecer nela, vai junto. Confira todos os campos antes de criar o paciente.'),
+        h('p', { class: 'dica', style: { margin: 0 } }, 'IA pronta para ler fotos, prints da tela do Tasy e texto. Antes do envio você cobre o nome na foto e depois digita o nome no cadastro. Confira todos os campos antes de criar o paciente.'),
       );
       return;
     }
@@ -9162,6 +9344,7 @@ const { CAMPOS_EVOLUCAO, CONDUTAS_ALTA, PROCEDIMENTOS_EVOLUCAO, UTI_OPCOES, acer
 const { historicoDe, proximoPacienteVisita, salvarDiario, ultimoDoTipo } = __req('js/core/store.js');
 const { fmtData } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
+const { tarjarFoto } = __req('js/ui/tarja.js');
 const { menuMais, anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } = __req('js/ui/dom.js');
 const { botaoDitado } = __req('js/ui/voz.js');
 
@@ -9508,7 +9691,8 @@ function renderEvolucao(alvo, p) {
   const arquivo = h('input', { type: 'file', accept: 'image/*', class: 'ocultar', id: 'foto-evolucao' });
   const btnCamera = botao('Tirar foto', { icone: 'camera', classe: 'pequeno', onClick: () => arquivoCamera.click() });
   const btnFoto = botao('Enviar print / foto', { icone: 'subir', classe: 'pequeno', onClick: () => arquivo.click() });
-  const processarFoto = async (f, btnAtivo) => {
+  const processarFoto = async (original, btnAtivo) => {
+    const f = original && (await tarjarFoto(original));
     if (!f) return;
     const url = URL.createObjectURL(f);
     const blocoPrevia = [h('img', { src: url, alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } })];
@@ -9576,7 +9760,7 @@ function renderEvolucao(alvo, p) {
   const cardFoto = h(
     'section',
     { class: 'card' },
-    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnCamera, btnFoto, arquivoCamera, arquivo),
+    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Você cobre o nome na foto antes do envio. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnCamera, btnFoto, arquivoCamera, arquivo),
     previa,
   );
 
@@ -11301,6 +11485,7 @@ const { ErroIA, iaConfigurada, imagemParaBloco, organizarResumo } = __req('js/ai
 const { organizarLocal, propostasCabecalho, textoResumo } = __req('js/core/resumo.js');
 const { fmtData, validaISO } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
+const { tarjarFotos } = __req('js/ui/tarja.js');
 const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
 const { menuMais, anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } = __req('js/ui/dom.js');
 
@@ -11383,11 +11568,13 @@ function renderResumo(alvo, p) {
     );
     atualizarAvisoFotoIA();
   };
-  const adicionarFotos = (arquivos) => {
+  const adicionarFotos = async (arquivos) => {
     const novos = [...(arquivos || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
     if (!novos.length) return;
-    for (const file of novos) sessao.fotos.push({ file, url: URL.createObjectURL(file) });
-    desenharFotos();
+    await tarjarFotos(novos, (file) => {
+      sessao.fotos.push({ file, url: URL.createObjectURL(file) });
+      desenharFotos();
+    });
   };
   const arquivoCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'resumo-camera' });
   arquivoCamera.addEventListener('change', () => {
@@ -11410,7 +11597,6 @@ function renderResumo(alvo, p) {
     e.preventDefault();
     const base = sessao.fotos.length;
     adicionarFotos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
-    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
   });
 
   const propostasHost = h('div');
@@ -12568,7 +12754,7 @@ async function abrirConfiguracoes({ abrirIA = false } = {}) {
     { class: 'cfg-secao', open: abrirIA ? true : null },
     h('summary', null, h('span', { class: 'cfg-titulo' }, 'IA (opcional)'), statusIA),
     claude.dentro
-      ? h('p', { class: 'dica' }, claude.sample ? 'Ligada pelo próprio Claude, sem chave. O nome do paciente não é enviado no texto; foto vai como foi tirada.' : 'A IA do Claude não está disponível aqui. Use os botões "sem IA".')
+      ? h('p', { class: 'dica' }, claude.sample ? 'Ligada pelo próprio Claude, sem chave. O nome do paciente não é enviado no texto; na foto, você cobre o nome antes do envio.' : 'A IA do Claude não está disponível aqui. Use os botões "sem IA".')
       : [
           h(
             'p',

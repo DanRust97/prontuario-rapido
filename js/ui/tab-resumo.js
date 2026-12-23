@@ -2,6 +2,7 @@ import { ErroIA, iaConfigurada, imagemParaBloco, organizarResumo } from '../ai.j
 import { organizarLocal, propostasCabecalho, textoResumo } from '../core/resumo.js';
 import { fmtData, validaISO } from '../core/util.js';
 import { app } from './app.js';
+import { tarjarFotos } from './tarja.js';
 import { abrirEdicaoPaciente } from './cabecalho.js';
 import { menuMais, anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } from './dom.js';
 
@@ -84,11 +85,13 @@ export function renderResumo(alvo, p) {
     );
     atualizarAvisoFotoIA();
   };
-  const adicionarFotos = (arquivos) => {
+  const adicionarFotos = async (arquivos) => {
     const novos = [...(arquivos || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
     if (!novos.length) return;
-    for (const file of novos) sessao.fotos.push({ file, url: URL.createObjectURL(file) });
-    desenharFotos();
+    await tarjarFotos(novos, (file) => {
+      sessao.fotos.push({ file, url: URL.createObjectURL(file) });
+      desenharFotos();
+    });
   };
   const arquivoCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'resumo-camera' });
   arquivoCamera.addEventListener('change', () => {
@@ -111,7 +114,6 @@ export function renderResumo(alvo, p) {
     e.preventDefault();
     const base = sessao.fotos.length;
     adicionarFotos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
-    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
   });
 
   const propostasHost = h('div');

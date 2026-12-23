@@ -3,6 +3,7 @@ import { CAMPOS_EVOLUCAO, CONDUTAS_ALTA, PROCEDIMENTOS_EVOLUCAO, UTI_OPCOES, ace
 import { historicoDe, proximoPacienteVisita, salvarDiario, ultimoDoTipo } from '../core/store.js';
 import { fmtData } from '../core/util.js';
 import { app } from './app.js';
+import { tarjarFoto } from './tarja.js';
 import { menuMais, anexar, autoAltura, botao, campo, confirmar, copiar, h, icone, ocupado, toast } from './dom.js';
 import { botaoDitado } from './voz.js';
 
@@ -349,7 +350,8 @@ export function renderEvolucao(alvo, p) {
   const arquivo = h('input', { type: 'file', accept: 'image/*', class: 'ocultar', id: 'foto-evolucao' });
   const btnCamera = botao('Tirar foto', { icone: 'camera', classe: 'pequeno', onClick: () => arquivoCamera.click() });
   const btnFoto = botao('Enviar print / foto', { icone: 'subir', classe: 'pequeno', onClick: () => arquivo.click() });
-  const processarFoto = async (f, btnAtivo) => {
+  const processarFoto = async (original, btnAtivo) => {
+    const f = original && (await tarjarFoto(original));
     if (!f) return;
     const url = URL.createObjectURL(f);
     const blocoPrevia = [h('img', { src: url, alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } })];
@@ -417,7 +419,7 @@ export function renderEvolucao(alvo, p) {
   const cardFoto = h(
     'section',
     { class: 'card' },
-    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnCamera, btnFoto, arquivoCamera, arquivo),
+    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Você cobre o nome na foto antes do envio. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnCamera, btnFoto, arquivoCamera, arquivo),
     previa,
   );
 
