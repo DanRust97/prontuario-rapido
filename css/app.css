@@ -2319,3 +2319,31 @@ dialog.modal footer {
   color: var(--vermelho);
   font-weight: 600;
 }
+
+/* Conferência dos pacientes lidos da lista do plantão */
+.plantao-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.7rem;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+}
+.plantao-item p {
+  margin: 0;
+}
+.plantao-item:not(:has(.check input:checked)) > :is(p, details, .campo) {
+  opacity: 0.6;
+}
+.plantao-item summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--petroleo);
+}
+.plantao-item details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.plantao-alergia.erro {
+  color: var(--vermelho);
+  font-weight: 600;
+}

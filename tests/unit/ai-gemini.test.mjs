@@ -6,6 +6,7 @@ import {
   checarEvolucao,
   iaConfigurada,
   importarPacienteIA,
+  lerListaPlantao,
   melhorarEncaminhamento,
   organizarResumo,
   provedorIA,
@@ -400,4 +401,29 @@ test('IA sobrecarregada, fora do ar ou no limite: passa para outro modelo; se to
   servidor(() => erro(401));
   await assert.rejects(testarIA(cfg), (e) => e.codigo === 'auth');
   assert.equal(usados.length, 1, 'chave errada não insiste');
+});
+
+test('lerListaPlantao devolve um item por paciente, limpa os campos e não aceita data impossível ou futura', async () => {
+  const vazio = { leito: '', idade: '', sexo: '', diagnostico: '', cirurgia: '', dataCirurgia: '', alergias: '', comorbidades: '', duvida: '' };
+  const resposta = {
+    pacientes: [
+      { ...vazio, leito: 'Leito 412', idade: '60 anos', sexo: 'feminino', diagnostico: 'Colelitíase', dataCirurgia: '2026-12-20', alergias: 'Dipirona' },
+      { ...vazio, leito: '413', dataCirurgia: '2026-12-30' },
+      { ...vazio, leito: '414', dataCirurgia: '2026-02-31', duvida: 'idade' },
+      { ...vazio, duvida: 'linha ilegível' },
+    ],
+  };
+  const imagens = [{ mimeType: 'image/jpeg', base64: 'YWJj' }];
+  const c = mockGemini(resposta);
+  const r = await lerListaPlantao({ iaProvedor: 'gemini', iaChave: 'AIza123' }, { imagens, hoje: '2026-12-23' });
+  validarSchemaGemini(c[0].body.generationConfig.responseSchema);
+  assert.equal(r.length, 3);
+  assert.deepEqual([r[0].leito, r[0].idade, r[0].sexo, r[0].dataCirurgia, r[0].alergias], ['412', '60', 'F', '2026-12-20', 'Dipirona']);
+  assert.equal(r[1].dataCirurgia, '');
+  assert.match(r[1].duvida, /2026-12-30/);
+  assert.equal(r[2].dataCirurgia, '');
+  assert.match(r[2].duvida, /^idade; data da cirurgia/);
+  const o = mockOpenAI(resposta);
+  await lerListaPlantao({ iaProvedor: 'openai', iaChaveOpenAI: 'sk-123' }, { imagens, hoje: '2026-12-23' });
+  validarSchemaOpenAI(o[0].body.text.format.schema);
 });

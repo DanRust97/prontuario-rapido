@@ -565,6 +565,47 @@ export async function importarPacienteIA(config, { texto = '', imagens = [] }) {
   };
 }
 
+const CAMPOS_PLANTAO = ['leito', 'idade', 'sexo', 'diagnostico', 'cirurgia', 'dataCirurgia', 'alergias', 'comorbidades', 'duvida'];
+
+/** Data que existe no calendário e não está no futuro. */
+const dataPassada = (v, hoje) => {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
+  return d && Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v && v <= hoje;
+};
+
+/** Lê a foto da lista de internados. Devolve um item por paciente, sem nome (ele vai coberto e é digitado). */
+export async function lerListaPlantao(config, { imagens, hoje }) {
+  const r = await pedirJSON(config, {
+    nomeSchema: 'lista_plantao',
+    conteudo: imagens,
+    maxTokens: 24576,
+    schema: objeto({ pacientes: { type: 'array', items: objeto(Object.fromEntries(CAMPOS_PLANTAO.map((id) => [id, str]))) } }),
+    instrucao: [
+      'As imagens mostram uma lista de pacientes internados (censo, mapa de leitos ou lista de plantão).',
+      'Devolva em pacientes um item para CADA paciente, na ordem da lista, sem pular nenhum. Ignore leitos vagos e cabeçalhos.',
+      'Nunca misture dados de linhas diferentes. Se o mesmo paciente aparecer em duas imagens, devolva um item só.',
+      'Tarja preta na imagem cobre os nomes de propósito: não tente adivinhar nem escreva nome de paciente em nenhum campo.',
+      'Preencha APENAS o que estiver escrito: leito (só o número ou código), idade (só número), sexo (M ou F), diagnostico, cirurgia, dataCirurgia (AAAA-MM-DD), alergias (separadas por vírgula, ou "Nega" se escrito), comorbidades. Use "" para o que não estiver escrito.',
+      `Hoje é ${hoje}. Data sem ano: use a mais recente que não esteja no futuro. Se houver só o dia de pós-operatório, sem data, deixe dataCirurgia "".`,
+      'Em duvida, diga em poucas palavras o que estava ilegível ou incerto naquele paciente; "" se estava tudo claro.',
+    ].join('\n'),
+  });
+  return (r.pacientes || [])
+    .map((x) => {
+      const p = Object.fromEntries(CAMPOS_PLANTAO.map((id) => [id, paraTasy(x?.[id] || '').replace(/\s+/g, ' ').trim()]));
+      const sexo = p.sexo.toUpperCase().charAt(0);
+      p.sexo = sexo === 'F' || sexo === 'M' ? sexo : '';
+      p.leito = p.leito.replace(/^leito\s*:?\s*/i, '');
+      p.idade = /^\d{1,3}(?=\D|$)/.exec(p.idade)?.[0] || '';
+      if (p.dataCirurgia && !dataPassada(p.dataCirurgia, hoje)) {
+        p.duvida = [p.duvida, `data da cirurgia (${p.dataCirurgia})`].filter(Boolean).join('; ');
+        p.dataCirurgia = '';
+      }
+      return p;
+    })
+    .filter((p) => CAMPOS_PLANTAO.some((id) => id !== 'duvida' && p[id]));
+}
+
 const ENUMS_FOTO = {
   leito: ['enfermaria', 'cti', 'nao_identificado'],
   queixas: ['sem', 'com', 'nao_identificado'],

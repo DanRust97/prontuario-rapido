@@ -137,10 +137,10 @@ export async function tarjarFoto(arquivo, { titulo = 'Cubra o nome do paciente' 
 }
 
 /** Uma foto de cada vez; as canceladas ficam de fora. */
-export async function tarjarFotos(arquivos, aoPronta) {
+export async function tarjarFotos(arquivos, aoPronta, titulo = 'Cubra o nome do paciente') {
   const n = arquivos.length;
   for (const [i, f] of arquivos.entries()) {
-    const pronta = await tarjarFoto(f, { titulo: n > 1 ? `Cubra o nome (foto ${i + 1} de ${n})` : undefined });
+    const pronta = await tarjarFoto(f, { titulo: n > 1 ? `${titulo} (foto ${i + 1} de ${n})` : titulo });
     if (pronta) aoPronta(pronta);
   }
 }

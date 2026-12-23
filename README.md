@@ -60,7 +60,7 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 
 Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), configure em **Configurações** o provedor ativo: **Google Gemini** (`gemini-3.8-flash` padrão, `gemini-4-hydrogen`, `gemini-helium`; se um falhar, o app tenta os outros) ou **OpenAI / Codex** (`gpt-6.1-terra` padrão, `gpt-6.2-sol`, `gpt-5.6-luna`, `gpt-5.4`). As duas chaves e modelos ficam salvos no `localStorage` deste navegador.
 
-Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA; nas fotos e prints, o médico cobre o nome com uma tarja antes do envio (`js/ui/tarja.js`) e digita o nome no cadastro.
+Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA; nas fotos e prints, o médico cobre o nome com uma tarja antes do envio (`js/ui/tarja.js`) e digita o nome no cadastro. A foto da lista do plantão cria vários pacientes de uma vez, depois da conferência (`js/ui/importar-plantao.js`).
 
 ## Privacidade e dados
 

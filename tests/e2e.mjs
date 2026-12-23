@@ -1397,6 +1397,68 @@ async function principal() {
       JSON.stringify(porFoto),
     );
 
+    /* ---------------- 17d. Vários pacientes pela foto da lista ---------------- */
+    await irPara(`${base}?plantao-foto#/lista/todos`);
+    await prep();
+    const porLista = await js(async () => {
+      const ate = async (f) => {
+        for (let i = 0; i < 60; i += 1) {
+          const v = f();
+          if (v) return v;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return null;
+      };
+      const lidos = () => JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes;
+      const antes = lidos().length;
+      const ocupado = lidos().find((p) => p.status === 'ativo' && p.leito);
+      const item = (x) => ({ leito: '', idade: '', sexo: '', diagnostico: '', cirurgia: '', dataCirurgia: '', alergias: '', comorbidades: '', duvida: '', ...x });
+      const original = window.fetch;
+      window.fetch = async () =>
+        new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ pacientes: [item({ leito: '901', idade: '50', sexo: 'M', alergias: 'Penicilina' }), item({ leito: ocupado.leito }), item({ leito: '902', diagnostico: 'Apendicite', duvida: 'idade' }), item({ leito: '901' })] }) }] } }] }), { status: 200 });
+      try {
+        $('#btn-foto-plantao').click();
+        const inp = await ate(() => $('#plantao-fotos'));
+        const c = document.createElement('canvas');
+        c.width = c.height = 60;
+        const png = await new Promise((r) => c.toBlob(r));
+        const dt = new DataTransfer();
+        dt.items.add(new File([png], 'l.png', { type: 'image/png' }));
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event('change'));
+        (await ate(() => $('#tarja-sem-nome'))).click();
+        await ate(() => $('#plantao-previa .foto-mini'));
+        botaoComTexto('Ler lista', inp.closest('dialog')).click();
+        const rev = await ate(() => $('#plantao-revisao'));
+        const itens = $$('.plantao-item');
+        const marcas = itens.map((x) => x.querySelector('.check input').checked).join();
+        const nomes = itens.map((x) => x.querySelector('[name="plantao-nome"]'));
+        digitar(nomes[0], 'Lista Um (fictício)');
+        const adicionar = () => botaoComTexto('Adicionar marcados', rev.closest('dialog')).click();
+        adicionar();
+        const exigiuNome = rev.closest('dialog').open && rev.textContent.includes('Digite o nome de todos') && lidos().length === antes;
+        // Cancelar com nome digitado pergunta antes; desistir de descartar mantém o que foi digitado.
+        botaoComTexto('Cancelar', rev.closest('dialog')).click();
+        const pergunta = await ate(() => $$('dialog[open]').find((d) => d.textContent.includes('Descartar a lista')));
+        botaoComTexto('Cancelar', pergunta).click();
+        await ate(() => $('dialog[open] #plantao-revisao'));
+        const manteve = nomes[0].value === 'Lista Um (fictício)';
+        digitar(nomes[2], 'Lista Dois (fictício)');
+        const transborda = rev.scrollWidth > rev.clientWidth + 1;
+        adicionar();
+        await ate(() => lidos().length > antes);
+        const novos = lidos().filter((p) => p.nome.startsWith('Lista '));
+        return { marcas, exigiuNome, manteve, transborda, total: lidos().length - antes, novos: novos.map((p) => [p.leito, p.alergias, p.diagnostico, Boolean(p.prescricao)].join('|')).join(' ; '), abertos: $$('dialog[open]').length };
+      } finally {
+        window.fetch = original;
+      }
+    });
+    verificar(
+      'foto da lista: leito ocupado ou repetido vem desmarcado, exige nome e adiciona só os marcados',
+      porLista.marcas === 'true,false,true,false' && porLista.exigiuNome && porLista.manteve && !porLista.transborda && porLista.total === 2 && porLista.novos === '901|Penicilina||true ; 902||Apendicite|true' && porLista.abertos === 0,
+      JSON.stringify(porLista),
+    );
+
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
 
     /* ---------------- 18. Duas abas e sem internet (por último: gera erros de rede esperados) ---------------- */

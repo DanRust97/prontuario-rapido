@@ -15,6 +15,7 @@ import {
 } from '../core/store.js';
 import { calcDPO, fmtData, idadeSexo, paraTasy, rotuloDPO, somarDias, temAlergia, textoAlergias } from '../core/util.js';
 import { app } from './app.js';
+import { abrirImportacaoPlantao } from './importar-plantao.js';
 import { abrirImportacaoTasy, copiarTudo, darAlta, reinternar } from './cabecalho.js';
 import { menuMais, anexar, botao, confirmar, copiar, h, icone, toast } from './dom.js';
 
@@ -294,6 +295,7 @@ export function renderLista(alvo, filtro) {
     );
   }
   if (f === 'plantao' && lista.length) acoes.append(botao('Copiar lista do plantão', { icone: 'copiar', onClick: () => copiar(textoPlantao(lista)) }));
+  if (f === 'plantao') acoes.append(botao('Adicionar pela foto da lista', { icone: 'camera', onClick: () => abrirImportacaoPlantao() }));
   if (f === 'todos') {
     acoes.append(
       botao('Foto / Print', {
@@ -303,7 +305,7 @@ export function renderLista(alvo, filtro) {
         titulo: 'Adicionar paciente por foto, print da tela do Tasy ou texto (IA)',
         onClick: () => abrirImportacaoTasy({ focoFoto: true }),
       }),
-      menuMais([botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: () => abrirImportacaoTasy(), id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
+      menuMais([botao('Foto da lista do plantão (vários)', { icone: 'camera', classe: 'pequeno', onClick: () => abrirImportacaoPlantao(), id: 'btn-foto-plantao' }), botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: () => abrirImportacaoTasy(), id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
     );
   }
 
