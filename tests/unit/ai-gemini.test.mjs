@@ -354,3 +354,30 @@ test('importarPacienteIA extrai cadastro, uso contínuo e resumo de fotos/prints
   validarSchemaGemini(cTeste[0].body.generationConfig.responseSchema);
   assert.ok(cTeste[0].body.generationConfig.maxOutputTokens >= 1024, 'modelo que raciocina precisa de folga');
 });
+
+test('IA sobrecarregada: tenta de novo sozinha e, se continuar, avisa em português; limite de uso não insiste', async (t) => {
+  const esperas = [];
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
+    esperas.push(ms);
+    queueMicrotask(fn);
+  });
+  const cheio = { ok: false, status: 503, json: async () => ({ error: { message: 'This model is currently experiencing high demand.' } }) };
+  const bom = { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":"sim"}' }] } }] }) };
+  const cfg = { iaProvedor: 'gemini', iaChave: 'AIza123' };
+
+  let fila = [cheio, cheio, bom];
+  globalThis.fetch = async () => fila.shift();
+  assert.equal(await testarIA(cfg), true);
+  assert.deepEqual(esperas, [2000, 5000]);
+
+  for (const c of [cfg, { iaProvedor: 'openai', iaChaveOpenAI: 'sk-123' }]) {
+    let chamadas = 0;
+    globalThis.fetch = async () => ((chamadas += 1), cheio);
+    await assert.rejects(testarIA(c), (e) => e instanceof ErroIA && e.codigo === 'sobrecarga' && /sobrecarregada/.test(e.message) && !/high demand/.test(e.message));
+    assert.equal(chamadas, 3);
+  }
+
+  const limite = mockGemini({ error: { message: 'x' } }, { status: 429 });
+  await assert.rejects(testarIA(cfg), (e) => e.codigo === 'limite');
+  assert.equal(limite.length, 1);
+});

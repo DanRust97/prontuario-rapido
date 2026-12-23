@@ -4968,6 +4968,7 @@ function erroGemini(status, corpo, modelo = '') {
   const reason = corpo?.error?.details?.find((d) => d?.reason)?.reason || '';
   if (reason === 'API_KEY_INVALID' || status === 401) return new ErroIA('auth', 'Chave da API Gemini inválida.');
   if (status === 403) return new ErroIA('permissao', msg ? `Chave sem permissão para o Gemini: ${msg}` : 'Chave sem permissão para este modelo Gemini.');
+  if (SOBRECARGA.has(status)) return erroSobrecarga('do Google');
   if (status === 429) return new ErroIA('limite', 'Limite de uso da IA atingido. Tente em instantes.');
   if (status === 404) return new ErroIA('modelo', `Modelo Gemini${modelo ? ` (${modelo})` : ''} não encontrado ou indisponível para esta chave.`);
   if (status === 400) return new ErroIA('requisicao', msg ? `A IA recusou a requisição: ${msg}` : 'Requisição inválida para a IA.');
@@ -4979,11 +4980,28 @@ function erroOpenAI(status, corpo, modelo = '') {
   const code = corpo?.error?.code || '';
   if (code === 'invalid_api_key' || status === 401) return new ErroIA('auth', 'Chave da API OpenAI inválida.');
   if (status === 403) return new ErroIA('permissao', msg ? `Chave sem permissão na OpenAI: ${msg}` : 'Chave sem permissão para este modelo OpenAI/Codex.');
+  if (SOBRECARGA.has(status)) return erroSobrecarga('da OpenAI');
   if (status === 429) return new ErroIA('limite', 'Limite de uso da OpenAI atingido. Tente em instantes.');
   if (status === 404) return new ErroIA('modelo', `Modelo OpenAI/Codex${modelo ? ` (${modelo})` : ''} não encontrado ou indisponível para esta chave.`);
   if (status === 400) return new ErroIA('requisicao', msg ? `A OpenAI recusou a requisição: ${msg}` : 'Requisição inválida para a OpenAI.');
   return new ErroIA('api', `Erro da OpenAI (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
 }
+
+/** Servidor da IA cheio ou fora do ar por instantes (não é a chave nem o limite de uso). */
+const SOBRECARGA = new Set([502, 503, 504, 529]);
+const ESPERAS_SOBRECARGA = [2000, 5000];
+
+/** fetch que insiste quando o servidor está sobrecarregado. Outros erros voltam na hora. */
+async function buscarInsistindo(url, opcoes) {
+  for (const espera of ESPERAS_SOBRECARGA) {
+    const res = await fetch(url, opcoes);
+    if (!SOBRECARGA.has(res.status)) return res;
+    await new Promise((r) => setTimeout(r, espera));
+  }
+  return fetch(url, opcoes);
+}
+
+const erroSobrecarga = (quem) => new ErroIA('sobrecarga', `A IA ${quem} está sobrecarregada agora (não é problema da sua chave). Espere um ou dois minutos e tente de novo, ou troque o modelo em Configurações.`);
 
 async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
   const chave = chaveAtiva(config).trim();
@@ -5002,7 +5020,7 @@ async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens
 
   let res;
   try {
-    res = await fetch(url, {
+    res = await buscarInsistindo(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -5066,7 +5084,7 @@ async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchem
 
   let res;
   try {
-    res = await fetch(OPENAI_RESPONSES_URL, {
+    res = await buscarInsistindo(OPENAI_RESPONSES_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
