@@ -41,7 +41,7 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 | Prescrição | Pré e pós-operatório, atalhos de medicamentos, alerta de alergia (direta, por classe e cruzada), de anticoagulante de casa e de função renal, grupos do Tasy, Modo Tasy item por item, revisão |
 | Modelos | Admissão, descrição cirúrgica, passagem de plantão, resumo de alta, receita simples, alta de apendicectomia, controle especial |
 | Encaminhamento | 55 especialidades do CFM e outros serviços, com tipo, prioridade, objetivo e CID |
-| Procedimentos | 34 modelos de descrição de procedimento; os 12 marcados como rascunho ainda precisam de revisão médica |
+| Procedimentos | 34 modelos de descrição de procedimento; os 12 marcados como rascunho ainda precisam de revisão médica. Acesso venoso central, paracentese, dreno de tórax e traqueostomia mostram o pedido de material para copiar |
 | Histórico | Tudo que foi salvo, em pastas por dia |
 
 ## Atalhos
@@ -58,7 +58,7 @@ Na primeira abertura entram dois pacientes **fictícios** de teste (Paciente Tes
 
 ## IA (opcional)
 
-Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), configure em **Configurações** o provedor ativo: **Google Gemini** (`gemini-3.8-flash` padrão, `gemini-4-argon`) ou **OpenAI / Codex** (`gpt-6.1-terra` padrão, `gpt-6.2-sol`, `gpt-5.6-luna`, `gpt-5.4`). As duas chaves e modelos ficam salvos no `localStorage` deste navegador.
+Sem chave, tudo funciona com regras locais. Para usar a IA (organizar resumo, transcrever foto, CHECAR da evolução, revisar prescrição, melhorar encaminhamento), configure em **Configurações** o provedor ativo: **Google Gemini** (`gemini-3.8-flash` padrão, `gemini-4-hydrogen`, `gemini-helium`; se um falhar, o app tenta os outros) ou **OpenAI / Codex** (`gpt-6.1-terra` padrão, `gpt-6.2-sol`, `gpt-5.6-luna`, `gpt-5.4`). As duas chaves e modelos ficam salvos no `localStorage` deste navegador.
 
 Use apenas em computador de uso pessoal. O nome do paciente é retirado dos textos enviados à IA; nas fotos e prints, o médico cobre o nome com uma tarja antes do envio (`js/ui/tarja.js`) e digita o nome no cadastro.
 

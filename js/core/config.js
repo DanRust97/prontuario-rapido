@@ -44,7 +44,8 @@ export const MODELO_OPENAI_PADRAO = 'gpt-6.1-terra';
 export const MODELOS_IA_POR_PROVEDOR = {
   gemini: [
     { id: 'gemini-3.8-flash', rotulo: 'Gemini 3.8 Flash (padrão, rápido)' },
-    { id: 'gemini-4-argon', rotulo: 'Gemini 4 Argon (mais profundo)' },
+    { id: 'gemini-4-hydrogen', rotulo: 'Gemini 4 Hydrogen (mais profundo)' },
+    { id: 'gemini-helium', rotulo: 'Gemini Helium' },
   ],
   openai: [
     { id: 'gpt-6.1-terra', rotulo: 'GPT-6.1 Terra (padrão, rápido)' },

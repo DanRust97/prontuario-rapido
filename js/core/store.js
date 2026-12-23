@@ -76,7 +76,7 @@ export function migrar(bruto) {
   const config = { ...base.config, ...(bruto.config && typeof bruto.config === 'object' ? bruto.config : {}) };
   if (config.iaProvedor !== 'gemini' && config.iaProvedor !== 'openai') config.iaProvedor = 'gemini';
   // Modelos que as empresas desligaram (ou que não constam na lista delas) passam para o padrão atual.
-  if (!String(config.iaModelo || '').startsWith('gemini-') || /^gemini-4-(hydrogen|neon|carbon)$/.test(config.iaModelo)) config.iaModelo = MODELO_IA_PADRAO;
+  if (!String(config.iaModelo || '').startsWith('gemini-') || /^gemini-4-(argon|neon|carbon)$/.test(config.iaModelo)) config.iaModelo = MODELO_IA_PADRAO;
   if (!/^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || '')) || /^(gpt-5\.[123]-codex(-mini)?|gpt-5-mini)$/.test(config.iaModeloOpenAI)) config.iaModeloOpenAI = MODELO_OPENAI_PADRAO;
   const timeoutPin = Number(config.pinTimeoutMin);
   config.pinTimeoutMin = Number.isFinite(timeoutPin) && timeoutPin >= 0 ? timeoutPin : 5;

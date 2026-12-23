@@ -4,7 +4,7 @@
  * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
  */
 import { claude } from './claude.js';
-import { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } from './core/config.js';
+import { MODELOS_IA_POR_PROVEDOR, MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } from './core/config.js';
 import { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } from './core/resumo.js';
 import { calcDPO, idadeSexo, normalizar, paraTasy, rotuloDPO, textoAlergias } from './core/util.js';
 
@@ -119,7 +119,33 @@ async function buscarInsistindo(url, opcoes) {
 
 const erroSobrecarga = (quem) => new ErroIA('sobrecarga', `A IA ${quem} está sobrecarregada agora (não é problema da sua chave). Espere um ou dois minutos e tente de novo, ou troque o modelo em Configurações.`);
 
-async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
+/** Falhas que são do modelo, e não da chave nem do pedido: outro modelo pode responder. */
+const TROCA_MODELO = new Set(['sobrecarga', 'modelo', 'limite']);
+const ESPERA_SEGUNDA_VOLTA = 3000;
+
+/** Usa o modelo escolhido; se ele estiver cheio, fora do ar ou no limite, passa para os outros. Dá uma segunda volta só nos sobrecarregados. */
+async function pedirGemini(config, opts) {
+  const escolhido = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
+  let modelos = [...new Set([escolhido, ...MODELOS_IA_POR_PROVEDOR.gemini.map((m) => m.id)])];
+  let primeiroErro = null;
+  for (let volta = 0; volta < 2 && modelos.length; volta += 1) {
+    if (volta) await new Promise((r) => setTimeout(r, ESPERA_SEGUNDA_VOLTA));
+    const cheios = [];
+    for (const modelo of modelos) {
+      try {
+        return await pedirGeminiModelo(config, modelo, opts);
+      } catch (e) {
+        if (!(e instanceof ErroIA) || !TROCA_MODELO.has(e.codigo)) throw e;
+        primeiroErro ??= e;
+        if (e.codigo === 'sobrecarga') cheios.push(modelo);
+      }
+    }
+    modelos = cheios;
+  }
+  throw primeiroErro;
+}
+
+async function pedirGeminiModelo(config, modelo, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
   const chave = chaveAtiva(config).trim();
   if (chave.startsWith('sk-ant-')) {
     throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave do Google Gemini (AIza…) ou mude para OpenAI / Codex.');
@@ -127,7 +153,6 @@ async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens
   if (chave.startsWith('sk-')) {
     throw new ErroIA('auth', 'Esta chave parece ser da OpenAI. Mude o provedor para OpenAI / Codex ou informe uma chave Gemini (AIza…).');
   }
-  const modelo = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(modelo)}:generateContent`;
   const imagens = conteudo.map((img) => {
     const { mimeType, base64 } = normalizarImagem(img);
@@ -136,7 +161,7 @@ async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens
 
   let res;
   try {
-    res = await buscarInsistindo(url, {
+    res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

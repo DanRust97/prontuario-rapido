@@ -104,13 +104,15 @@ test('persistência: ida e volta pelo storage e migração tolerante sem perder 
       iaProvedor: 'openai',
       iaChave: 'AIza1',
       iaChaveOpenAI: 'sk-1',
-      iaModelo: 'gemini-4-argon',
+      iaModelo: 'gemini-4-hydrogen',
       iaModeloOpenAI: 'gpt-5.4',
     },
   });
   assert.equal(mDual.config.iaProvedor, 'openai');
   assert.equal(mDual.config.iaChave, 'AIza1');
   assert.equal(mDual.config.iaChaveOpenAI, 'sk-1');
-  assert.equal(mDual.config.iaModelo, 'gemini-4-argon');
+  assert.equal(mDual.config.iaModelo, 'gemini-4-hydrogen');
+  const aposentado = migrar({ pacientes: [], config: { iaModelo: 'gemini-4-argon' } });
+  assert.equal(aposentado.config.iaModelo, 'gemini-3.8-flash', 'modelo que o Google aposentou volta ao padrão');
   assert.equal(mDual.config.iaModeloOpenAI, 'gpt-5.4');
 });
