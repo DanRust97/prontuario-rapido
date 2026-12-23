@@ -1,8 +1,9 @@
+import { ErroIA, iaConfigurada, imagemParaBloco, importarPacienteIA } from '../ai.js';
 import { linhasMudanca, mudancasPara, novaInternacao, rotuloDia, textoDoDia } from '../core/dias.js';
 import { identificacaoAntiga, labsTendencia } from '../core/evolucao.js';
 import { CIRURGIAS_ALTA, gerarRascunhoAlta } from '../core/modelos.js';
 import { alertasAlergia, alertasAlergiaTexto, alertasAnticoagulante, clearanceCreatinina, diaATB, ehAntibioticoTerapeutico, prescricaoPre, textoClearance } from '../core/prescricao.js';
-import { importarTextoTasy } from '../core/resumo.js';
+import { importarTextoTasy, textoResumo } from '../core/resumo.js';
 import {
   adicionarHistorico,
   alertasClinicos,
@@ -14,9 +15,9 @@ import {
   restaurarDaLixeira,
   ultimoDoTipo,
 } from '../core/store.js';
-import { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } from '../core/util.js';
+import { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid, validaISO } from '../core/util.js';
 import { app } from './app.js';
-import { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, toast } from './dom.js';
+import { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, ocupado, toast } from './dom.js';
 
 const CAMPOS = [
   ['nome', 'Nome', 'text', { required: true, autocomplete: 'off', classe: 'largo' }],
@@ -48,15 +49,41 @@ export async function abrirEdicaoPaciente(p, iniciais = null) {
   }
   const usoContinuo = iniciais ? h('textarea', { name: 'usoContinuo', rows: 3, value: iniciais.usoContinuo || '', placeholder: 'Uma medicação por linha' }) : null;
   if (usoContinuo) grade.append(campo('Uso contínuo (vai para a prescrição)', usoContinuo, { classe: 'largo' }));
+  let usarImportacao = false;
+  let dlgRef = null;
+  const atalhoImportar =
+    !p && !iniciais
+      ? h(
+          'div',
+          { class: 'atalho-foto-novo' },
+          h('span', { class: 'dica' }, 'Tem foto, print da tela do Tasy ou texto?'),
+          botao('Preencher por foto / print (IA)', {
+            icone: 'camera',
+            classe: 'pequeno',
+            id: 'btn-novo-por-foto',
+            onClick: () => {
+              usarImportacao = true;
+              dlgRef?.close();
+            },
+          }),
+        )
+      : null;
   const r = await modal({
     titulo: p ? 'Editar dados do paciente' : 'Novo paciente',
-    corpo: h('div', null, grade, h('p', { class: 'dica' }, 'Preencha só o que souber. O que faltar aparece entre < > nos textos.')),
+    corpo: h('div', { class: 'pilha' }, atalhoImportar, grade, h('p', { class: 'dica' }, 'Preencha só o que souber. O que faltar aparece entre < > nos textos.')),
     acoes: [
       { rotulo: 'Cancelar', valor: false },
       { rotulo: p ? 'Salvar' : 'Criar paciente', valor: true, classe: 'primario', submit: true },
     ],
-    aoAbrir: () => entradas.nome.focus(),
+    aoAbrir: (d) => {
+      dlgRef = d;
+      entradas.nome.focus();
+    },
   });
+  if (usarImportacao) {
+    await abrirImportacaoTasy({ focoFoto: true });
+    return null;
+  }
   if (!r) return null;
   const dados = Object.fromEntries(Object.entries(entradas).map(([k, el]) => [k, el.value.trim()]));
   if (dados.creatinina !== (p?.creatinina || '')) dados.creatininaEm = dados.creatinina ? app.hojeReal() : '';
@@ -75,41 +102,198 @@ export async function abrirEdicaoPaciente(p, iniciais = null) {
   return novo;
 }
 
-/** Cola evolução/prescrição antiga do Tasy e preenche um novo paciente em 1 passo. */
-export async function abrirImportacaoTasy() {
+/** Importa novo paciente a partir de foto, print da tela do Tasy (IA) ou texto colado. */
+export async function abrirImportacaoTasy({ focoFoto = false } = {}) {
+  const fotos = [];
+  let dlgRef = null;
+  let resultadoIA = null;
+  let processando = false;
+
   const area = h('textarea', {
     class: 'saida',
-    style: { fontFamily: 'var(--fonte)', minHeight: '11rem' },
-    placeholder: 'Cole aqui a evolução, admissão ou prescrição do Tasy…',
+    style: { fontFamily: 'var(--fonte)', minHeight: '8.5rem' },
+    placeholder: 'Cole aqui a evolução, admissão ou prescrição do Tasy — ou cole um print (Ctrl+V)…',
     id: 'importar-tasy-texto',
   });
+  const erroInline = h('div', { 'aria-live': 'polite' });
+  const mostrarErro = (msg) => {
+    erroInline.replaceChildren(msg ? h('div', { class: 'alerta', role: 'alert' }, icone('alerta'), h('span', null, msg)) : '');
+  };
+
+  const listaFotos = h('div', { class: 'fotos-previa', id: 'importar-tasy-previa' });
+  const desenharFotos = () => {
+    listaFotos.replaceChildren(
+      ...fotos.map((item, i) =>
+        h(
+          'div',
+          { class: 'foto-mini' },
+          h('img', { src: item.url, alt: item.file.name || `Foto ${i + 1}` }),
+          h('span', { class: 'foto-nome' }, item.file.name || `foto-${i + 1}.jpg`),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma icone pequeno remover',
+              'aria-label': `Remover ${item.file.name || `foto ${i + 1}`}`,
+              onclick: () => {
+                URL.revokeObjectURL(item.url);
+                fotos.splice(i, 1);
+                desenharFotos();
+              },
+            },
+            icone('x'),
+          ),
+        ),
+      ),
+    );
+  };
+
+  const adicionarArquivos = (lista) => {
+    const novos = [...(lista || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
+    if (!novos.length) return;
+    for (const file of novos) fotos.push({ file, url: URL.createObjectURL(file) });
+    mostrarErro('');
+    desenharFotos();
+  };
+
+  const inpCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'importar-tasy-camera' });
+  const inpGaleria = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'ocultar', id: 'importar-tasy-fotos' });
+  inpCamera.addEventListener('change', () => {
+    adicionarArquivos(inpCamera.files);
+    inpCamera.value = '';
+  });
+  inpGaleria.addEventListener('change', () => {
+    adicionarArquivos(inpGaleria.files);
+    inpGaleria.value = '';
+  });
+
+  area.addEventListener('paste', (e) => {
+    const dados = e.clipboardData;
+    if (!dados || dados.types.includes('text/plain')) return;
+    const imagens = [...dados.items].filter((it) => it.kind === 'file' && it.type.startsWith('image/')).map((it) => it.getAsFile()).filter(Boolean);
+    if (!imagens.length) return;
+    e.preventDefault();
+    const base = fotos.length;
+    adicionarArquivos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
+    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
+  });
+
+  const avisoIA = h('div');
+  const atualizarAvisoIA = () => {
+    if (iaConfigurada(app.config)) {
+      avisoIA.replaceChildren(
+        h('p', { class: 'dica', style: { margin: 0 } }, 'IA pronta para ler fotos, prints da tela do Tasy e texto. A foto vai inteira para a IA: se o nome aparecer nela, vai junto. Confira todos os campos antes de criar o paciente.'),
+      );
+      return;
+    }
+    avisoIA.replaceChildren(
+      h(
+        'div',
+        { class: 'alerta ambar aviso-ia-modal' },
+        icone('ia'),
+        h('span', { style: { flex: '1' } }, 'Para ler fotos ou prints com IA, configure sua chave (Gemini ou OpenAI) neste aparelho. Sem IA, você ainda pode colar texto abaixo.'),
+        botao('Configurar IA', {
+          classe: 'pequeno primario',
+          id: 'btn-config-ia-import',
+          onClick: async () => {
+            await app.abrirConfiguracoes?.({ abrirIA: true });
+            atualizarAvisoIA();
+            mostrarErro('');
+          },
+        }),
+      ),
+    );
+  };
+  atualizarAvisoIA();
+
+  const executarIA = async (btn) => {
+    if (processando) return;
+    if (!area.value.trim() && !fotos.length) {
+      mostrarErro('Tire uma foto, envie um print ou cole o texto do Tasy primeiro.');
+      return;
+    }
+    if (!iaConfigurada(app.config)) {
+      mostrarErro('IA não configurada neste aparelho. Toque em "Configurar IA" acima para informar sua chave Gemini ou OpenAI.');
+      return;
+    }
+    mostrarErro('');
+    processando = true;
+    try {
+      await ocupado(btn, async () => {
+        const imagens = await Promise.all(fotos.map((x) => imagemParaBloco(x.file)));
+        const r = await importarPacienteIA(app.config, { texto: area.value, imagens });
+        if (r.cabecalho.dataCirurgia && !validaISO(r.cabecalho.dataCirurgia)) delete r.cabecalho.dataCirurgia;
+        if (r.cabecalho.dataInternacao && !validaISO(r.cabecalho.dataInternacao)) delete r.cabecalho.dataInternacao;
+        resultadoIA = {
+          cabecalho: r.cabecalho,
+          usoContinuo: r.usoContinuo,
+          resumo: { texto: area.value.trim(), organizado: textoResumo(r) },
+          origem: 'ia',
+        };
+        dlgRef?.close();
+      });
+    } catch (e) {
+      mostrarErro(e instanceof ErroIA ? e.message : 'Não consegui ler com a IA. Confira sua chave e conexão em Configurações.');
+    } finally {
+      processando = false;
+    }
+  };
+
+  const btnTirarFoto = botao('Tirar foto', { icone: 'camera', classe: 'pequeno', id: 'btn-importar-camera', onClick: () => inpCamera.click() });
+  const btnEnviarPrint = botao('Enviar print / foto', { icone: 'subir', classe: 'pequeno', id: 'btn-importar-galeria', onClick: () => inpGaleria.click() });
+  const btnLerComIA = botao('Extrair com IA', { icone: 'ia', classe: 'pequeno', id: 'btn-importar-com-ia', onClick: () => executarIA(btnLerComIA) });
+
   const ok = await modal({
-    titulo: 'Colar do Tasy (novo paciente)',
+    titulo: 'Adicionar paciente por foto, print ou texto',
+    largura: 'min(42rem, calc(100vw - 1.5rem))',
     corpo: h(
       'div',
       { class: 'pilha' },
-      h('p', { class: 'dica' }, 'Extrai automaticamente nome, leito, idade/sexo, peso, diagnóstico, cirurgia, alergias, comorbidades e uso contínuo para você revisar antes de criar.'),
+      avisoIA,
+      h('div', { class: 'acoes' }, btnTirarFoto, btnEnviarPrint, btnLerComIA, inpCamera, inpGaleria),
+      listaFotos,
+      erroInline,
       area,
     ),
     acoes: [
       { rotulo: 'Cancelar', valor: false },
-      { rotulo: 'Extrair e revisar', valor: true, classe: 'primario', submit: true },
+      {
+        rotulo: 'Extrair e revisar',
+        valor: true,
+        classe: 'primario',
+        submit: true,
+        validar: () => {
+          if (processando) return false;
+          if (!area.value.trim() && !fotos.length) {
+            mostrarErro('Tire uma foto, envie um print ou cole algum texto do Tasy primeiro.');
+            return false;
+          }
+          if (fotos.length) {
+            const btnSubmit = dlgRef?.querySelector('footer button[type="submit"]');
+            executarIA(btnSubmit);
+            return false;
+          }
+          return true;
+        },
+      },
     ],
-    aoAbrir: () => area.focus(),
+    aoAbrir: (d) => {
+      dlgRef = d;
+      if (!focoFoto) area.focus();
+    },
   });
-  if (!ok) return null;
-  if (!area.value.trim()) {
-    toast('Cole algum texto do Tasy primeiro.', 'erro');
-    return null;
-  }
-  const extraido = importarTextoTasy(area.value);
+
+  for (const x of fotos) URL.revokeObjectURL(x.url);
+  if (!ok && !resultadoIA) return null;
+
+  const extraido = resultadoIA || importarTextoTasy(area.value);
   const criado = await abrirEdicaoPaciente(null, {
     ...extraido.cabecalho,
     usoContinuo: extraido.usoContinuo,
     resumo: extraido.resumo,
   });
   if (criado) {
-    toast('Paciente importado do Tasy.');
+    toast(extraido.origem === 'ia' ? 'Paciente criado com dados lidos pela IA.' : 'Paciente importado do Tasy.');
     app.abrirPaciente(criado.id, 'evolucao');
   }
   return criado;

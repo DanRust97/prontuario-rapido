@@ -24,11 +24,12 @@ import {
 import { semear } from './core/seed.js';
 import { CHAVE_STORAGE, ESPACO_AVISO, LIMITE_STORAGE, Store } from './core/store.js';
 import { fmtData, fmtHora, hojeISO, normalizar, somarDias } from './core/util.js';
+import { ErroIA, testarIA } from './ai.js';
 import { aoLigarRecurso, claude } from './claude.js';
 import { Nuvem } from './nuvem.js';
 import { ABAS, app } from './ui/app.js';
 import { abrirEdicaoPaciente } from './ui/cabecalho.js';
-import { menuMais, anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, salvarNoClaude, toast } from './ui/dom.js';
+import { menuMais, anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, ocupado, salvarNoClaude, toast } from './ui/dom.js';
 import { renderLista } from './ui/lista.js';
 import { renderPaciente, renderLivre } from './ui/paciente.js';
 import { ditando, pararDitado } from './ui/voz.js';
@@ -782,7 +783,7 @@ async function abrirBackupRapido() {
   else if (r === 'colar') await colarBackup();
 }
 
-async function abrirConfiguracoes() {
+async function abrirConfiguracoes({ abrirIA = false } = {}) {
   const c = app.config;
   let provedorSelecionado = c.iaProvedor === 'openai' ? 'openai' : 'gemini';
   const provedorHost = h('div', { id: 'cfg-provedor-ia' });
@@ -844,6 +845,38 @@ async function abrirConfiguracoes() {
   const camposGemini = h('div', { class: 'campos' }, campo('Chave Gemini', chaveGemini), campo('Modelo', modeloGemini));
   const camposOpenAI = h('div', { class: 'campos' }, campo('Chave OpenAI', chaveOpenAI), campo('Modelo', modeloOpenAI));
   const statusIA = h('span', { class: 'cfg-status' });
+  const resultadoTesteIA = h('p', { class: 'dica teste-ia-status', id: 'cfg-teste-ia-status', 'aria-live': 'polite' });
+  const btnTestarIA = botao('Testar chave', {
+    icone: 'ia',
+    classe: 'pequeno',
+    id: 'btn-testar-ia',
+    onClick: () =>
+      ocupado(btnTestarIA, async () => {
+        resultadoTesteIA.className = 'dica teste-ia-status';
+        resultadoTesteIA.textContent = '';
+        const testeCfg = {
+          iaProvedor: provedorSelecionado,
+          iaChave: chaveGemini.value.trim(),
+          iaModelo: modeloGemini.value,
+          iaChaveOpenAI: chaveOpenAI.value.trim(),
+          iaModeloOpenAI: modeloOpenAI.value,
+        };
+        const chave = provedorSelecionado === 'openai' ? testeCfg.iaChaveOpenAI : testeCfg.iaChave;
+        if (!chave) {
+          resultadoTesteIA.classList.add('erro');
+          resultadoTesteIA.textContent = 'Informe uma chave antes de testar.';
+          return;
+        }
+        try {
+          await testarIA(testeCfg);
+          resultadoTesteIA.classList.add('ok');
+          resultadoTesteIA.textContent = 'Conexão OK! Chave e modelo prontos para ler fotos, prints e textos.';
+        } catch (e) {
+          resultadoTesteIA.classList.add('erro');
+          resultadoTesteIA.textContent = e instanceof ErroIA ? e.message : 'Falha ao conectar com a IA.';
+        }
+      }),
+  });
   const mostrarProvedor = () => {
     if (claude.dentro) {
       statusIA.classList.toggle('on', Boolean(claude.sample));
@@ -860,11 +893,22 @@ async function abrirConfiguracoes() {
   chaveOpenAI.addEventListener('input', mostrarProvedor);
   const secaoIA = h(
     'details',
-    { class: 'cfg-secao' },
+    { class: 'cfg-secao', open: abrirIA ? true : null },
     h('summary', null, h('span', { class: 'cfg-titulo' }, 'IA (opcional)'), statusIA),
     claude.dentro
       ? h('p', { class: 'dica' }, claude.sample ? 'Ligada pelo próprio Claude, sem chave. O nome do paciente não é enviado no texto; foto vai como foi tirada.' : 'A IA do Claude não está disponível aqui. Use os botões "sem IA".')
-      : [h('p', { class: 'dica' }, 'Sem chave, use os botões "sem IA". O nome do paciente não é enviado.'), campo('Provedor', provedorHost), camposGemini, camposOpenAI],
+      : [
+          h(
+            'p',
+            { class: 'dica' },
+            'Para ler fotos e prints no celular, cole uma chave do Google Gemini (aistudio.google.com/apikey) ou da OpenAI (platform.openai.com/api-keys) e toque em Salvar. A chave fica salva só neste aparelho (não vai no backup).',
+          ),
+          campo('Provedor', provedorHost),
+          camposGemini,
+          camposOpenAI,
+          h('div', { class: 'acoes', style: { marginTop: '0.5rem' } }, btnTestarIA),
+          resultadoTesteIA,
+        ],
   );
   mostrarProvedor();
 

@@ -296,7 +296,14 @@ export function renderLista(alvo, filtro) {
   if (f === 'plantao' && lista.length) acoes.append(botao('Copiar lista do plantão', { icone: 'copiar', onClick: () => copiar(textoPlantao(lista)) }));
   if (f === 'todos') {
     acoes.append(
-      menuMais([botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: abrirImportacaoTasy, id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
+      botao('Foto / Print', {
+        icone: 'camera',
+        classe: 'pequeno',
+        id: 'btn-importar-foto',
+        titulo: 'Adicionar paciente por foto, print da tela do Tasy ou texto (IA)',
+        onClick: () => abrirImportacaoTasy({ focoFoto: true }),
+      }),
+      menuMais([botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: () => abrirImportacaoTasy(), id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
     );
   }
 

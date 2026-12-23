@@ -1316,6 +1316,62 @@ async function principal() {
     verificar('texto editado avisa quando os dados do paciente mudam', corrida.avisou && corrida.atualizado, JSON.stringify(corrida));
     verificar('filtro do histórico é de cada paciente; PIN curto é recusado', corrida.filtroLimpo && corrida.pinRecusado, JSON.stringify(corrida));
 
+    /* ---------------- 17c. Novo paciente por foto ---------------- */
+    await irPara(`${base}?foto#/lista/todos`);
+    await prep();
+    const porFoto = await js(async () => {
+      const ate = async (f) => {
+        for (let i = 0; i < 60; i += 1) {
+          const v = f();
+          if (v) return v;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return null;
+      };
+      const original = window.fetch;
+      const pedidos = [];
+      let falhar = true;
+      const secoes = Object.fromEntries(['identificacao', 'diagnostico', 'comorbidades', 'alergias', 'medicacoes', 'cirurgia', 'exames', 'dispositivos', 'antibioticos', 'pendencias', 'atencao'].map((k) => [k, []]));
+      const dados = { secoes: { ...secoes, exames: ['Creatinina 1,9'] }, faltando: [], cabecalho: { nome: 'Foto Teste (fictício)', leito: '412', idade: '60', sexo: 'F', alergias: 'Dipirona' }, usoContinuo: ['Losartana 50 mg'] };
+      window.fetch = async (url, o) => {
+        pedidos.push(JSON.parse(o.body));
+        if (falhar) return new Response(JSON.stringify({ error: { message: 'x' } }), { status: 429 });
+        return new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(dados) }] } }] }), { status: 200 });
+      };
+      try {
+        $('#btn-importar-foto').click();
+        const inp = await ate(() => $('#importar-tasy-fotos'));
+        const tela = document.createElement('canvas');
+        tela.width = 300;
+        tela.height = 200;
+        const png = await new Promise((r) => tela.toBlob(r, 'image/png'));
+        const dt = new DataTransfer();
+        dt.items.add(new File([png], 'print.png', { type: 'image/png' }));
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event('change'));
+        const extrair = () => botaoComTexto('Extrair e revisar', inp.closest('dialog')).click();
+        extrair();
+        const erro = await ate(() => inp.closest('dialog').querySelector('[role="alert"]'));
+        const falhou = Boolean(erro?.textContent.includes('Limite de uso')) && $$('#importar-tasy-previa .foto-mini').length === 1;
+        falhar = false;
+        await ate(() => !$('dialog[open] [aria-busy="true"]'));
+        extrair();
+        const nome = await ate(() => $('dialog[open] [name="nome"]'));
+        const lido = nome?.value;
+        botaoComTexto('Criar paciente', nome.closest('dialog')).click();
+        const salvo = await ate(() => JSON.parse(localStorage.getItem('prontuario-rapido:v1')).pacientes.find((p) => p.nome === 'Foto Teste (fictício)'));
+        const imagem = pedidos.at(-1).contents[0].parts.find((x) => x.inlineData)?.inlineData;
+        return { falhou, lido, leito: salvo?.leito, alergias: salvo?.alergias, creatinina: salvo?.creatinina, exameNoResumo: Boolean(salvo?.resumo?.organizado.includes('Creatinina 1,9')), imagem: imagem?.mimeType === 'image/jpeg' && imagem.data.length > 100 };
+      } finally {
+        window.fetch = original;
+      }
+    });
+    verificar(
+      'foto na tela inicial vira paciente depois da revisão; se a IA falha, avisa e mantém a foto',
+      porFoto.falhou && porFoto.lido === 'Foto Teste (fictício)' && porFoto.leito === '412' && porFoto.alergias === 'Dipirona' && !porFoto.creatinina && porFoto.exameNoResumo && porFoto.imagem,
+      JSON.stringify(porFoto),
+    );
+
     verificar('sem erros no console', errosConsole.length === 0, errosConsole.join('\n'));
 
     /* ---------------- 18. Duas abas e sem internet (por último: gera erros de rede esperados) ---------------- */

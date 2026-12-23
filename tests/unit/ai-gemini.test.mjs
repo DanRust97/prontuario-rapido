@@ -5,11 +5,13 @@ import {
   chaveAtiva,
   checarEvolucao,
   iaConfigurada,
+  importarPacienteIA,
   melhorarEncaminhamento,
   organizarResumo,
   provedorIA,
   revisarPrescricaoIA,
   semNome,
+  testarIA,
   transcreverEvolucao,
 } from '../../js/ai.js';
 
@@ -291,4 +293,64 @@ test('erros da OpenAI / Codex são traduzidos para ErroIA com mensagens claras',
     () => checarEvolucao({ iaProvedor: 'openai', iaChaveOpenAI: 'sk-ok' }, {}, 'texto', '2026-12-17'),
     (e) => e instanceof ErroIA && e.codigo === 'recusa',
   );
+});
+
+test('importarPacienteIA extrai cadastro, uso contínuo e resumo de fotos/prints com schemas válidos (Gemini e OpenAI)', async () => {
+  const resposta = {
+    secoes: {
+      identificacao: ['52 anos, masculino, leito 210'],
+      diagnostico: ['Colelitíase sintomática'],
+      comorbidades: ['HAS'],
+      alergias: ['Dipirona'],
+      medicacoes: ['Losartana 50 mg'],
+      cirurgia: ['Colecistectomia videolaparoscópica'],
+      exames: ['Creatinina 1,1'],
+      dispositivos: [],
+      antibioticos: [],
+      pendencias: [],
+      atencao: [],
+    },
+    faltando: ['Peso'],
+    cabecalho: {
+      nome: 'José Fictício',
+      leito: '210',
+      idade: '52',
+      sexo: 'm',
+      peso: '',
+      creatinina: '1,1',
+      dataInternacao: '2026-12-20',
+      diagnostico: 'Colelitíase sintomática',
+      cirurgia: 'Colecistectomia videolaparoscópica',
+      dataCirurgia: '2026-12-21',
+      alergias: 'Dipirona',
+      comorbidades: 'HAS',
+    },
+    usoContinuo: ['Losartana 50 mg VO 12/12h', 'Hidroclorotiazida 25 mg VO 1x/dia'],
+  };
+
+  const cGem = mockGemini(resposta);
+  const rGem = await importarPacienteIA(
+    { iaProvedor: 'gemini', iaChave: 'AIza123' },
+    { texto: '', imagens: [{ mimeType: 'image/jpeg', base64: 'YWJj' }] },
+  );
+  validarSchemaGemini(cGem[0].body.generationConfig.responseSchema);
+  assert.equal(rGem.cabecalho.nome, 'José Fictício');
+  assert.equal(rGem.cabecalho.sexo, 'M');
+  assert.equal(rGem.cabecalho.creatinina, undefined, 'creatinina de foto pode ser antiga: não entra no cadastro com a data de hoje');
+  assert.ok(rGem.secoes.exames.includes('Creatinina 1,1'));
+  assert.equal(rGem.cabecalho.dataInternacao, '2026-12-20');
+  assert.equal(rGem.usoContinuo, 'Losartana 50 mg VO 12/12h\nHidroclorotiazida 25 mg VO 1x/dia');
+
+  const cOai = mockOpenAI(resposta);
+  const rOai = await importarPacienteIA(
+    { iaProvedor: 'openai', iaChaveOpenAI: 'sk-123' },
+    { texto: '', imagens: [{ mimeType: 'image/jpeg', base64: 'YWJj' }] },
+  );
+  validarSchemaOpenAI(cOai[0].body.text.format.schema);
+  assert.equal(rOai.cabecalho.leito, '210');
+
+  const cTeste = mockGemini({ ok: 'sim' });
+  assert.equal(await testarIA({ iaProvedor: 'gemini', iaChave: 'AIza123' }), true);
+  validarSchemaGemini(cTeste[0].body.generationConfig.responseSchema);
+  assert.ok(cTeste[0].body.generationConfig.maxOutputTokens >= 1024, 'modelo que raciocina precisa de folga');
 });

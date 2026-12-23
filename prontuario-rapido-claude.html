@@ -2237,6 +2237,78 @@ dialog.modal footer {
   }
 }
 
+/* Miniaturas de fotos/prints e atalho de importação com IA */
+.fotos-previa {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.fotos-previa:empty {
+  display: none;
+}
+.foto-mini {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 14rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.3rem;
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio-p);
+  background: var(--superficie-2);
+}
+.foto-mini img {
+  width: 2.75rem;
+  height: 2.75rem;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+  background: var(--superficie);
+}
+.foto-mini .foto-nome {
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.foto-mini .remover {
+  flex: none;
+  min-width: 1.9rem;
+  min-height: 1.9rem;
+  padding: 0.15rem;
+}
+.atalho-foto-novo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px dashed var(--borda-forte);
+  border-radius: var(--raio-p);
+  background: var(--superficie-2);
+}
+.aviso-ia-modal {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+.teste-ia-status {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+.teste-ia-status:empty {
+  display: none;
+}
+.teste-ia-status.ok {
+  color: var(--verde);
+}
+.teste-ia-status.erro {
+  color: var(--vermelho);
+}
+
 </style>
     <script>
       // Aplica tema e zoom salvos antes da primeira pintura (evita piscar).
@@ -4588,6 +4660,837 @@ const pdfDeTexto = __exp.pdfDeTexto = (texto) => {
 __exp.claude = claude; __exp.aoLigarRecurso = aoLigarRecurso; __exp.pdfDeTexto = pdfDeTexto;
 });
 
+__def('js/core/resumo.js', (__exp, __req) => {
+const { listaAlergias, normalizar, paraTasy, temAlergia } = __req('js/core/util.js');
+
+const SECOES_RESUMO = __exp.SECOES_RESUMO = [
+  { id: 'identificacao', titulo: 'IDENTIFICAÇÃO' },
+  { id: 'diagnostico', titulo: 'DIAGNÓSTICO E HISTÓRIA' },
+  { id: 'comorbidades', titulo: 'COMORBIDADES' },
+  { id: 'alergias', titulo: 'ALERGIAS' },
+  { id: 'medicacoes', titulo: 'MEDICAÇÕES EM USO' },
+  { id: 'cirurgia', titulo: 'CIRURGIA / PROCEDIMENTOS' },
+  { id: 'exames', titulo: 'EXAMES RELEVANTES' },
+  { id: 'dispositivos', titulo: 'DISPOSITIVOS' },
+  { id: 'antibioticos', titulo: 'ANTIBIÓTICOS (dia de uso)' },
+  { id: 'pendencias', titulo: 'PENDÊNCIAS' },
+  { id: 'atencao', titulo: 'PONTOS DE ATENÇÃO' },
+];
+
+const CAMPOS_CABECALHO = __exp.CAMPOS_CABECALHO = [
+  { id: 'nome', rotulo: 'Nome' },
+  { id: 'leito', rotulo: 'Leito' },
+  { id: 'idade', rotulo: 'Idade' },
+  { id: 'sexo', rotulo: 'Sexo' },
+  { id: 'peso', rotulo: 'Peso (kg)' },
+  { id: 'diagnostico', rotulo: 'Diagnóstico' },
+  { id: 'cirurgia', rotulo: 'Cirurgia realizada' },
+  { id: 'dataCirurgia', rotulo: 'Data da cirurgia' },
+  { id: 'alergias', rotulo: 'Alergias' },
+  { id: 'comorbidades', rotulo: 'Comorbidades' },
+];
+
+// Ordem importa: o primeiro padrão que casar define a seção do trecho.
+const REGRAS = [
+  ['alergias', /alergi|\bnkda\b/],
+  ['antibioticos', /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|tazocin|meropenem|vancomicina|ampicilina|gentamicina|clindamicina|levofloxacino|cefepime|antibiot|\batb\b/],
+  ['dispositivos', /dreno|sonda|\bsvd\b|\bsng\b|\bsne\b|\bcvc\b|cateter|\bpicc\b|traqueost|ostomia|\btot\b|intubad/],
+  ['cirurgia', /cirurgi|operad|ectomia|otomia|plastia|laparotom|laparoscop|videolap|procedimento|\bdpo\b|anastomose/],
+  ['exames', /\bhb\b|hemoglobina|leuc|plaq|\bpcr\b|creat|ureia|\btgo\b|\btgp\b|bilirrub|amilase|lipase|lactato|gasometr|\binr\b|\brx\b|raio x|\btc\b|tomografia|\busg?\b|ultrass|\brnm\b|resson|\becg\b|ecocardio|hemograma|exame/],
+  ['medicacoes', /\d+\s*(mg|mcg|ui)\b|\bvo\b|comprimido|\bcp\b|uso continuo|em uso|losartana|metformina|enalapril|insulina|levotiroxina|sinvastatina|atenolol|hidroclorotiazida|omeprazol/],
+  ['comorbidades', /\bhas\b|hipertens|\bdm\d?\b|diabet|\bdpoc\b|asma|\bicc\b|insuficiencia|cardiopat|tabag|etilis|obes|hipotireoid|\bdrc\b|\birc\b|\bavc\b|\biam\b|dislipid|comorbid/],
+  ['pendencias', /pend|aguard|solicit|programad|agendad|a fazer|resultado/],
+  ['atencao', /atencao|cuidado|risco|instab|grave|piora|febre|sepse|hipotens|dessatur|sangramento|queda|delirium|anticoag|varfarina|marevan|rivaroxabana|apixabana|clopidogrel|\baas\b/],
+  ['identificacao', /\banos\b|idade|sexo|masculino|feminino|leito|quarto|\bpeso\b|\bkg\b|paciente|\bnome\b/],
+];
+
+function trechos(texto) {
+  return String(texto ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n|;|(?<=[a-zà-ú0-9)])\.\s+(?=[A-ZÀ-Ú])/)
+    .map((s) => s.replace(/^[\s\-–•*]+/, '').trim())
+    .filter((s) => s.length > 1);
+}
+
+function classificarTrecho(trecho) {
+  const n = normalizar(trecho);
+  for (const [secao, re] of REGRAS) if (re.test(n)) return secao;
+  return 'diagnostico';
+}
+
+const pega = (re, texto) => {
+  const m = texto.match(re);
+  return m ? m[1].trim().replace(/[.;,]+$/, '') : '';
+};
+
+/** Alergias escritas no texto. Alergia citada sempre vence "nega outras alergias"; na dúvida devolve ''. */
+function extrairAlergias(texto) {
+  const achadas = [];
+  let nega = /\bnkda\b/i.test(texto);
+  for (const frase of texto.split(/\n|;|\||\.(?:\s|$)/)) {
+    const m = frase.match(/^(.*?)\bal[eé]rgi(?:as?|c[oa]s?)\b(.*)$/i);
+    if (!m) continue;
+    const resto = m[2]
+      .replace(/^\s*(?:(?:medicamentos[ao]s?|alimentar(?:es)?)\b)?\s*(?:[:-]|(?:aos?|às?|as?|com|de|por)\s)?\s*(?:medicamentos?\s*:)?\s*/i, '')
+      .replace(/[.,\s]+$/, '');
+    if (/^[<[]/.test(resto)) continue;
+    if (/\b(?:nega|negou|sem|n[ãa]o)\b[^,]*$/i.test(m[1])) {
+      // "Nega alergia a penicilina" só exclui a penicilina: não dá para concluir que nega todas.
+      if (!resto || !temAlergia(`nega ${resto}`)) nega = true;
+    } else if (resto && !temAlergia(resto)) nega = true;
+    else achadas.push(...listaAlergias(resto));
+  }
+  if (achadas.length) return achadas.join(', ');
+  return nega ? 'Nega' : '';
+}
+
+const ROTULO_USO = /^.*?\b(?:em uso(?: cont[ií]nuo)?|(?:de )?uso cont[ií]nuo)\b(?: do paciente| de)?\s*:?\s*/i;
+
+/** Uso contínuo: só o que o texto chama de "em uso" / "uso contínuo" (a medicação da internação fica de fora). */
+function extrairUsoContinuo(texto) {
+  const itens = [];
+  let noBloco = false;
+  for (const bruta of texto.split('\n')) {
+    const linha = bruta.trim();
+    const rotulo = linha.match(ROTULO_USO);
+    if (!rotulo) {
+      // O bloco termina numa linha vazia ou no próximo título (RECOMENDAÇÕES, EXAMES:).
+      // Remédio em maiúsculas ("LOSARTANA 50 MG") não é título: título não tem número.
+      if (!linha || /^[^\d:]{3,40}:/.test(linha) || (linha === linha.toUpperCase() && !/\d/.test(linha))) noBloco = false;
+      if (noBloco) itens.push(linha);
+      continue;
+    }
+    const resto = linha.slice(rotulo[0].length);
+    noBloco = !resto && (/:$/.test(linha) || linha === linha.toUpperCase());
+    if (/\b(?:nega|sem|n[ãa]o)\b/i.test(rotulo[0])) continue;
+    itens.push(...resto.split(/;|\.\s+/));
+  }
+  return itens
+    .map((s) => s.replace(/^\s*(?:\d+\s*[-.)]|[-•*])\s+/, '').replace(/[.;,\s]+$/, '').trim())
+    .filter((s) => s && !s.startsWith('<') && !/^(?:nega|nenhum|n[ãa]o|sem)\b/i.test(s) && !['antibioticos', 'dispositivos'].includes(classificarTrecho(s)))
+    .join('\n');
+}
+
+/** Peso: vale o que está escrito como "peso"; sem rótulo, ignora quilos perdidos ou ganhos. */
+function extrairPeso(t) {
+  const rotulado = pega(/\bpeso\b(?:\s+(?:atual|estimado|aferido|aproximado|de))*\s*[:=-]?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:kg|quilos?)\b/i, t);
+  if (rotulado) return rotulado;
+  for (const m of t.matchAll(/(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*kg\b/gi)) {
+    if (!/(?:perd|ganh|emagre|engord|reduz|aument)[^\n.;]*$/i.test(t.slice(Math.max(0, m.index - 40), m.index))) return m[1];
+  }
+  return '';
+}
+
+/** Idade: pula "há 40 anos" e "tabagista por 40 anos". */
+function extrairIdade(t) {
+  for (const m of t.matchAll(/(?<!\d)(\d{1,3})\s*anos\b(?!\s*(?:atr[áa]s|de\s+(?:tabag|etilis|evolu|doen)))/gi)) {
+    if (!/\b(?:h[áa]|por|durante|faz|dos|aos)\s+(?:cerca de |mais de |aproximadamente )?$/i.test(t.slice(Math.max(0, m.index - 30), m.index))) return m[1];
+  }
+  return '';
+}
+
+/** Dados para o cabeçalho encontrados no texto (só o que está escrito; nada é deduzido). */
+function extrairCabecalho(texto) {
+  const t = String(texto ?? '');
+  const out = {};
+  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b(?:leito|idade|sexo|dn|prontu[áa]rio)\b|\b\d{1,3}\s*anos\b|$))/i, t);
+  out.leito = pega(/\bleito\s*(?:n[ºo°]\.?|:)?\s*([A-Za-z]?\d+[A-Za-z0-9-]*)/i, t);
+  out.idade = extrairIdade(t);
+  const sexo = t.match(/\b(masculin[oa]|feminin[oa]|sexo\s*:?\s*[MF])\b/i);
+  if (sexo) out.sexo = /f/i.test(sexo[1].replace(/sexo\s*:?\s*/i, '').charAt(0)) ? 'F' : 'M';
+  out.peso = extrairPeso(t);
+  out.diagnostico = pega(/\b(?:hd|diagn[oó]stico|hip[oó]tese diagn[oó]stica)\s*:\s*([^\n;]+)/i, t);
+  out.cirurgia = pega(/\b(?:submetid[oa] a|cirurgia realizada\s*:|cirurgia\s*:)\s*([^\n;.]+)/i, t);
+  // A data já vai no campo próprio.
+  if (out.cirurgia) out.cirurgia = out.cirurgia.replace(/\s*[-,(]?\s*\b(?:em|no dia|dia|na data de)\s+\d{1,2}(?:[/.].*)?$/i, '');
+  // "CIRURGIA GERAL - 18/12/2026" é o título do documento, não a data da operação; e a data tem de estar na mesma frase.
+  const data = t.match(/\b(?:cirurgia(?!\s+geral\b)|operad[oa]|submetid[oa])[^\n.;]*?\b(\d{2})[/.](\d{2})[/.](\d{4})\b/i);
+  if (data) out.dataCirurgia = `${data[3]}-${data[2]}-${data[1]}`;
+  out.alergias = extrairAlergias(t);
+  const comorb = [];
+  for (const tr of trechos(t)) if (classificarTrecho(tr) === 'comorbidades') comorb.push(tr.replace(/^comorbidades?\s*:\s*/i, ''));
+  out.comorbidades = comorb.join(', ');
+  // "<comorbidades>" é campo em branco de um modelo, não dado.
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v && !/<[^<>\n]+>/.test(v)));
+}
+
+/** Organização sem IA: separa o texto por seções usando palavras-chave. */
+function organizarLocal(texto) {
+  const secoes = Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, []]));
+  for (const tr of trechos(texto)) secoes[classificarTrecho(tr)].push(tr);
+  const faltando = SECOES_RESUMO.filter((s) => !secoes[s.id].length).map((s) => `${s.titulo}: não informado`);
+  return { secoes, faltando, cabecalho: extrairCabecalho(texto) };
+}
+
+function textoResumo({ secoes, faltando }) {
+  const out = [];
+  for (const s of SECOES_RESUMO) {
+    const itens = secoes[s.id] || [];
+    out.push(s.titulo, ...(itens.length ? itens.map((i) => `- ${i}`) : ['- [não informado]']), '');
+  }
+  out.push('FALTANDO NO PRONTUÁRIO', ...(faltando.length ? faltando.map((f) => `- ${f}`) : ['- Nada identificado']));
+  return paraTasy(out.join('\n'));
+}
+
+/** Diferenças entre o que foi proposto e o cabeçalho atual (para o médico aplicar). */
+function propostasCabecalho(p, proposto) {
+  return CAMPOS_CABECALHO.filter((c) => {
+    const v = String(proposto?.[c.id] ?? '').trim();
+    return v && v !== String(p[c.id] ?? '').trim();
+  }).map((c) => ({ campo: c.id, rotulo: c.rotulo, atual: String(p[c.id] ?? ''), proposto: String(proposto[c.id]).trim() }));
+}
+
+/** Extrai dados cadastrais, uso contínuo e resumo organizado a partir de texto colado do Tasy. */
+function importarTextoTasy(texto) {
+  const bruto = String(texto ?? '').trim();
+  const org = organizarLocal(bruto);
+  const cab = { ...org.cabecalho };
+  return {
+    cabecalho: cab,
+    usoContinuo: extrairUsoContinuo(bruto),
+    resumo: { texto: bruto, organizado: textoResumo(org) },
+  };
+}
+
+__exp.SECOES_RESUMO = SECOES_RESUMO; __exp.CAMPOS_CABECALHO = CAMPOS_CABECALHO; __exp.classificarTrecho = classificarTrecho; __exp.extrairCabecalho = extrairCabecalho; __exp.organizarLocal = organizarLocal; __exp.textoResumo = textoResumo; __exp.propostasCabecalho = propostasCabecalho; __exp.importarTextoTasy = importarTextoTasy;
+});
+
+__def('js/ai.js', (__exp, __req) => {
+/**
+ * IA opcional (Google Gemini ou OpenAI / Codex, via APIs REST oficiais sem dependências externas).
+ * Sem chave configurada para o provedor ativo, cada ação usa a alternativa local (sem IA) da tela.
+ * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
+ */
+const { claude } = __req('js/claude.js');
+const { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } = __req('js/core/config.js');
+const { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } = __req('js/core/resumo.js');
+const { calcDPO, idadeSexo, normalizar, paraTasy, rotuloDPO, textoAlergias } = __req('js/core/util.js');
+
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
+const MOTIVOS_BLOQUEIO_GEMINI = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
+
+class ErroIA extends Error {
+  constructor(codigo, mensagem) {
+    super(mensagem);
+    this.codigo = codigo;
+  }
+}
+
+function provedorIA(config) {
+  return config?.iaProvedor === 'openai' ? 'openai' : 'gemini';
+}
+
+function chaveAtiva(config) {
+  return (provedorIA(config) === 'openai' ? config?.iaChaveOpenAI : config?.iaChave) || '';
+}
+
+function iaConfigurada(config) {
+  // Dentro do Claude, a internet do app é fechada: chave de fora não funciona, e a IA do próprio Claude não precisa de chave.
+  return claude.dentro ? Boolean(claude.sample) : Boolean(chaveAtiva(config).trim());
+}
+
+const SISTEMA = [
+  'Você auxilia o Dr. Daniel Rust Elias, cirurgião geral em Manhumirim-MG, a preparar textos para o prontuário eletrônico Tasy.',
+  'Regras obrigatórias:',
+  '1) Nunca invente dado clínico. O que não estiver no material fica vazio ("") ou como [não informado].',
+  '2) Texto puro: sem markdown, sem emoji, sem subscrito (escreva SatO2, FiO2).',
+  '3) Português do Brasil, frases curtas e termos médicos usuais.',
+  '4) Suas respostas são sugestões; o médico revisa tudo antes de salvar.',
+].join('\n');
+
+function extrairJSON(texto) {
+  const limpo = String(texto || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  return JSON.parse(limpo);
+}
+
+/** Converte schema neutro para OpenAPI 3.0 do Gemini (tipos em maiúsculas, sem additionalProperties). */
+function schemaParaGemini(s) {
+  const out = { ...s, type: String(s.type || 'string').toUpperCase() };
+  delete out.additionalProperties;
+  if (out.properties) {
+    out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, schemaParaGemini(v)]));
+  }
+  if (out.items) out.items = schemaParaGemini(out.items);
+  return out;
+}
+
+/** Converte schema neutro para JSON Schema estrito da OpenAI (additionalProperties: false em objetos). */
+function schemaParaOpenAI(s) {
+  const tipo = String(s.type || 'string').toLowerCase();
+  const out = { ...s, type: tipo };
+  if (tipo === 'object') {
+    out.additionalProperties = false;
+    if (out.properties) {
+      out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, schemaParaOpenAI(v)]));
+    }
+  }
+  if (out.items) out.items = schemaParaOpenAI(out.items);
+  return out;
+}
+
+function normalizarImagem(img) {
+  if (img?.inlineData) return { mimeType: img.inlineData.mimeType || 'image/jpeg', base64: img.inlineData.data };
+  return { mimeType: img?.mimeType || 'image/jpeg', base64: img?.base64 || '' };
+}
+
+function erroGemini(status, corpo, modelo = '') {
+  const msg = corpo?.error?.message || '';
+  const reason = corpo?.error?.details?.find((d) => d?.reason)?.reason || '';
+  if (reason === 'API_KEY_INVALID' || status === 401) return new ErroIA('auth', 'Chave da API Gemini inválida.');
+  if (status === 403) return new ErroIA('permissao', msg ? `Chave sem permissão para o Gemini: ${msg}` : 'Chave sem permissão para este modelo Gemini.');
+  if (status === 429) return new ErroIA('limite', 'Limite de uso da IA atingido. Tente em instantes.');
+  if (status === 404) return new ErroIA('modelo', `Modelo Gemini${modelo ? ` (${modelo})` : ''} não encontrado ou indisponível para esta chave.`);
+  if (status === 400) return new ErroIA('requisicao', msg ? `A IA recusou a requisição: ${msg}` : 'Requisição inválida para a IA.');
+  return new ErroIA('api', `Erro da IA (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
+}
+
+function erroOpenAI(status, corpo, modelo = '') {
+  const msg = corpo?.error?.message || '';
+  const code = corpo?.error?.code || '';
+  if (code === 'invalid_api_key' || status === 401) return new ErroIA('auth', 'Chave da API OpenAI inválida.');
+  if (status === 403) return new ErroIA('permissao', msg ? `Chave sem permissão na OpenAI: ${msg}` : 'Chave sem permissão para este modelo OpenAI/Codex.');
+  if (status === 429) return new ErroIA('limite', 'Limite de uso da OpenAI atingido. Tente em instantes.');
+  if (status === 404) return new ErroIA('modelo', `Modelo OpenAI/Codex${modelo ? ` (${modelo})` : ''} não encontrado ou indisponível para esta chave.`);
+  if (status === 400) return new ErroIA('requisicao', msg ? `A OpenAI recusou a requisição: ${msg}` : 'Requisição inválida para a OpenAI.');
+  return new ErroIA('api', `Erro da OpenAI (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
+}
+
+async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
+  const chave = chaveAtiva(config).trim();
+  if (chave.startsWith('sk-ant-')) {
+    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave do Google Gemini (AIza…) ou mude para OpenAI / Codex.');
+  }
+  if (chave.startsWith('sk-')) {
+    throw new ErroIA('auth', 'Esta chave parece ser da OpenAI. Mude o provedor para OpenAI / Codex ou informe uma chave Gemini (AIza…).');
+  }
+  const modelo = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
+  const url = `${GEMINI_API_BASE}/${encodeURIComponent(modelo)}:generateContent`;
+  const imagens = conteudo.map((img) => {
+    const { mimeType, base64 } = normalizarImagem(img);
+    return { inlineData: { mimeType, data: base64 } };
+  });
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': chave,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SISTEMA }] },
+        contents: [{ role: 'user', parts: [...imagens, { text: instrucao }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: maxTokens,
+          responseMimeType: 'application/json',
+          responseSchema: schemaParaGemini(schema),
+        },
+      }),
+    });
+  } catch {
+    throw new ErroIA('conexao', 'Sem conexão com a IA.');
+  }
+
+  const resp = await res.json().catch(() => null);
+  if (!res.ok) throw erroGemini(res.status, resp, modelo);
+
+  if (resp?.promptFeedback?.blockReason) {
+    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
+  }
+  const candidato = resp?.candidates?.[0];
+  if (!candidato) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
+  if (MOTIVOS_BLOQUEIO_GEMINI.has(candidato.finishReason)) {
+    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
+  }
+  if (candidato.finishReason === 'MAX_TOKENS') {
+    throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
+  }
+
+  const texto = (candidato.content?.parts || [])
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('');
+
+  try {
+    return extrairJSON(texto);
+  } catch {
+    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
+  }
+}
+
+async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchema = 'resposta', maxTokens = 8192 }) {
+  const chave = chaveAtiva(config).trim();
+  if (chave.startsWith('AIza')) {
+    throw new ErroIA('auth', 'Esta chave é do Google Gemini. Informe uma chave da OpenAI (sk-…) ou mude o provedor para Google Gemini.');
+  }
+  if (chave.startsWith('sk-ant-')) {
+    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave da OpenAI (sk-…) ou do Google Gemini (AIza…).');
+  }
+  const modelo = /^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || '')) ? config.iaModeloOpenAI : MODELO_OPENAI_PADRAO;
+  const imagens = conteudo.map((img) => {
+    const { mimeType, base64 } = normalizarImagem(img);
+    return { type: 'input_image', image_url: `data:${mimeType};base64,${base64}` };
+  });
+
+  let res;
+  try {
+    res = await fetch(OPENAI_RESPONSES_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${chave}`,
+      },
+      body: JSON.stringify({
+        model: modelo,
+        instructions: SISTEMA,
+        input: [{ role: 'user', content: [...imagens, { type: 'input_text', text: instrucao }] }],
+        max_output_tokens: maxTokens,
+        text: {
+          format: {
+            type: 'json_schema',
+            name: nomeSchema,
+            strict: true,
+            schema: schemaParaOpenAI(schema),
+          },
+        },
+      }),
+    });
+  } catch {
+    throw new ErroIA('conexao', 'Sem conexão com a OpenAI.');
+  }
+
+  const resp = await res.json().catch(() => null);
+  if (!res.ok) throw erroOpenAI(res.status, resp, modelo);
+
+  if (resp?.status === 'incomplete' && resp?.incomplete_details?.reason === 'max_output_tokens') {
+    throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
+  }
+  if (resp?.status === 'failed') {
+    throw new ErroIA('api', resp?.error?.message || 'Falha na geração da OpenAI.');
+  }
+
+  const partes = (resp?.output || []).flatMap((item) => (Array.isArray(item?.content) ? item.content : []));
+  if (partes.some((p) => p?.type === 'refusal')) {
+    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
+  }
+  const texto =
+    (typeof resp?.output_text === 'string' && resp.output_text) ||
+    partes
+      .filter((p) => p?.type === 'output_text' && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('');
+
+  if (!texto) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
+
+  try {
+    return extrairJSON(texto);
+  } catch {
+    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
+  }
+}
+
+/** Garante o formato combinado: campo que a IA deixou de fora fica vazio, e opção desconhecida também. */
+function completar(schema, v) {
+  if (schema.type === 'object') return Object.fromEntries(Object.entries(schema.properties).map(([k, s]) => [k, completar(s, v?.[k])]));
+  if (schema.type === 'array') return Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined).map((x) => completar(schema.items, x)) : [];
+  const t = typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+  return schema.enum && !schema.enum.includes(t) ? '' : t;
+}
+
+const ERROS_CLAUDE = {
+  not_granted: 'A IA do Claude não foi autorizada neste app. Libere em Permissões, no menu do artefato.',
+  sampling_disabled: 'A IA do Claude está desligada nesta conta.',
+  rate_limited: 'Limite de uso do Claude atingido. Tente mais tarde.',
+  refused: 'A IA não respondeu a este pedido. Faça sem IA.',
+  image_rejected: 'A IA não aceitou esta foto. Tente outra mais nítida.',
+  images_unavailable: 'Leitura de foto não está disponível aqui.',
+};
+
+/** IA do próprio Claude (só existe quando o app roda como artefato). Não usa chave. */
+async function pedirClaude({ instrucao, conteudo = [], schema }) {
+  const images = conteudo.map((img) => {
+    const { mimeType, base64 } = normalizarImagem(img);
+    return new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: mimeType });
+  });
+  const pedido = [SISTEMA, '', instrucao, '', 'Responda SOMENTE com um objeto JSON neste formato (JSON Schema), sem nenhum texto antes ou depois:', JSON.stringify(schema)].join('\n');
+  let r;
+  try {
+    r = await claude.sample(pedido, { cache: false, ...(images.length ? { images } : {}) });
+  } catch (e) {
+    throw new ErroIA(e?.code || 'api', ERROS_CLAUDE[e?.code] || 'A IA do Claude não respondeu. Tente de novo.');
+  }
+  if (r?.truncated) throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
+  const t = String(r?.text || '');
+  try {
+    return completar(schema, extrairJSON(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)));
+  } catch {
+    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
+  }
+}
+
+async function pedirJSON(config, opts) {
+  if (claude.sample) return pedirClaude(opts);
+  if (!iaConfigurada(config)) throw new ErroIA('sem-chave', 'IA não configurada (Configurações > Chave da API).');
+  return provedorIA(config) === 'openai' ? pedirOpenAI(config, opts) : pedirGemini(config, opts);
+}
+
+function carregarImagemHTML(arquivo) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const usarUrl = typeof URL?.createObjectURL === 'function';
+    let url = '';
+    const limpar = () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+    img.onload = () => {
+      limpar();
+      resolve(img);
+    };
+    img.onerror = () => {
+      limpar();
+      if (usarUrl && typeof FileReader !== 'undefined') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img2 = new Image();
+          img2.onload = () => resolve(img2);
+          img2.onerror = () => reject(new ErroIA('imagem', 'Não consegui abrir esta imagem. Tente um print em PNG/JPG ou outra foto.'));
+          img2.src = String(reader.result || '');
+        };
+        reader.onerror = () => reject(new ErroIA('imagem', 'Não consegui ler o arquivo de imagem.'));
+        reader.readAsDataURL(arquivo);
+        return;
+      }
+      reject(new ErroIA('imagem', 'Não consegui abrir esta imagem. Tente um print em PNG/JPG ou outra foto.'));
+    };
+    if (usarUrl) {
+      url = URL.createObjectURL(arquivo);
+      img.src = url;
+    } else if (typeof FileReader !== 'undefined') {
+      const reader = new FileReader();
+      reader.onload = () => {
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => reject(new ErroIA('imagem', 'Não consegui ler o arquivo de imagem.'));
+      reader.readAsDataURL(arquivo);
+    } else {
+      reject(new ErroIA('imagem', 'Este navegador não conseguiu abrir a imagem.'));
+    }
+  });
+}
+
+function desenharJPEG(fonte, largura, altura, maxLado, qualidade = 0.88) {
+  const escala = Math.min(1, maxLado / Math.max(largura || 1, altura || 1));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(largura * escala));
+  canvas.height = Math.max(1, Math.round(altura * escala));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new ErroIA('imagem', 'Não consegui preparar a imagem neste aparelho.');
+  // Prints PNG podem ter fundo transparente; sem fundo branco viram preto no JPEG.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(fonte, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', qualidade);
+  const base64 = dataUrl.startsWith('data:image/') ? dataUrl.split(',')[1] || '' : '';
+  return base64;
+}
+
+/** Reduz a foto/print (celular costuma mandar 4000 px) e devolve bloco JPEG neutro para Gemini ou OpenAI. */
+async function imagemParaBloco(arquivo, maxLado = 2048) {
+  let fonte = null;
+  let largura = 0;
+  let altura = 0;
+  let fechar = null;
+  try {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(arquivo);
+        fonte = bitmap;
+        largura = bitmap.width;
+        altura = bitmap.height;
+        fechar = () => bitmap.close?.();
+      } catch {
+        // iOS Safari / alguns prints/HEIC podem falhar em createImageBitmap: tenta via <img>.
+      }
+    }
+    if (!fonte) {
+      const img = await carregarImagemHTML(arquivo);
+      fonte = img;
+      largura = img.naturalWidth || img.width;
+      altura = img.naturalHeight || img.height;
+    }
+    if (!largura || !altura) throw new ErroIA('imagem', 'A imagem parece vazia ou corrompida.');
+    let base64 = desenharJPEG(fonte, largura, altura, maxLado, 0.88);
+    // Safari iOS pode devolver "data:," se o canvas estourar memória: tenta uma vez menor.
+    if (!base64) base64 = desenharJPEG(fonte, largura, altura, Math.min(1280, maxLado), 0.82);
+    if (!base64) throw new ErroIA('imagem', 'Não consegui converter esta imagem. Tente um print menor ou outra foto.');
+    return { mimeType: 'image/jpeg', base64 };
+  } catch (e) {
+    if (e instanceof ErroIA) throw e;
+    throw new ErroIA('imagem', 'Não consegui ler esta imagem. Tente um print em PNG/JPG ou outra foto.');
+  } finally {
+    fechar?.();
+  }
+}
+
+/** Testa rapidamente se a chave e o modelo ativos respondem. */
+async function testarIA(config) {
+  await pedirJSON(config, {
+    nomeSchema: 'teste_conexao',
+    // Modelos que raciocinam gastam parte do limite antes de responder.
+    maxTokens: 2048,
+    schema: objeto({ ok: str }),
+    instrucao: 'Responda apenas com {"ok":"sim"}.',
+  });
+  return true;
+}
+
+/** Contexto clínico sem o nome do paciente. */
+function contexto(p, hoje) {
+  const dpo = calcDPO(p.dataCirurgia, hoje);
+  return [
+    `Idade/sexo: ${idadeSexo(p) || '[não informado]'}`,
+    `Peso: ${p.peso ? `${p.peso} kg` : '[não informado]'}`,
+    `Diagnóstico: ${semNome(p.diagnostico || '[não informado]', p)}`,
+    `Cirurgia: ${semNome(p.cirurgia || '[não informado]', p)}${dpo !== null ? ` (${rotuloDPO(dpo)})` : ''}`,
+    `Alergias: ${textoAlergias(p.alergias)}`,
+    `Comorbidades: ${semNome(p.comorbidades || '[não informado]', p)}`,
+    `Pendências abertas: ${semNome((p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto).join('; ') || 'nenhuma', p)}`,
+  ].join('\n');
+}
+
+const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
+
+/**
+ * Tira do texto o nome do paciente (inteiro ou em parte, com ou sem acento), CPF e telefone.
+ * Um sobrenome sozinho fica: pode ser palavra clínica ("Costa", "Rosa").
+ */
+function semNome(texto, p) {
+  const s = String(texto ?? '')
+    .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '<cpf>')
+    .replace(/(?:\(\d{2}\)\s*\d{4,5}|\b9\d{4})-\d{4}\b/g, '<telefone>');
+  const partes = normalizar(p?.nome)
+    .split(' ')
+    .filter((x) => x.length > 1 && !/^(?:d[aeo]s?|e)$/.test(x));
+  if (!partes.length) return s;
+  const parte = `(?:${partes.map((x) => [...x].map((c) => ACENTOS[c] || c).join('')).join('|')})`;
+  const fim = '(?![\\p{L}\\p{N}])';
+  const resto = `(?:[\\s.]+(?:(?:d[aeo]s?|e)\\s+)?${parte}${fim})`;
+  return s
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])${parte}${fim}${resto}${partes.length > 1 ? '+' : '*'}`, 'giu'), '<nome>')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])((?:d\\.|dona|sra?\\.?|senhora?|seu)\\s+)${parte}${fim}`, 'giu'), '$1<nome>');
+}
+
+const str = { type: 'string' };
+const listaStr = { type: 'array', items: str };
+const objeto = (props) => ({
+  type: 'object',
+  required: Object.keys(props),
+  properties: props,
+});
+
+async function organizarResumo(config, { texto, imagens = [], p = null }) {
+  // O nome sai do texto antes do envio e volta aqui, no próprio aparelho.
+  const nomeNoTexto = extrairCabecalho(texto).nome || '';
+  const nome = nomeNoTexto || (p?.nome || '').trim();
+  const textoSemNome = semNome(semNome(texto, p), { nome: nomeNoTexto });
+  const comNome = (x) => paraTasy(nome ? String(x).replaceAll('<nome>', nome) : x);
+  const schema = objeto({
+    secoes: objeto(Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, listaStr]))),
+    faltando: listaStr,
+    cabecalho: objeto(Object.fromEntries(CAMPOS_CABECALHO.map((c) => [c.id, str]))),
+  });
+  const r = await pedirJSON(config, {
+    nomeSchema: 'organizar_resumo',
+    conteudo: imagens,
+    schema,
+    instrucao: [
+      'Organize o material abaixo (texto colado e/ou fotos de documentos) em itens curtos por seção:',
+      SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; '),
+      'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
+      'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material (FALTANDO NO PRONTUÁRIO).',
+      'Em cabecalho, preencha só o que estiver escrito: sexo como M ou F, peso só o número em kg, dataCirurgia como AAAA-MM-DD, alergias separadas por vírgula. Use "" para o que não estiver no material.',
+      '',
+      'MATERIAL:',
+      textoSemNome || '(somente fotos)',
+    ].join('\n'),
+  });
+  for (const s of SECOES_RESUMO) r.secoes[s.id] = (r.secoes[s.id] || []).map(comNome);
+  r.faltando = (r.faltando || []).map((x) => paraTasy(x));
+  if (nomeNoTexto || r.cabecalho?.nome === '<nome>') r.cabecalho.nome = nomeNoTexto;
+  return r;
+}
+
+// Sem creatinina: no cadastro ela ganha a data de hoje, e a da foto pode ser antiga (entraria errada no ClCr). Fica nos exames do resumo.
+const CAMPOS_IMPORTACAO = [...CAMPOS_CABECALHO.map((c) => c.id), 'dataInternacao'];
+
+/** Extrai dados cadastrais, uso contínuo e resumo organizado de texto e/ou fotos/prints (ex.: tela do Tasy) para novo paciente. */
+async function importarPacienteIA(config, { texto = '', imagens = [] }) {
+  const nomeNoTexto = extrairCabecalho(texto).nome || '';
+  const textoSemNome = semNome(texto, { nome: nomeNoTexto });
+  const comNome = (x) => paraTasy(nomeNoTexto ? String(x).replaceAll('<nome>', nomeNoTexto) : x);
+  const schema = objeto({
+    secoes: objeto(Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, listaStr]))),
+    faltando: listaStr,
+    cabecalho: objeto(Object.fromEntries(CAMPOS_IMPORTACAO.map((id) => [id, str]))),
+    usoContinuo: listaStr,
+  });
+  const r = await pedirJSON(config, {
+    nomeSchema: 'importar_paciente',
+    conteudo: imagens,
+    schema,
+    instrucao: [
+      'Leia o material abaixo (texto colado e/ou fotos/prints da tela do prontuário Tasy, admissão, evolução ou prescrição) para cadastrar um novo paciente.',
+      'Organize em secoes (itens curtos): ' + SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; ') + '.',
+      'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
+      'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material.',
+      'Em cabecalho, preencha APENAS o que estiver escrito no material (nunca invente): nome, leito, idade (só número), sexo (M ou F), peso (só número em kg), dataInternacao (AAAA-MM-DD), diagnostico, cirurgia, dataCirurgia (AAAA-MM-DD), alergias (separadas por vírgula, ou "Nega" se escrito), comorbidades. Use "" para o que não estiver escrito.',
+      'Em usoContinuo, liste apenas medicações de uso contínuo domiciliar citadas no material (não inclua medicações da internação). Se não houver, devolva [].',
+      '',
+      'MATERIAL:',
+      textoSemNome || '(somente fotos/prints)',
+    ].join('\n'),
+  });
+  for (const s of SECOES_RESUMO) r.secoes[s.id] = (r.secoes[s.id] || []).map(comNome);
+  r.faltando = (r.faltando || []).map((x) => paraTasy(x));
+  const cab = {};
+  for (const id of CAMPOS_IMPORTACAO) {
+    const val = paraTasy(r.cabecalho?.[id] || '').trim();
+    if (val) cab[id] = val;
+  }
+  if (nomeNoTexto || cab.nome === '<nome>') cab.nome = nomeNoTexto;
+  if (cab.sexo) {
+    const sx = cab.sexo.trim().toUpperCase();
+    cab.sexo = sx.startsWith('F') ? 'F' : sx.startsWith('M') ? 'M' : '';
+  }
+  const usoContinuo = (r.usoContinuo || []).map((x) => paraTasy(x).trim()).filter(Boolean).join('\n');
+  return {
+    cabecalho: cab,
+    usoContinuo,
+    secoes: r.secoes,
+    faltando: r.faltando,
+  };
+}
+
+const ENUMS_FOTO = {
+  leito: ['enfermaria', 'cti', 'nao_identificado'],
+  queixas: ['sem', 'com', 'nao_identificado'],
+  alimentacao: ['liquida', 'pastosa', 'branda', 'sem_vo', 'sne', 'zero', 'nao_identificado'],
+  nauseas: ['sem', 'nauseas', 'vomitos', 'ambos', 'nao_identificado'],
+  diurese: ['espontanea', 'ausente', 'svd', 'nao_identificado'],
+  evacuacao: ['presente', 'flatos', 'ausente', 'nao_identificado'],
+  deambulacao: ['ativa', 'restricoes', 'nao', 'nao_identificado'],
+  fo: ['boa', 'hiperemia', 'serosa', 'purulenta', 'deiscencia', 'sem', 'nao_identificado'],
+};
+
+async function transcreverEvolucao(config, imagem) {
+  const schema = objeto({
+    ...Object.fromEntries(Object.entries(ENUMS_FOTO).map(([k, v]) => [k, { type: 'string', enum: v }])),
+    obs: str,
+    conduta: str,
+    pa: str,
+    fc: str,
+    fr: str,
+    tax: str,
+    sat: str,
+    drenos: str,
+    exames: str,
+    faltando: listaStr,
+  });
+  const r = await pedirJSON(config, {
+    nomeSchema: 'transcrever_evolucao',
+    conteudo: [imagem],
+    schema,
+    instrucao: [
+      'A foto é de uma evolução de cirurgia geral escrita à mão. Transcreva para os campos.',
+      'Escolhas: leito enfermaria|cti; queixas sem|com; alimentacao liquida|pastosa|branda|sem_vo (sem dieta por via oral)|sne (sonda nasoenteral)|zero (dieta zero);',
+      'nauseas sem|nauseas|vomitos|ambos (náuseas e vômitos); diurese espontanea|ausente|svd (saco coletor externo/SVD);',
+      'evacuacao presente|flatos (eliminou flatos, sem evacuar)|ausente; deambulacao ativa (sem auxílio)|restricoes (com auxílio)|nao (restrição à deambulação);',
+      'fo boa (bom aspecto, seca)|hiperemia|serosa|purulenta|deiscencia|sem (sem FO).',
+      'Para qualquer campo de escolha acima que não esteja na foto ou esteja ilegível, use "nao_identificado".',
+      'Sinais vitais só com o número/valor escrito (pa como 120x80). Use "" para os demais campos ausentes ou ilegíveis.',
+      'Em faltando, liste cada item ausente ou ilegível de forma curta (ex.: "Diurese: ilegível", "Conduta: não escrita").',
+    ].join('\n'),
+  });
+  for (const k of Object.keys(ENUMS_FOTO)) {
+    if (!r[k] || r[k] === 'nao_identificado') r[k] = '';
+  }
+  return r;
+}
+
+async function checarEvolucao(config, p, textoEvolucao, hoje) {
+  const r = await pedirJSON(config, {
+    nomeSchema: 'checar_evolucao',
+    schema: objeto({ checar: listaStr }),
+    instrucao: [
+      'Contexto do paciente:',
+      contexto(p, hoje),
+      '',
+      'Evolução de hoje (formato curto, já revisada pelo médico):',
+      semNome(textoEvolucao, p),
+      '',
+      'Liste no máximo 5 itens curtos de "CHECAR": o que o cirurgião deve conferir hoje com base APENAS no que está acima.',
+      'Não repita a evolução, não invente achados, não prescreva. Se nada precisar ser checado, devolva lista vazia.',
+    ].join('\n'),
+  });
+  return (r.checar || []).map((x) => paraTasy(x)).filter(Boolean).slice(0, 5);
+}
+
+async function revisarPrescricaoIA(config, p, textoRx, hoje) {
+  const r = await pedirJSON(config, {
+    nomeSchema: 'revisar_prescricao',
+    schema: objeto({
+      achados: {
+        type: 'array',
+        items: objeto({
+          tipo: { type: 'string', enum: ['alergia', 'duplicidade', 'dose', 'ajuste', 'interacao', 'faltando'] },
+          texto: str,
+        }),
+      },
+    }),
+    instrucao: [
+      'Revise a prescrição de um paciente adulto de cirurgia geral. Apenas aponte problemas; não reescreva a prescrição.',
+      'Verifique: alergia (inclusive reação cruzada), duplicidade, dose, ajuste renal/peso, interações e o que falta no pós-operatório.',
+      'Seja objetivo (uma frase por achado). Se não houver dado para afirmar algo, diga o que precisa ser conferido.',
+      '',
+      'Paciente:',
+      contexto(p, hoje),
+      '',
+      'Prescrição:',
+      semNome(textoRx, p),
+    ].join('\n'),
+  });
+  return (r.achados || []).map((a) => ({ tipo: a.tipo, texto: paraTasy(a.texto) }));
+}
+
+async function melhorarEncaminhamento(config, p, enc, hoje) {
+  const r = await pedirJSON(config, {
+    nomeSchema: 'melhorar_encaminhamento',
+    schema: objeto({ motivo: str, exames: str, pedido: str }),
+    instrucao: [
+      `Melhore a redação de um encaminhamento para ${enc.especialidade === 'Outra' ? enc.outra : enc.especialidade} (objetivo: ${enc.objetivo}).`,
+      'Reescreva motivo, exames e pedido ao colega de forma clara, cordial e objetiva.',
+      'Não acrescente nenhum dado clínico que não esteja abaixo. Campo vazio continua vazio ("").',
+      '',
+      'Paciente:',
+      contexto(p, hoje),
+      '',
+      `Motivo: ${semNome(enc.motivo || '', p)}`,
+      `Exames: ${semNome(enc.exames || '', p)}`,
+      `Pedido: ${semNome(enc.pedido || '', p)}`,
+    ].join('\n'),
+  });
+  return { motivo: paraTasy(r.motivo), exames: paraTasy(r.exames), pedido: paraTasy(r.pedido) };
+}
+
+__exp.provedorIA = provedorIA; __exp.chaveAtiva = chaveAtiva; __exp.iaConfigurada = iaConfigurada; __exp.imagemParaBloco = imagemParaBloco; __exp.testarIA = testarIA; __exp.semNome = semNome; __exp.organizarResumo = organizarResumo; __exp.importarPacienteIA = importarPacienteIA; __exp.transcreverEvolucao = transcreverEvolucao; __exp.checarEvolucao = checarEvolucao; __exp.revisarPrescricaoIA = revisarPrescricaoIA; __exp.melhorarEncaminhamento = melhorarEncaminhamento; __exp.ErroIA = ErroIA;
+});
+
 __def('js/core/juntar.js', (__exp, __req) => {
 /**
  * Junta o que mudou neste aparelho com o que mudou na conta, item por item, a partir da última
@@ -6091,201 +6994,6 @@ function gerarRascunhoAlta(p = {}, estado = {}, { hoje = hojeISO(), local = 'HP'
 __exp.MODELOS = MODELOS; __exp.CIRURGIAS_ALTA = CIRURGIAS_ALTA; __exp.gerarModelo = gerarModelo; __exp.aplicarCamposModelo = aplicarCamposModelo; __exp.textoReceitaEOrientacoes = textoReceitaEOrientacoes; __exp.gerarRascunhoAlta = gerarRascunhoAlta;
 });
 
-__def('js/core/resumo.js', (__exp, __req) => {
-const { listaAlergias, normalizar, paraTasy, temAlergia } = __req('js/core/util.js');
-
-const SECOES_RESUMO = __exp.SECOES_RESUMO = [
-  { id: 'identificacao', titulo: 'IDENTIFICAÇÃO' },
-  { id: 'diagnostico', titulo: 'DIAGNÓSTICO E HISTÓRIA' },
-  { id: 'comorbidades', titulo: 'COMORBIDADES' },
-  { id: 'alergias', titulo: 'ALERGIAS' },
-  { id: 'medicacoes', titulo: 'MEDICAÇÕES EM USO' },
-  { id: 'cirurgia', titulo: 'CIRURGIA / PROCEDIMENTOS' },
-  { id: 'exames', titulo: 'EXAMES RELEVANTES' },
-  { id: 'dispositivos', titulo: 'DISPOSITIVOS' },
-  { id: 'antibioticos', titulo: 'ANTIBIÓTICOS (dia de uso)' },
-  { id: 'pendencias', titulo: 'PENDÊNCIAS' },
-  { id: 'atencao', titulo: 'PONTOS DE ATENÇÃO' },
-];
-
-const CAMPOS_CABECALHO = __exp.CAMPOS_CABECALHO = [
-  { id: 'nome', rotulo: 'Nome' },
-  { id: 'leito', rotulo: 'Leito' },
-  { id: 'idade', rotulo: 'Idade' },
-  { id: 'sexo', rotulo: 'Sexo' },
-  { id: 'peso', rotulo: 'Peso (kg)' },
-  { id: 'diagnostico', rotulo: 'Diagnóstico' },
-  { id: 'cirurgia', rotulo: 'Cirurgia realizada' },
-  { id: 'dataCirurgia', rotulo: 'Data da cirurgia' },
-  { id: 'alergias', rotulo: 'Alergias' },
-  { id: 'comorbidades', rotulo: 'Comorbidades' },
-];
-
-// Ordem importa: o primeiro padrão que casar define a seção do trecho.
-const REGRAS = [
-  ['alergias', /alergi|\bnkda\b/],
-  ['antibioticos', /cefazolina|ceftriaxona|metronidazol|ciprofloxacino|clavulin|amoxicilina|piperacilina|tazocin|meropenem|vancomicina|ampicilina|gentamicina|clindamicina|levofloxacino|cefepime|antibiot|\batb\b/],
-  ['dispositivos', /dreno|sonda|\bsvd\b|\bsng\b|\bsne\b|\bcvc\b|cateter|\bpicc\b|traqueost|ostomia|\btot\b|intubad/],
-  ['cirurgia', /cirurgi|operad|ectomia|otomia|plastia|laparotom|laparoscop|videolap|procedimento|\bdpo\b|anastomose/],
-  ['exames', /\bhb\b|hemoglobina|leuc|plaq|\bpcr\b|creat|ureia|\btgo\b|\btgp\b|bilirrub|amilase|lipase|lactato|gasometr|\binr\b|\brx\b|raio x|\btc\b|tomografia|\busg?\b|ultrass|\brnm\b|resson|\becg\b|ecocardio|hemograma|exame/],
-  ['medicacoes', /\d+\s*(mg|mcg|ui)\b|\bvo\b|comprimido|\bcp\b|uso continuo|em uso|losartana|metformina|enalapril|insulina|levotiroxina|sinvastatina|atenolol|hidroclorotiazida|omeprazol/],
-  ['comorbidades', /\bhas\b|hipertens|\bdm\d?\b|diabet|\bdpoc\b|asma|\bicc\b|insuficiencia|cardiopat|tabag|etilis|obes|hipotireoid|\bdrc\b|\birc\b|\bavc\b|\biam\b|dislipid|comorbid/],
-  ['pendencias', /pend|aguard|solicit|programad|agendad|a fazer|resultado/],
-  ['atencao', /atencao|cuidado|risco|instab|grave|piora|febre|sepse|hipotens|dessatur|sangramento|queda|delirium|anticoag|varfarina|marevan|rivaroxabana|apixabana|clopidogrel|\baas\b/],
-  ['identificacao', /\banos\b|idade|sexo|masculino|feminino|leito|quarto|\bpeso\b|\bkg\b|paciente|\bnome\b/],
-];
-
-function trechos(texto) {
-  return String(texto ?? '')
-    .replace(/\r\n?/g, '\n')
-    .split(/\n|;|(?<=[a-zà-ú0-9)])\.\s+(?=[A-ZÀ-Ú])/)
-    .map((s) => s.replace(/^[\s\-–•*]+/, '').trim())
-    .filter((s) => s.length > 1);
-}
-
-function classificarTrecho(trecho) {
-  const n = normalizar(trecho);
-  for (const [secao, re] of REGRAS) if (re.test(n)) return secao;
-  return 'diagnostico';
-}
-
-const pega = (re, texto) => {
-  const m = texto.match(re);
-  return m ? m[1].trim().replace(/[.;,]+$/, '') : '';
-};
-
-/** Alergias escritas no texto. Alergia citada sempre vence "nega outras alergias"; na dúvida devolve ''. */
-function extrairAlergias(texto) {
-  const achadas = [];
-  let nega = /\bnkda\b/i.test(texto);
-  for (const frase of texto.split(/\n|;|\||\.(?:\s|$)/)) {
-    const m = frase.match(/^(.*?)\bal[eé]rgi(?:as?|c[oa]s?)\b(.*)$/i);
-    if (!m) continue;
-    const resto = m[2]
-      .replace(/^\s*(?:(?:medicamentos[ao]s?|alimentar(?:es)?)\b)?\s*(?:[:-]|(?:aos?|às?|as?|com|de|por)\s)?\s*(?:medicamentos?\s*:)?\s*/i, '')
-      .replace(/[.,\s]+$/, '');
-    if (/^[<[]/.test(resto)) continue;
-    if (/\b(?:nega|negou|sem|n[ãa]o)\b[^,]*$/i.test(m[1])) {
-      // "Nega alergia a penicilina" só exclui a penicilina: não dá para concluir que nega todas.
-      if (!resto || !temAlergia(`nega ${resto}`)) nega = true;
-    } else if (resto && !temAlergia(resto)) nega = true;
-    else achadas.push(...listaAlergias(resto));
-  }
-  if (achadas.length) return achadas.join(', ');
-  return nega ? 'Nega' : '';
-}
-
-const ROTULO_USO = /^.*?\b(?:em uso(?: cont[ií]nuo)?|(?:de )?uso cont[ií]nuo)\b(?: do paciente| de)?\s*:?\s*/i;
-
-/** Uso contínuo: só o que o texto chama de "em uso" / "uso contínuo" (a medicação da internação fica de fora). */
-function extrairUsoContinuo(texto) {
-  const itens = [];
-  let noBloco = false;
-  for (const bruta of texto.split('\n')) {
-    const linha = bruta.trim();
-    const rotulo = linha.match(ROTULO_USO);
-    if (!rotulo) {
-      // O bloco termina numa linha vazia ou no próximo título (RECOMENDAÇÕES, EXAMES:).
-      // Remédio em maiúsculas ("LOSARTANA 50 MG") não é título: título não tem número.
-      if (!linha || /^[^\d:]{3,40}:/.test(linha) || (linha === linha.toUpperCase() && !/\d/.test(linha))) noBloco = false;
-      if (noBloco) itens.push(linha);
-      continue;
-    }
-    const resto = linha.slice(rotulo[0].length);
-    noBloco = !resto && (/:$/.test(linha) || linha === linha.toUpperCase());
-    if (/\b(?:nega|sem|n[ãa]o)\b/i.test(rotulo[0])) continue;
-    itens.push(...resto.split(/;|\.\s+/));
-  }
-  return itens
-    .map((s) => s.replace(/^\s*(?:\d+\s*[-.)]|[-•*])\s+/, '').replace(/[.;,\s]+$/, '').trim())
-    .filter((s) => s && !s.startsWith('<') && !/^(?:nega|nenhum|n[ãa]o|sem)\b/i.test(s) && !['antibioticos', 'dispositivos'].includes(classificarTrecho(s)))
-    .join('\n');
-}
-
-/** Peso: vale o que está escrito como "peso"; sem rótulo, ignora quilos perdidos ou ganhos. */
-function extrairPeso(t) {
-  const rotulado = pega(/\bpeso\b(?:\s+(?:atual|estimado|aferido|aproximado|de))*\s*[:=-]?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:kg|quilos?)\b/i, t);
-  if (rotulado) return rotulado;
-  for (const m of t.matchAll(/(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)\s*kg\b/gi)) {
-    if (!/(?:perd|ganh|emagre|engord|reduz|aument)[^\n.;]*$/i.test(t.slice(Math.max(0, m.index - 40), m.index))) return m[1];
-  }
-  return '';
-}
-
-/** Idade: pula "há 40 anos" e "tabagista por 40 anos". */
-function extrairIdade(t) {
-  for (const m of t.matchAll(/(?<!\d)(\d{1,3})\s*anos\b(?!\s*(?:atr[áa]s|de\s+(?:tabag|etilis|evolu|doen)))/gi)) {
-    if (!/\b(?:h[áa]|por|durante|faz|dos|aos)\s+(?:cerca de |mais de |aproximadamente )?$/i.test(t.slice(Math.max(0, m.index - 30), m.index))) return m[1];
-  }
-  return '';
-}
-
-/** Dados para o cabeçalho encontrados no texto (só o que está escrito; nada é deduzido). */
-function extrairCabecalho(texto) {
-  const t = String(texto ?? '');
-  const out = {};
-  out.nome = pega(/\b(?:nome|paciente)\s*:\s*([^\n,;•|]+?)(?=\s*(?:\n|,|;|\||-\s*(?:leito|\d+\s*anos)|\b(?:leito|idade|sexo|dn|prontu[áa]rio)\b|\b\d{1,3}\s*anos\b|$))/i, t);
-  out.leito = pega(/\bleito\s*(?:n[ºo°]\.?|:)?\s*([A-Za-z]?\d+[A-Za-z0-9-]*)/i, t);
-  out.idade = extrairIdade(t);
-  const sexo = t.match(/\b(masculin[oa]|feminin[oa]|sexo\s*:?\s*[MF])\b/i);
-  if (sexo) out.sexo = /f/i.test(sexo[1].replace(/sexo\s*:?\s*/i, '').charAt(0)) ? 'F' : 'M';
-  out.peso = extrairPeso(t);
-  out.diagnostico = pega(/\b(?:hd|diagn[oó]stico|hip[oó]tese diagn[oó]stica)\s*:\s*([^\n;]+)/i, t);
-  out.cirurgia = pega(/\b(?:submetid[oa] a|cirurgia realizada\s*:|cirurgia\s*:)\s*([^\n;.]+)/i, t);
-  // A data já vai no campo próprio.
-  if (out.cirurgia) out.cirurgia = out.cirurgia.replace(/\s*[-,(]?\s*\b(?:em|no dia|dia|na data de)\s+\d{1,2}(?:[/.].*)?$/i, '');
-  // "CIRURGIA GERAL - 18/12/2026" é o título do documento, não a data da operação; e a data tem de estar na mesma frase.
-  const data = t.match(/\b(?:cirurgia(?!\s+geral\b)|operad[oa]|submetid[oa])[^\n.;]*?\b(\d{2})[/.](\d{2})[/.](\d{4})\b/i);
-  if (data) out.dataCirurgia = `${data[3]}-${data[2]}-${data[1]}`;
-  out.alergias = extrairAlergias(t);
-  const comorb = [];
-  for (const tr of trechos(t)) if (classificarTrecho(tr) === 'comorbidades') comorb.push(tr.replace(/^comorbidades?\s*:\s*/i, ''));
-  out.comorbidades = comorb.join(', ');
-  // "<comorbidades>" é campo em branco de um modelo, não dado.
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v && !/<[^<>\n]+>/.test(v)));
-}
-
-/** Organização sem IA: separa o texto por seções usando palavras-chave. */
-function organizarLocal(texto) {
-  const secoes = Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, []]));
-  for (const tr of trechos(texto)) secoes[classificarTrecho(tr)].push(tr);
-  const faltando = SECOES_RESUMO.filter((s) => !secoes[s.id].length).map((s) => `${s.titulo}: não informado`);
-  return { secoes, faltando, cabecalho: extrairCabecalho(texto) };
-}
-
-function textoResumo({ secoes, faltando }) {
-  const out = [];
-  for (const s of SECOES_RESUMO) {
-    const itens = secoes[s.id] || [];
-    out.push(s.titulo, ...(itens.length ? itens.map((i) => `- ${i}`) : ['- [não informado]']), '');
-  }
-  out.push('FALTANDO NO PRONTUÁRIO', ...(faltando.length ? faltando.map((f) => `- ${f}`) : ['- Nada identificado']));
-  return paraTasy(out.join('\n'));
-}
-
-/** Diferenças entre o que foi proposto e o cabeçalho atual (para o médico aplicar). */
-function propostasCabecalho(p, proposto) {
-  return CAMPOS_CABECALHO.filter((c) => {
-    const v = String(proposto?.[c.id] ?? '').trim();
-    return v && v !== String(p[c.id] ?? '').trim();
-  }).map((c) => ({ campo: c.id, rotulo: c.rotulo, atual: String(p[c.id] ?? ''), proposto: String(proposto[c.id]).trim() }));
-}
-
-/** Extrai dados cadastrais, uso contínuo e resumo organizado a partir de texto colado do Tasy. */
-function importarTextoTasy(texto) {
-  const bruto = String(texto ?? '').trim();
-  const org = organizarLocal(bruto);
-  const cab = { ...org.cabecalho };
-  return {
-    cabecalho: cab,
-    usoContinuo: extrairUsoContinuo(bruto),
-    resumo: { texto: bruto, organizado: textoResumo(org) },
-  };
-}
-
-__exp.SECOES_RESUMO = SECOES_RESUMO; __exp.CAMPOS_CABECALHO = CAMPOS_CABECALHO; __exp.classificarTrecho = classificarTrecho; __exp.extrairCabecalho = extrairCabecalho; __exp.organizarLocal = organizarLocal; __exp.textoResumo = textoResumo; __exp.propostasCabecalho = propostasCabecalho; __exp.importarTextoTasy = importarTextoTasy;
-});
-
 __def('js/ui/icones.js', (__exp, __req) => {
 // Ícones próprios (traços simples, 24x24). Conteúdo estático e confiável.
 const P = {
@@ -6618,15 +7326,16 @@ __exp.h = h; __exp.anexar = anexar; __exp.icone = icone; __exp.botao = botao; __
 });
 
 __def('js/ui/cabecalho.js', (__exp, __req) => {
+const { ErroIA, iaConfigurada, imagemParaBloco, importarPacienteIA } = __req('js/ai.js');
 const { linhasMudanca, mudancasPara, novaInternacao, rotuloDia, textoDoDia } = __req('js/core/dias.js');
 const { identificacaoAntiga, labsTendencia } = __req('js/core/evolucao.js');
 const { CIRURGIAS_ALTA, gerarRascunhoAlta } = __req('js/core/modelos.js');
 const { alertasAlergia, alertasAlergiaTexto, alertasAnticoagulante, clearanceCreatinina, diaATB, ehAntibioticoTerapeutico, prescricaoPre, textoClearance } = __req('js/core/prescricao.js');
-const { importarTextoTasy } = __req('js/core/resumo.js');
+const { importarTextoTasy, textoResumo } = __req('js/core/resumo.js');
 const { adicionarHistorico, alertasClinicos, diasInternacao, evoluidoHoje, moverParaLixeira, novoPaciente, prescritoHoje, restaurarDaLixeira, ultimoDoTipo } = __req('js/core/store.js');
-const { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid } = __req('js/core/util.js');
+const { calcDPO, fmtData, hojeISO, idadeSexo, paraTasy, ph, rotuloDPO, temAlergia, textoAlergias, textoDPO, uid, validaISO } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
-const { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, toast } = __req('js/ui/dom.js');
+const { menuMais, botao, campo, confirmar, copiar, escolhas, h, icone, imprimir, modal, ocupado, toast } = __req('js/ui/dom.js');
 
 const CAMPOS = [
   ['nome', 'Nome', 'text', { required: true, autocomplete: 'off', classe: 'largo' }],
@@ -6658,15 +7367,41 @@ async function abrirEdicaoPaciente(p, iniciais = null) {
   }
   const usoContinuo = iniciais ? h('textarea', { name: 'usoContinuo', rows: 3, value: iniciais.usoContinuo || '', placeholder: 'Uma medicação por linha' }) : null;
   if (usoContinuo) grade.append(campo('Uso contínuo (vai para a prescrição)', usoContinuo, { classe: 'largo' }));
+  let usarImportacao = false;
+  let dlgRef = null;
+  const atalhoImportar =
+    !p && !iniciais
+      ? h(
+          'div',
+          { class: 'atalho-foto-novo' },
+          h('span', { class: 'dica' }, 'Tem foto, print da tela do Tasy ou texto?'),
+          botao('Preencher por foto / print (IA)', {
+            icone: 'camera',
+            classe: 'pequeno',
+            id: 'btn-novo-por-foto',
+            onClick: () => {
+              usarImportacao = true;
+              dlgRef?.close();
+            },
+          }),
+        )
+      : null;
   const r = await modal({
     titulo: p ? 'Editar dados do paciente' : 'Novo paciente',
-    corpo: h('div', null, grade, h('p', { class: 'dica' }, 'Preencha só o que souber. O que faltar aparece entre < > nos textos.')),
+    corpo: h('div', { class: 'pilha' }, atalhoImportar, grade, h('p', { class: 'dica' }, 'Preencha só o que souber. O que faltar aparece entre < > nos textos.')),
     acoes: [
       { rotulo: 'Cancelar', valor: false },
       { rotulo: p ? 'Salvar' : 'Criar paciente', valor: true, classe: 'primario', submit: true },
     ],
-    aoAbrir: () => entradas.nome.focus(),
+    aoAbrir: (d) => {
+      dlgRef = d;
+      entradas.nome.focus();
+    },
   });
+  if (usarImportacao) {
+    await abrirImportacaoTasy({ focoFoto: true });
+    return null;
+  }
   if (!r) return null;
   const dados = Object.fromEntries(Object.entries(entradas).map(([k, el]) => [k, el.value.trim()]));
   if (dados.creatinina !== (p?.creatinina || '')) dados.creatininaEm = dados.creatinina ? app.hojeReal() : '';
@@ -6685,41 +7420,198 @@ async function abrirEdicaoPaciente(p, iniciais = null) {
   return novo;
 }
 
-/** Cola evolução/prescrição antiga do Tasy e preenche um novo paciente em 1 passo. */
-async function abrirImportacaoTasy() {
+/** Importa novo paciente a partir de foto, print da tela do Tasy (IA) ou texto colado. */
+async function abrirImportacaoTasy({ focoFoto = false } = {}) {
+  const fotos = [];
+  let dlgRef = null;
+  let resultadoIA = null;
+  let processando = false;
+
   const area = h('textarea', {
     class: 'saida',
-    style: { fontFamily: 'var(--fonte)', minHeight: '11rem' },
-    placeholder: 'Cole aqui a evolução, admissão ou prescrição do Tasy…',
+    style: { fontFamily: 'var(--fonte)', minHeight: '8.5rem' },
+    placeholder: 'Cole aqui a evolução, admissão ou prescrição do Tasy — ou cole um print (Ctrl+V)…',
     id: 'importar-tasy-texto',
   });
+  const erroInline = h('div', { 'aria-live': 'polite' });
+  const mostrarErro = (msg) => {
+    erroInline.replaceChildren(msg ? h('div', { class: 'alerta', role: 'alert' }, icone('alerta'), h('span', null, msg)) : '');
+  };
+
+  const listaFotos = h('div', { class: 'fotos-previa', id: 'importar-tasy-previa' });
+  const desenharFotos = () => {
+    listaFotos.replaceChildren(
+      ...fotos.map((item, i) =>
+        h(
+          'div',
+          { class: 'foto-mini' },
+          h('img', { src: item.url, alt: item.file.name || `Foto ${i + 1}` }),
+          h('span', { class: 'foto-nome' }, item.file.name || `foto-${i + 1}.jpg`),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma icone pequeno remover',
+              'aria-label': `Remover ${item.file.name || `foto ${i + 1}`}`,
+              onclick: () => {
+                URL.revokeObjectURL(item.url);
+                fotos.splice(i, 1);
+                desenharFotos();
+              },
+            },
+            icone('x'),
+          ),
+        ),
+      ),
+    );
+  };
+
+  const adicionarArquivos = (lista) => {
+    const novos = [...(lista || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
+    if (!novos.length) return;
+    for (const file of novos) fotos.push({ file, url: URL.createObjectURL(file) });
+    mostrarErro('');
+    desenharFotos();
+  };
+
+  const inpCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'importar-tasy-camera' });
+  const inpGaleria = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'ocultar', id: 'importar-tasy-fotos' });
+  inpCamera.addEventListener('change', () => {
+    adicionarArquivos(inpCamera.files);
+    inpCamera.value = '';
+  });
+  inpGaleria.addEventListener('change', () => {
+    adicionarArquivos(inpGaleria.files);
+    inpGaleria.value = '';
+  });
+
+  area.addEventListener('paste', (e) => {
+    const dados = e.clipboardData;
+    if (!dados || dados.types.includes('text/plain')) return;
+    const imagens = [...dados.items].filter((it) => it.kind === 'file' && it.type.startsWith('image/')).map((it) => it.getAsFile()).filter(Boolean);
+    if (!imagens.length) return;
+    e.preventDefault();
+    const base = fotos.length;
+    adicionarArquivos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
+    toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
+  });
+
+  const avisoIA = h('div');
+  const atualizarAvisoIA = () => {
+    if (iaConfigurada(app.config)) {
+      avisoIA.replaceChildren(
+        h('p', { class: 'dica', style: { margin: 0 } }, 'IA pronta para ler fotos, prints da tela do Tasy e texto. A foto vai inteira para a IA: se o nome aparecer nela, vai junto. Confira todos os campos antes de criar o paciente.'),
+      );
+      return;
+    }
+    avisoIA.replaceChildren(
+      h(
+        'div',
+        { class: 'alerta ambar aviso-ia-modal' },
+        icone('ia'),
+        h('span', { style: { flex: '1' } }, 'Para ler fotos ou prints com IA, configure sua chave (Gemini ou OpenAI) neste aparelho. Sem IA, você ainda pode colar texto abaixo.'),
+        botao('Configurar IA', {
+          classe: 'pequeno primario',
+          id: 'btn-config-ia-import',
+          onClick: async () => {
+            await app.abrirConfiguracoes?.({ abrirIA: true });
+            atualizarAvisoIA();
+            mostrarErro('');
+          },
+        }),
+      ),
+    );
+  };
+  atualizarAvisoIA();
+
+  const executarIA = async (btn) => {
+    if (processando) return;
+    if (!area.value.trim() && !fotos.length) {
+      mostrarErro('Tire uma foto, envie um print ou cole o texto do Tasy primeiro.');
+      return;
+    }
+    if (!iaConfigurada(app.config)) {
+      mostrarErro('IA não configurada neste aparelho. Toque em "Configurar IA" acima para informar sua chave Gemini ou OpenAI.');
+      return;
+    }
+    mostrarErro('');
+    processando = true;
+    try {
+      await ocupado(btn, async () => {
+        const imagens = await Promise.all(fotos.map((x) => imagemParaBloco(x.file)));
+        const r = await importarPacienteIA(app.config, { texto: area.value, imagens });
+        if (r.cabecalho.dataCirurgia && !validaISO(r.cabecalho.dataCirurgia)) delete r.cabecalho.dataCirurgia;
+        if (r.cabecalho.dataInternacao && !validaISO(r.cabecalho.dataInternacao)) delete r.cabecalho.dataInternacao;
+        resultadoIA = {
+          cabecalho: r.cabecalho,
+          usoContinuo: r.usoContinuo,
+          resumo: { texto: area.value.trim(), organizado: textoResumo(r) },
+          origem: 'ia',
+        };
+        dlgRef?.close();
+      });
+    } catch (e) {
+      mostrarErro(e instanceof ErroIA ? e.message : 'Não consegui ler com a IA. Confira sua chave e conexão em Configurações.');
+    } finally {
+      processando = false;
+    }
+  };
+
+  const btnTirarFoto = botao('Tirar foto', { icone: 'camera', classe: 'pequeno', id: 'btn-importar-camera', onClick: () => inpCamera.click() });
+  const btnEnviarPrint = botao('Enviar print / foto', { icone: 'subir', classe: 'pequeno', id: 'btn-importar-galeria', onClick: () => inpGaleria.click() });
+  const btnLerComIA = botao('Extrair com IA', { icone: 'ia', classe: 'pequeno', id: 'btn-importar-com-ia', onClick: () => executarIA(btnLerComIA) });
+
   const ok = await modal({
-    titulo: 'Colar do Tasy (novo paciente)',
+    titulo: 'Adicionar paciente por foto, print ou texto',
+    largura: 'min(42rem, calc(100vw - 1.5rem))',
     corpo: h(
       'div',
       { class: 'pilha' },
-      h('p', { class: 'dica' }, 'Extrai automaticamente nome, leito, idade/sexo, peso, diagnóstico, cirurgia, alergias, comorbidades e uso contínuo para você revisar antes de criar.'),
+      avisoIA,
+      h('div', { class: 'acoes' }, btnTirarFoto, btnEnviarPrint, btnLerComIA, inpCamera, inpGaleria),
+      listaFotos,
+      erroInline,
       area,
     ),
     acoes: [
       { rotulo: 'Cancelar', valor: false },
-      { rotulo: 'Extrair e revisar', valor: true, classe: 'primario', submit: true },
+      {
+        rotulo: 'Extrair e revisar',
+        valor: true,
+        classe: 'primario',
+        submit: true,
+        validar: () => {
+          if (processando) return false;
+          if (!area.value.trim() && !fotos.length) {
+            mostrarErro('Tire uma foto, envie um print ou cole algum texto do Tasy primeiro.');
+            return false;
+          }
+          if (fotos.length) {
+            const btnSubmit = dlgRef?.querySelector('footer button[type="submit"]');
+            executarIA(btnSubmit);
+            return false;
+          }
+          return true;
+        },
+      },
     ],
-    aoAbrir: () => area.focus(),
+    aoAbrir: (d) => {
+      dlgRef = d;
+      if (!focoFoto) area.focus();
+    },
   });
-  if (!ok) return null;
-  if (!area.value.trim()) {
-    toast('Cole algum texto do Tasy primeiro.', 'erro');
-    return null;
-  }
-  const extraido = importarTextoTasy(area.value);
+
+  for (const x of fotos) URL.revokeObjectURL(x.url);
+  if (!ok && !resultadoIA) return null;
+
+  const extraido = resultadoIA || importarTextoTasy(area.value);
   const criado = await abrirEdicaoPaciente(null, {
     ...extraido.cabecalho,
     usoContinuo: extraido.usoContinuo,
     resumo: extraido.resumo,
   });
   if (criado) {
-    toast('Paciente importado do Tasy.');
+    toast(extraido.origem === 'ia' ? 'Paciente criado com dados lidos pela IA.' : 'Paciente importado do Tasy.');
     app.abrirPaciente(criado.id, 'evolucao');
   }
   return criado;
@@ -7440,7 +8332,14 @@ function renderLista(alvo, filtro) {
   if (f === 'plantao' && lista.length) acoes.append(botao('Copiar lista do plantão', { icone: 'copiar', onClick: () => copiar(textoPlantao(lista)) }));
   if (f === 'todos') {
     acoes.append(
-      menuMais([botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: abrirImportacaoTasy, id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
+      botao('Foto / Print', {
+        icone: 'camera',
+        classe: 'pequeno',
+        id: 'btn-importar-foto',
+        titulo: 'Adicionar paciente por foto, print da tela do Tasy ou texto (IA)',
+        onClick: () => abrirImportacaoTasy({ focoFoto: true }),
+      }),
+      menuMais([botao('Colar do Tasy (importar pacientes)', { icone: 'resumo', classe: 'pequeno', onClick: () => abrirImportacaoTasy(), id: 'btn-colar-tasy' })], { rotulo: '', titulo: 'Mais opções' }),
     );
   }
 
@@ -7531,494 +8430,6 @@ function renderLista(alvo, filtro) {
 }
 
 __exp.renderLista = renderLista;
-});
-
-__def('js/ai.js', (__exp, __req) => {
-/**
- * IA opcional (Google Gemini ou OpenAI / Codex, via APIs REST oficiais sem dependências externas).
- * Sem chave configurada para o provedor ativo, cada ação usa a alternativa local (sem IA) da tela.
- * Tudo que volta daqui é sugestão: a tela mostra para o médico revisar antes de salvar.
- */
-const { claude } = __req('js/claude.js');
-const { MODELO_IA_PADRAO, MODELO_OPENAI_PADRAO } = __req('js/core/config.js');
-const { CAMPOS_CABECALHO, SECOES_RESUMO, extrairCabecalho } = __req('js/core/resumo.js');
-const { calcDPO, idadeSexo, normalizar, paraTasy, rotuloDPO, textoAlergias } = __req('js/core/util.js');
-
-const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
-const MOTIVOS_BLOQUEIO_GEMINI = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
-
-class ErroIA extends Error {
-  constructor(codigo, mensagem) {
-    super(mensagem);
-    this.codigo = codigo;
-  }
-}
-
-function provedorIA(config) {
-  return config?.iaProvedor === 'openai' ? 'openai' : 'gemini';
-}
-
-function chaveAtiva(config) {
-  return (provedorIA(config) === 'openai' ? config?.iaChaveOpenAI : config?.iaChave) || '';
-}
-
-function iaConfigurada(config) {
-  // Dentro do Claude, a internet do app é fechada: chave de fora não funciona, e a IA do próprio Claude não precisa de chave.
-  return claude.dentro ? Boolean(claude.sample) : Boolean(chaveAtiva(config).trim());
-}
-
-const SISTEMA = [
-  'Você auxilia o Dr. Daniel Rust Elias, cirurgião geral em Manhumirim-MG, a preparar textos para o prontuário eletrônico Tasy.',
-  'Regras obrigatórias:',
-  '1) Nunca invente dado clínico. O que não estiver no material fica vazio ("") ou como [não informado].',
-  '2) Texto puro: sem markdown, sem emoji, sem subscrito (escreva SatO2, FiO2).',
-  '3) Português do Brasil, frases curtas e termos médicos usuais.',
-  '4) Suas respostas são sugestões; o médico revisa tudo antes de salvar.',
-].join('\n');
-
-function extrairJSON(texto) {
-  const limpo = String(texto || '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  return JSON.parse(limpo);
-}
-
-/** Converte schema neutro para OpenAPI 3.0 do Gemini (tipos em maiúsculas, sem additionalProperties). */
-function schemaParaGemini(s) {
-  const out = { ...s, type: String(s.type || 'string').toUpperCase() };
-  delete out.additionalProperties;
-  if (out.properties) {
-    out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, schemaParaGemini(v)]));
-  }
-  if (out.items) out.items = schemaParaGemini(out.items);
-  return out;
-}
-
-/** Converte schema neutro para JSON Schema estrito da OpenAI (additionalProperties: false em objetos). */
-function schemaParaOpenAI(s) {
-  const tipo = String(s.type || 'string').toLowerCase();
-  const out = { ...s, type: tipo };
-  if (tipo === 'object') {
-    out.additionalProperties = false;
-    if (out.properties) {
-      out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, schemaParaOpenAI(v)]));
-    }
-  }
-  if (out.items) out.items = schemaParaOpenAI(out.items);
-  return out;
-}
-
-function normalizarImagem(img) {
-  if (img?.inlineData) return { mimeType: img.inlineData.mimeType || 'image/jpeg', base64: img.inlineData.data };
-  return { mimeType: img?.mimeType || 'image/jpeg', base64: img?.base64 || '' };
-}
-
-function erroGemini(status, corpo) {
-  const msg = corpo?.error?.message || '';
-  const reason = corpo?.error?.details?.find((d) => d?.reason)?.reason || '';
-  if (reason === 'API_KEY_INVALID' || status === 401) return new ErroIA('auth', 'Chave da API Gemini inválida.');
-  if (status === 403) return new ErroIA('permissao', 'Chave sem permissão para este modelo Gemini.');
-  if (status === 429) return new ErroIA('limite', 'Limite de uso da IA atingido. Tente em instantes.');
-  if (status === 404) return new ErroIA('modelo', 'Modelo Gemini não encontrado ou indisponível para esta chave.');
-  if (status === 400) return new ErroIA('requisicao', msg ? `A IA recusou a requisição: ${msg}` : 'Requisição inválida para a IA.');
-  return new ErroIA('api', `Erro da IA (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
-}
-
-function erroOpenAI(status, corpo) {
-  const msg = corpo?.error?.message || '';
-  const code = corpo?.error?.code || '';
-  if (code === 'invalid_api_key' || status === 401) return new ErroIA('auth', 'Chave da API OpenAI inválida.');
-  if (status === 403) return new ErroIA('permissao', 'Chave sem permissão para este modelo OpenAI/Codex.');
-  if (status === 429) return new ErroIA('limite', 'Limite de uso da OpenAI atingido. Tente em instantes.');
-  if (status === 404) return new ErroIA('modelo', 'Modelo OpenAI/Codex não encontrado ou indisponível para esta chave.');
-  if (status === 400) return new ErroIA('requisicao', msg ? `A OpenAI recusou a requisição: ${msg}` : 'Requisição inválida para a OpenAI.');
-  return new ErroIA('api', `Erro da OpenAI (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
-}
-
-async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
-  const chave = chaveAtiva(config).trim();
-  if (chave.startsWith('sk-ant-')) {
-    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave do Google Gemini (AIza…) ou mude para OpenAI / Codex.');
-  }
-  if (chave.startsWith('sk-')) {
-    throw new ErroIA('auth', 'Esta chave parece ser da OpenAI. Mude o provedor para OpenAI / Codex ou informe uma chave Gemini (AIza…).');
-  }
-  const modelo = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
-  const url = `${GEMINI_API_BASE}/${encodeURIComponent(modelo)}:generateContent`;
-  const imagens = conteudo.map((img) => {
-    const { mimeType, base64 } = normalizarImagem(img);
-    return { inlineData: { mimeType, data: base64 } };
-  });
-
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': chave,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SISTEMA }] },
-        contents: [{ role: 'user', parts: [...imagens, { text: instrucao }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: maxTokens,
-          responseMimeType: 'application/json',
-          responseSchema: schemaParaGemini(schema),
-        },
-      }),
-    });
-  } catch {
-    throw new ErroIA('conexao', 'Sem conexão com a IA.');
-  }
-
-  const resp = await res.json().catch(() => null);
-  if (!res.ok) throw erroGemini(res.status, resp);
-
-  if (resp?.promptFeedback?.blockReason) {
-    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
-  }
-  const candidato = resp?.candidates?.[0];
-  if (!candidato) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
-  if (MOTIVOS_BLOQUEIO_GEMINI.has(candidato.finishReason)) {
-    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
-  }
-  if (candidato.finishReason === 'MAX_TOKENS') {
-    throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
-  }
-
-  const texto = (candidato.content?.parts || [])
-    .filter((p) => !p.thought && typeof p.text === 'string')
-    .map((p) => p.text)
-    .join('');
-
-  try {
-    return extrairJSON(texto);
-  } catch {
-    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
-  }
-}
-
-async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchema = 'resposta', maxTokens = 8192 }) {
-  const chave = chaveAtiva(config).trim();
-  if (chave.startsWith('AIza')) {
-    throw new ErroIA('auth', 'Esta chave é do Google Gemini. Informe uma chave da OpenAI (sk-…) ou mude o provedor para Google Gemini.');
-  }
-  if (chave.startsWith('sk-ant-')) {
-    throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave da OpenAI (sk-…) ou do Google Gemini (AIza…).');
-  }
-  const modelo = /^(gpt-|o\d|codex)/i.test(String(config.iaModeloOpenAI || '')) ? config.iaModeloOpenAI : MODELO_OPENAI_PADRAO;
-  const imagens = conteudo.map((img) => {
-    const { mimeType, base64 } = normalizarImagem(img);
-    return { type: 'input_image', image_url: `data:${mimeType};base64,${base64}` };
-  });
-
-  let res;
-  try {
-    res = await fetch(OPENAI_RESPONSES_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${chave}`,
-      },
-      body: JSON.stringify({
-        model: modelo,
-        instructions: SISTEMA,
-        input: [{ role: 'user', content: [...imagens, { type: 'input_text', text: instrucao }] }],
-        max_output_tokens: maxTokens,
-        text: {
-          format: {
-            type: 'json_schema',
-            name: nomeSchema,
-            strict: true,
-            schema: schemaParaOpenAI(schema),
-          },
-        },
-      }),
-    });
-  } catch {
-    throw new ErroIA('conexao', 'Sem conexão com a OpenAI.');
-  }
-
-  const resp = await res.json().catch(() => null);
-  if (!res.ok) throw erroOpenAI(res.status, resp);
-
-  if (resp?.status === 'incomplete' && resp?.incomplete_details?.reason === 'max_output_tokens') {
-    throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
-  }
-  if (resp?.status === 'failed') {
-    throw new ErroIA('api', resp?.error?.message || 'Falha na geração da OpenAI.');
-  }
-
-  const partes = (resp?.output || []).flatMap((item) => (Array.isArray(item?.content) ? item.content : []));
-  if (partes.some((p) => p?.type === 'refusal')) {
-    throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
-  }
-  const texto =
-    (typeof resp?.output_text === 'string' && resp.output_text) ||
-    partes
-      .filter((p) => p?.type === 'output_text' && typeof p.text === 'string')
-      .map((p) => p.text)
-      .join('');
-
-  if (!texto) throw new ErroIA('recusa', 'A IA não retornou resposta. Faça sem IA.');
-
-  try {
-    return extrairJSON(texto);
-  } catch {
-    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
-  }
-}
-
-/** Garante o formato combinado: campo que a IA deixou de fora fica vazio, e opção desconhecida também. */
-function completar(schema, v) {
-  if (schema.type === 'object') return Object.fromEntries(Object.entries(schema.properties).map(([k, s]) => [k, completar(s, v?.[k])]));
-  if (schema.type === 'array') return Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined).map((x) => completar(schema.items, x)) : [];
-  const t = typeof v === 'string' || typeof v === 'number' ? String(v) : '';
-  return schema.enum && !schema.enum.includes(t) ? '' : t;
-}
-
-const ERROS_CLAUDE = {
-  not_granted: 'A IA do Claude não foi autorizada neste app. Libere em Permissões, no menu do artefato.',
-  sampling_disabled: 'A IA do Claude está desligada nesta conta.',
-  rate_limited: 'Limite de uso do Claude atingido. Tente mais tarde.',
-  refused: 'A IA não respondeu a este pedido. Faça sem IA.',
-  image_rejected: 'A IA não aceitou esta foto. Tente outra mais nítida.',
-  images_unavailable: 'Leitura de foto não está disponível aqui.',
-};
-
-/** IA do próprio Claude (só existe quando o app roda como artefato). Não usa chave. */
-async function pedirClaude({ instrucao, conteudo = [], schema }) {
-  const images = conteudo.map((img) => {
-    const { mimeType, base64 } = normalizarImagem(img);
-    return new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: mimeType });
-  });
-  const pedido = [SISTEMA, '', instrucao, '', 'Responda SOMENTE com um objeto JSON neste formato (JSON Schema), sem nenhum texto antes ou depois:', JSON.stringify(schema)].join('\n');
-  let r;
-  try {
-    r = await claude.sample(pedido, { cache: false, ...(images.length ? { images } : {}) });
-  } catch (e) {
-    throw new ErroIA(e?.code || 'api', ERROS_CLAUDE[e?.code] || 'A IA do Claude não respondeu. Tente de novo.');
-  }
-  if (r?.truncated) throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
-  const t = String(r?.text || '');
-  try {
-    return completar(schema, extrairJSON(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)));
-  } catch {
-    throw new ErroIA('json', 'Resposta da IA em formato inesperado.');
-  }
-}
-
-async function pedirJSON(config, opts) {
-  if (claude.sample) return pedirClaude(opts);
-  if (!iaConfigurada(config)) throw new ErroIA('sem-chave', 'IA não configurada (Configurações > Chave da API).');
-  return provedorIA(config) === 'openai' ? pedirOpenAI(config, opts) : pedirGemini(config, opts);
-}
-
-/** Reduz a foto (celular costuma mandar 4000 px) e devolve bloco de imagem JPEG neutro para Gemini ou OpenAI. */
-async function imagemParaBloco(arquivo, maxLado = 1600) {
-  const bitmap = await createImageBitmap(arquivo);
-  const escala = Math.min(1, maxLado / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * escala);
-  canvas.height = Math.round(bitmap.height * escala);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  return { mimeType: 'image/jpeg', base64: dataUrl.split(',')[1] };
-}
-
-/** Contexto clínico sem o nome do paciente. */
-function contexto(p, hoje) {
-  const dpo = calcDPO(p.dataCirurgia, hoje);
-  return [
-    `Idade/sexo: ${idadeSexo(p) || '[não informado]'}`,
-    `Peso: ${p.peso ? `${p.peso} kg` : '[não informado]'}`,
-    `Diagnóstico: ${semNome(p.diagnostico || '[não informado]', p)}`,
-    `Cirurgia: ${semNome(p.cirurgia || '[não informado]', p)}${dpo !== null ? ` (${rotuloDPO(dpo)})` : ''}`,
-    `Alergias: ${textoAlergias(p.alergias)}`,
-    `Comorbidades: ${semNome(p.comorbidades || '[não informado]', p)}`,
-    `Pendências abertas: ${semNome((p.pendencias || []).filter((x) => !x.feita).map((x) => x.texto).join('; ') || 'nenhuma', p)}`,
-  ].join('\n');
-}
-
-const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
-
-/**
- * Tira do texto o nome do paciente (inteiro ou em parte, com ou sem acento), CPF e telefone.
- * Um sobrenome sozinho fica: pode ser palavra clínica ("Costa", "Rosa").
- */
-function semNome(texto, p) {
-  const s = String(texto ?? '')
-    .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '<cpf>')
-    .replace(/(?:\(\d{2}\)\s*\d{4,5}|\b9\d{4})-\d{4}\b/g, '<telefone>');
-  const partes = normalizar(p?.nome)
-    .split(' ')
-    .filter((x) => x.length > 1 && !/^(?:d[aeo]s?|e)$/.test(x));
-  if (!partes.length) return s;
-  const parte = `(?:${partes.map((x) => [...x].map((c) => ACENTOS[c] || c).join('')).join('|')})`;
-  const fim = '(?![\\p{L}\\p{N}])';
-  const resto = `(?:[\\s.]+(?:(?:d[aeo]s?|e)\\s+)?${parte}${fim})`;
-  return s
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}])${parte}${fim}${resto}${partes.length > 1 ? '+' : '*'}`, 'giu'), '<nome>')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}])((?:d\\.|dona|sra?\\.?|senhora?|seu)\\s+)${parte}${fim}`, 'giu'), '$1<nome>');
-}
-
-const str = { type: 'string' };
-const listaStr = { type: 'array', items: str };
-const objeto = (props) => ({
-  type: 'object',
-  required: Object.keys(props),
-  properties: props,
-});
-
-async function organizarResumo(config, { texto, imagens = [], p = null }) {
-  // O nome sai do texto antes do envio e volta aqui, no próprio aparelho.
-  const nomeNoTexto = extrairCabecalho(texto).nome || '';
-  const nome = nomeNoTexto || (p?.nome || '').trim();
-  const textoSemNome = semNome(semNome(texto, p), { nome: nomeNoTexto });
-  const comNome = (x) => paraTasy(nome ? String(x).replaceAll('<nome>', nome) : x);
-  const schema = objeto({
-    secoes: objeto(Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, listaStr]))),
-    faltando: listaStr,
-    cabecalho: objeto(Object.fromEntries(CAMPOS_CABECALHO.map((c) => [c.id, str]))),
-  });
-  const r = await pedirJSON(config, {
-    nomeSchema: 'organizar_resumo',
-    conteudo: imagens,
-    schema,
-    instrucao: [
-      'Organize o material abaixo (texto colado e/ou fotos de documentos) em itens curtos por seção:',
-      SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; '),
-      'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
-      'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material (FALTANDO NO PRONTUÁRIO).',
-      'Em cabecalho, preencha só o que estiver escrito: sexo como M ou F, peso só o número em kg, dataCirurgia como AAAA-MM-DD, alergias separadas por vírgula. Use "" para o que não estiver no material.',
-      '',
-      'MATERIAL:',
-      textoSemNome || '(somente fotos)',
-    ].join('\n'),
-  });
-  for (const s of SECOES_RESUMO) r.secoes[s.id] = (r.secoes[s.id] || []).map(comNome);
-  r.faltando = (r.faltando || []).map((x) => paraTasy(x));
-  if (nomeNoTexto || r.cabecalho?.nome === '<nome>') r.cabecalho.nome = nomeNoTexto;
-  return r;
-}
-
-const ENUMS_FOTO = {
-  leito: ['enfermaria', 'cti', 'nao_identificado'],
-  queixas: ['sem', 'com', 'nao_identificado'],
-  alimentacao: ['liquida', 'pastosa', 'branda', 'sem_vo', 'sne', 'zero', 'nao_identificado'],
-  nauseas: ['sem', 'nauseas', 'vomitos', 'ambos', 'nao_identificado'],
-  diurese: ['espontanea', 'ausente', 'svd', 'nao_identificado'],
-  evacuacao: ['presente', 'flatos', 'ausente', 'nao_identificado'],
-  deambulacao: ['ativa', 'restricoes', 'nao', 'nao_identificado'],
-  fo: ['boa', 'hiperemia', 'serosa', 'purulenta', 'deiscencia', 'sem', 'nao_identificado'],
-};
-
-async function transcreverEvolucao(config, imagem) {
-  const schema = objeto({
-    ...Object.fromEntries(Object.entries(ENUMS_FOTO).map(([k, v]) => [k, { type: 'string', enum: v }])),
-    obs: str,
-    conduta: str,
-    pa: str,
-    fc: str,
-    fr: str,
-    tax: str,
-    sat: str,
-    drenos: str,
-    exames: str,
-    faltando: listaStr,
-  });
-  const r = await pedirJSON(config, {
-    nomeSchema: 'transcrever_evolucao',
-    conteudo: [imagem],
-    schema,
-    instrucao: [
-      'A foto é de uma evolução de cirurgia geral escrita à mão. Transcreva para os campos.',
-      'Escolhas: leito enfermaria|cti; queixas sem|com; alimentacao liquida|pastosa|branda|sem_vo (sem dieta por via oral)|sne (sonda nasoenteral)|zero (dieta zero);',
-      'nauseas sem|nauseas|vomitos|ambos (náuseas e vômitos); diurese espontanea|ausente|svd (saco coletor externo/SVD);',
-      'evacuacao presente|flatos (eliminou flatos, sem evacuar)|ausente; deambulacao ativa (sem auxílio)|restricoes (com auxílio)|nao (restrição à deambulação);',
-      'fo boa (bom aspecto, seca)|hiperemia|serosa|purulenta|deiscencia|sem (sem FO).',
-      'Para qualquer campo de escolha acima que não esteja na foto ou esteja ilegível, use "nao_identificado".',
-      'Sinais vitais só com o número/valor escrito (pa como 120x80). Use "" para os demais campos ausentes ou ilegíveis.',
-      'Em faltando, liste cada item ausente ou ilegível de forma curta (ex.: "Diurese: ilegível", "Conduta: não escrita").',
-    ].join('\n'),
-  });
-  for (const k of Object.keys(ENUMS_FOTO)) {
-    if (!r[k] || r[k] === 'nao_identificado') r[k] = '';
-  }
-  return r;
-}
-
-async function checarEvolucao(config, p, textoEvolucao, hoje) {
-  const r = await pedirJSON(config, {
-    nomeSchema: 'checar_evolucao',
-    schema: objeto({ checar: listaStr }),
-    instrucao: [
-      'Contexto do paciente:',
-      contexto(p, hoje),
-      '',
-      'Evolução de hoje (formato curto, já revisada pelo médico):',
-      semNome(textoEvolucao, p),
-      '',
-      'Liste no máximo 5 itens curtos de "CHECAR": o que o cirurgião deve conferir hoje com base APENAS no que está acima.',
-      'Não repita a evolução, não invente achados, não prescreva. Se nada precisar ser checado, devolva lista vazia.',
-    ].join('\n'),
-  });
-  return (r.checar || []).map((x) => paraTasy(x)).filter(Boolean).slice(0, 5);
-}
-
-async function revisarPrescricaoIA(config, p, textoRx, hoje) {
-  const r = await pedirJSON(config, {
-    nomeSchema: 'revisar_prescricao',
-    schema: objeto({
-      achados: {
-        type: 'array',
-        items: objeto({
-          tipo: { type: 'string', enum: ['alergia', 'duplicidade', 'dose', 'ajuste', 'interacao', 'faltando'] },
-          texto: str,
-        }),
-      },
-    }),
-    instrucao: [
-      'Revise a prescrição de um paciente adulto de cirurgia geral. Apenas aponte problemas; não reescreva a prescrição.',
-      'Verifique: alergia (inclusive reação cruzada), duplicidade, dose, ajuste renal/peso, interações e o que falta no pós-operatório.',
-      'Seja objetivo (uma frase por achado). Se não houver dado para afirmar algo, diga o que precisa ser conferido.',
-      '',
-      'Paciente:',
-      contexto(p, hoje),
-      '',
-      'Prescrição:',
-      semNome(textoRx, p),
-    ].join('\n'),
-  });
-  return (r.achados || []).map((a) => ({ tipo: a.tipo, texto: paraTasy(a.texto) }));
-}
-
-async function melhorarEncaminhamento(config, p, enc, hoje) {
-  const r = await pedirJSON(config, {
-    nomeSchema: 'melhorar_encaminhamento',
-    schema: objeto({ motivo: str, exames: str, pedido: str }),
-    instrucao: [
-      `Melhore a redação de um encaminhamento para ${enc.especialidade === 'Outra' ? enc.outra : enc.especialidade} (objetivo: ${enc.objetivo}).`,
-      'Reescreva motivo, exames e pedido ao colega de forma clara, cordial e objetiva.',
-      'Não acrescente nenhum dado clínico que não esteja abaixo. Campo vazio continua vazio ("").',
-      '',
-      'Paciente:',
-      contexto(p, hoje),
-      '',
-      `Motivo: ${semNome(enc.motivo || '', p)}`,
-      `Exames: ${semNome(enc.exames || '', p)}`,
-      `Pedido: ${semNome(enc.pedido || '', p)}`,
-    ].join('\n'),
-  });
-  return { motivo: paraTasy(r.motivo), exames: paraTasy(r.exames), pedido: paraTasy(r.pedido) };
-}
-
-__exp.provedorIA = provedorIA; __exp.chaveAtiva = chaveAtiva; __exp.iaConfigurada = iaConfigurada; __exp.imagemParaBloco = imagemParaBloco; __exp.semNome = semNome; __exp.organizarResumo = organizarResumo; __exp.transcreverEvolucao = transcreverEvolucao; __exp.checarEvolucao = checarEvolucao; __exp.revisarPrescricaoIA = revisarPrescricaoIA; __exp.melhorarEncaminhamento = melhorarEncaminhamento; __exp.ErroIA = ErroIA;
 });
 
 __def('js/ui/voz.js', (__exp, __req) => {
@@ -9093,18 +9504,30 @@ function renderEvolucao(alvo, p) {
 
   /* ---------- foto da evolução escrita à mão ---------- */
   const previa = h('div');
-  const arquivo = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'foto-evolucao' });
-  const btnFoto = botao('Enviar foto da evolução', { icone: 'camera', onClick: () => arquivo.click() });
-  arquivo.addEventListener('change', async () => {
-    const f = arquivo.files?.[0];
-    arquivo.value = '';
+  const arquivoCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'foto-evolucao-camera' });
+  const arquivo = h('input', { type: 'file', accept: 'image/*', class: 'ocultar', id: 'foto-evolucao' });
+  const btnCamera = botao('Tirar foto', { icone: 'camera', classe: 'pequeno', onClick: () => arquivoCamera.click() });
+  const btnFoto = botao('Enviar print / foto', { icone: 'subir', classe: 'pequeno', onClick: () => arquivo.click() });
+  const processarFoto = async (f, btnAtivo) => {
     if (!f) return;
-    previa.replaceChildren(h('img', { src: URL.createObjectURL(f), alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } }));
+    const url = URL.createObjectURL(f);
+    const blocoPrevia = [h('img', { src: url, alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } })];
     if (!iaConfigurada(app.config)) {
-      toast('Transcrição automática precisa da IA (Configurações). Preencha os campos olhando a foto.', 'erro', 5000);
+      blocoPrevia.push(
+        h(
+          'div',
+          { class: 'alerta ambar aviso-ia-modal', style: { marginTop: '0.55rem' } },
+          icone('ia'),
+          h('span', { style: { flex: '1' } }, 'A transcrição automática precisa de uma chave de IA neste aparelho. Preencha olhando a foto ou configure agora.'),
+          botao('Configurar IA', { classe: 'pequeno primario', onClick: () => app.abrirConfiguracoes?.({ abrirIA: true }) }),
+        ),
+      );
+      previa.replaceChildren(...blocoPrevia);
+      toast('Transcrição automática precisa da IA (Configurações).', 'erro', 5000);
       return;
     }
-    await ocupado(btnFoto, async () => {
+    previa.replaceChildren(...blocoPrevia);
+    await ocupado(btnAtivo, async () => {
       try {
         const r = await transcreverEvolucao(app.config, await imagemParaBloco(f));
         if (app.paciente(p.id) !== p) throw new ErroIA('mudou', 'Os dados mudaram em outra aba enquanto a foto era lida. Envie a foto de novo.');
@@ -9139,11 +9562,21 @@ function renderEvolucao(alvo, p) {
         toast(e instanceof ErroIA ? e.message : 'Falha ao transcrever a foto.', 'erro', 5000);
       }
     });
+  };
+  arquivoCamera.addEventListener('change', () => {
+    const f = arquivoCamera.files?.[0];
+    arquivoCamera.value = '';
+    processarFoto(f, btnCamera);
+  });
+  arquivo.addEventListener('change', () => {
+    const f = arquivo.files?.[0];
+    arquivo.value = '';
+    processarFoto(f, btnFoto);
   });
   const cardFoto = h(
     'section',
     { class: 'card' },
-    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnFoto, arquivo),
+    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnCamera, btnFoto, arquivoCamera, arquivo),
     previa,
   );
 
@@ -10868,6 +11301,7 @@ const { ErroIA, iaConfigurada, imagemParaBloco, organizarResumo } = __req('js/ai
 const { organizarLocal, propostasCabecalho, textoResumo } = __req('js/core/resumo.js');
 const { fmtData, validaISO } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
+const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
 const { menuMais, anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } = __req('js/ui/dom.js');
 
 // Fotos e propostas de cada paciente: a resposta da IA pode chegar com outro paciente já aberto.
@@ -10897,25 +11331,73 @@ function renderResumo(alvo, p) {
     app.salvar();
   });
 
-  const listaFotos = h('div', { class: 'acoes', style: { marginTop: '0.5rem' } });
-  const desenharFotos = () => {
-    listaFotos.replaceChildren(
-      ...sessao.fotos.map((f, i) =>
-        h(
-          'span',
-          { class: 'etiqueta' },
-          icone('camera'),
-          f.name,
-          h('button', { type: 'button', class: 'btn fantasma icone pequeno', 'aria-label': `Remover ${f.name}`, onclick: () => (sessao.fotos.splice(i, 1), desenharFotos()) }, icone('x')),
-        ),
+  const listaFotos = h('div', { class: 'fotos-previa', style: { marginTop: '0.55rem' } });
+  const avisoFotoIA = h('div');
+  const atualizarAvisoFotoIA = () => {
+    if (!sessao.fotos.length || iaConfigurada(app.config)) {
+      avisoFotoIA.replaceChildren();
+      return;
+    }
+    avisoFotoIA.replaceChildren(
+      h(
+        'div',
+        { class: 'alerta ambar aviso-ia-modal', style: { marginTop: '0.55rem' } },
+        icone('ia'),
+        h('span', { style: { flex: '1' } }, 'Para ler fotos e prints, configure uma chave de IA (Gemini ou OpenAI) neste aparelho.'),
+        botao('Configurar IA', {
+          classe: 'pequeno primario',
+          onClick: async () => {
+            await app.abrirConfiguracoes?.({ abrirIA: true });
+            atualizarAvisoFotoIA();
+          },
+        }),
       ),
     );
   };
-  const arquivo = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'ocultar' });
-  arquivo.addEventListener('change', () => {
-    sessao.fotos = [...sessao.fotos, ...arquivo.files];
-    arquivo.value = '';
+  const desenharFotos = () => {
+    listaFotos.replaceChildren(
+      ...sessao.fotos.map((item, i) => {
+        const f = item.file || item;
+        if (!item.url) item.url = URL.createObjectURL(f);
+        return h(
+          'div',
+          { class: 'foto-mini' },
+          h('img', { src: item.url, alt: f.name || `Foto ${i + 1}` }),
+          h('span', { class: 'foto-nome' }, f.name || `foto-${i + 1}.jpg`),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma icone pequeno remover',
+              'aria-label': `Remover ${f.name || `foto ${i + 1}`}`,
+              onclick: () => {
+                if (item.url) URL.revokeObjectURL(item.url);
+                sessao.fotos.splice(i, 1);
+                desenharFotos();
+              },
+            },
+            icone('x'),
+          ),
+        );
+      }),
+    );
+    atualizarAvisoFotoIA();
+  };
+  const adicionarFotos = (arquivos) => {
+    const novos = [...(arquivos || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
+    if (!novos.length) return;
+    for (const file of novos) sessao.fotos.push({ file, url: URL.createObjectURL(file) });
     desenharFotos();
+  };
+  const arquivoCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'resumo-camera' });
+  arquivoCamera.addEventListener('change', () => {
+    adicionarFotos(arquivoCamera.files);
+    arquivoCamera.value = '';
+  });
+  const arquivo = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'ocultar', id: 'resumo-fotos' });
+  arquivo.addEventListener('change', () => {
+    adicionarFotos(arquivo.files);
+    arquivo.value = '';
   });
   desenharFotos();
 
@@ -10927,8 +11409,7 @@ function renderResumo(alvo, p) {
     if (!imagens.length) return;
     e.preventDefault();
     const base = sessao.fotos.length;
-    sessao.fotos.push(...imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
-    desenharFotos();
+    adicionarFotos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
     toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
   });
 
@@ -10941,7 +11422,12 @@ function renderResumo(alvo, p) {
       h(
         'section',
         { class: 'card', id: 'propostas' },
-        h('header', null, h('h2', null, 'Dados propostos para o cabeçalho'), h('span', { class: 'dica' }, 'Só entram se você tocar em Aplicar.')),
+        h(
+          'header',
+          null,
+          h('h2', null, p.avulso ? 'Dados encontrados — criar paciente' : 'Dados propostos para o cabeçalho'),
+          h('span', { class: 'dica' }, p.avulso ? 'Revise e crie o paciente na lista.' : 'Só entram se você tocar em Aplicar.'),
+        ),
         h(
           'ul',
           { class: 'achados' },
@@ -10957,12 +11443,24 @@ function renderResumo(alvo, p) {
         h(
           'div',
           { class: 'acoes', style: { marginTop: '0.7rem' } },
-          botao('Aplicar', {
-            icone: 'check',
+          botao(p.avulso ? 'Criar paciente' : 'Aplicar', {
+            icone: p.avulso ? 'mais' : 'check',
             classe: 'primario',
-            onClick: () => {
+            onClick: async () => {
               const patch = Object.fromEntries(sessao.propostas.filter((x) => marcados.has(x.campo)).map((x) => [x.campo, x.proposto]));
               if (patch.dataCirurgia && !validaISO(patch.dataCirurgia)) delete patch.dataCirurgia;
+              if (p.avulso) {
+                const criado = await abrirEdicaoPaciente(null, {
+                  ...patch,
+                  resumo: { texto: p.resumo.texto, organizado: p.resumo.organizado },
+                });
+                if (criado) {
+                  sessao.propostas = null;
+                  toast('Paciente criado a partir do resumo.');
+                  app.abrirPaciente(criado.id, 'evolucao');
+                }
+                return;
+              }
               app.store.atualizarPaciente(p.id, patch);
               sessao.propostas = null;
               toast(`${Object.keys(patch).length} campo(s) aplicados ao cabeçalho.`);
@@ -11005,21 +11503,34 @@ function renderResumo(alvo, p) {
     classe: 'primario',
     onClick: () =>
       ocupado(btnIA, async () => {
-        if (!entrada.value.trim() && !sessao.fotos.length) {
-          toast('Cole um texto ou anexe fotos.', 'erro');
+        const temTexto = Boolean(entrada.value.trim());
+        const temFotos = sessao.fotos.length > 0;
+        if (!temTexto && !temFotos) {
+          toast('Cole um texto, tire uma foto ou envie um print.', 'erro');
           return;
         }
         if (!iaConfigurada(app.config)) {
+          if (temFotos && !temTexto) {
+            toast('Para ler fotos e prints, configure uma chave de IA (Gemini ou OpenAI) em Configurações.', 'erro', 6000);
+            await app.abrirConfiguracoes?.({ abrirIA: true });
+            atualizarAvisoFotoIA();
+            return;
+          }
           toast('IA não configurada: organizando sem IA.');
           semIA();
           return;
         }
         try {
-          const imagens = await Promise.all(sessao.fotos.map((f) => imagemParaBloco(f)));
+          const imagens = await Promise.all(sessao.fotos.map((item) => imagemParaBloco(item.file || item)));
           concluir(await organizarResumo(app.config, { texto: entrada.value, imagens, p }), 'ia');
         } catch (e) {
-          toast(`${e instanceof ErroIA ? e.message : 'Falha na IA.'} Organizando sem IA.`, 'erro', 4500);
-          semIA();
+          const msg = e instanceof ErroIA ? e.message : 'Falha ao ler com a IA.';
+          if (temTexto) {
+            toast(`${msg} Organizando o texto sem IA.`, 'erro', 5000);
+            semIA();
+          } else {
+            toast(msg, 'erro', 6000);
+          }
         }
       }),
   });
@@ -11034,7 +11545,17 @@ function renderResumo(alvo, p) {
         h('h2', null, 'Material do paciente'),
         entrada,
         listaFotos,
-        h('div', { class: 'acoes', style: { marginTop: '0.7rem' } }, btnIA, botao('Organizar sem IA', { icone: 'resumo', onClick: semIA, id: 'organizar-sem-ia' }), botao('Anexar fotos', { icone: 'camera', onClick: () => arquivo.click() }), arquivo),
+        avisoFotoIA,
+        h(
+          'div',
+          { class: 'acoes', style: { marginTop: '0.7rem' } },
+          btnIA,
+          botao('Organizar sem IA', { icone: 'resumo', onClick: semIA, id: 'organizar-sem-ia' }),
+          botao('Tirar foto', { icone: 'camera', onClick: () => arquivoCamera.click() }),
+          botao('Enviar print / foto', { icone: 'subir', onClick: () => arquivo.click() }),
+          arquivoCamera,
+          arquivo,
+        ),
       ),
       h(
         'div',
@@ -11175,11 +11696,12 @@ const { SENHA_MINIMA, altasAntigas, arquivoEmTexto, backupEmTexto, backupTemSenh
 const { semear } = __req('js/core/seed.js');
 const { CHAVE_STORAGE, ESPACO_AVISO, LIMITE_STORAGE, Store } = __req('js/core/store.js');
 const { fmtData, fmtHora, hojeISO, normalizar, somarDias } = __req('js/core/util.js');
+const { ErroIA, testarIA } = __req('js/ai.js');
 const { aoLigarRecurso, claude } = __req('js/claude.js');
 const { Nuvem } = __req('js/nuvem.js');
 const { ABAS, app } = __req('js/ui/app.js');
 const { abrirEdicaoPaciente } = __req('js/ui/cabecalho.js');
-const { menuMais, anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, salvarNoClaude, toast } = __req('js/ui/dom.js');
+const { menuMais, anexar, botao, campo, confirmar, copiar, escolhas, h, icone, limpar, modal, ocupado, salvarNoClaude, toast } = __req('js/ui/dom.js');
 const { renderLista } = __req('js/ui/lista.js');
 const { renderPaciente, renderLivre } = __req('js/ui/paciente.js');
 const { ditando, pararDitado } = __req('js/ui/voz.js');
@@ -11933,7 +12455,7 @@ async function abrirBackupRapido() {
   else if (r === 'colar') await colarBackup();
 }
 
-async function abrirConfiguracoes() {
+async function abrirConfiguracoes({ abrirIA = false } = {}) {
   const c = app.config;
   let provedorSelecionado = c.iaProvedor === 'openai' ? 'openai' : 'gemini';
   const provedorHost = h('div', { id: 'cfg-provedor-ia' });
@@ -11995,6 +12517,38 @@ async function abrirConfiguracoes() {
   const camposGemini = h('div', { class: 'campos' }, campo('Chave Gemini', chaveGemini), campo('Modelo', modeloGemini));
   const camposOpenAI = h('div', { class: 'campos' }, campo('Chave OpenAI', chaveOpenAI), campo('Modelo', modeloOpenAI));
   const statusIA = h('span', { class: 'cfg-status' });
+  const resultadoTesteIA = h('p', { class: 'dica teste-ia-status', id: 'cfg-teste-ia-status', 'aria-live': 'polite' });
+  const btnTestarIA = botao('Testar chave', {
+    icone: 'ia',
+    classe: 'pequeno',
+    id: 'btn-testar-ia',
+    onClick: () =>
+      ocupado(btnTestarIA, async () => {
+        resultadoTesteIA.className = 'dica teste-ia-status';
+        resultadoTesteIA.textContent = '';
+        const testeCfg = {
+          iaProvedor: provedorSelecionado,
+          iaChave: chaveGemini.value.trim(),
+          iaModelo: modeloGemini.value,
+          iaChaveOpenAI: chaveOpenAI.value.trim(),
+          iaModeloOpenAI: modeloOpenAI.value,
+        };
+        const chave = provedorSelecionado === 'openai' ? testeCfg.iaChaveOpenAI : testeCfg.iaChave;
+        if (!chave) {
+          resultadoTesteIA.classList.add('erro');
+          resultadoTesteIA.textContent = 'Informe uma chave antes de testar.';
+          return;
+        }
+        try {
+          await testarIA(testeCfg);
+          resultadoTesteIA.classList.add('ok');
+          resultadoTesteIA.textContent = 'Conexão OK! Chave e modelo prontos para ler fotos, prints e textos.';
+        } catch (e) {
+          resultadoTesteIA.classList.add('erro');
+          resultadoTesteIA.textContent = e instanceof ErroIA ? e.message : 'Falha ao conectar com a IA.';
+        }
+      }),
+  });
   const mostrarProvedor = () => {
     if (claude.dentro) {
       statusIA.classList.toggle('on', Boolean(claude.sample));
@@ -12011,11 +12565,22 @@ async function abrirConfiguracoes() {
   chaveOpenAI.addEventListener('input', mostrarProvedor);
   const secaoIA = h(
     'details',
-    { class: 'cfg-secao' },
+    { class: 'cfg-secao', open: abrirIA ? true : null },
     h('summary', null, h('span', { class: 'cfg-titulo' }, 'IA (opcional)'), statusIA),
     claude.dentro
       ? h('p', { class: 'dica' }, claude.sample ? 'Ligada pelo próprio Claude, sem chave. O nome do paciente não é enviado no texto; foto vai como foi tirada.' : 'A IA do Claude não está disponível aqui. Use os botões "sem IA".')
-      : [h('p', { class: 'dica' }, 'Sem chave, use os botões "sem IA". O nome do paciente não é enviado.'), campo('Provedor', provedorHost), camposGemini, camposOpenAI],
+      : [
+          h(
+            'p',
+            { class: 'dica' },
+            'Para ler fotos e prints no celular, cole uma chave do Google Gemini (aistudio.google.com/apikey) ou da OpenAI (platform.openai.com/api-keys) e toque em Salvar. A chave fica salva só neste aparelho (não vai no backup).',
+          ),
+          campo('Provedor', provedorHost),
+          camposGemini,
+          camposOpenAI,
+          h('div', { class: 'acoes', style: { marginTop: '0.5rem' } }, btnTestarIA),
+          resultadoTesteIA,
+        ],
   );
   mostrarProvedor();
 

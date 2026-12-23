@@ -2221,3 +2221,75 @@ dialog.modal footer {
     display: none;
   }
 }
+
+/* Miniaturas de fotos/prints e atalho de importação com IA */
+.fotos-previa {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.fotos-previa:empty {
+  display: none;
+}
+.foto-mini {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 14rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.3rem;
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio-p);
+  background: var(--superficie-2);
+}
+.foto-mini img {
+  width: 2.75rem;
+  height: 2.75rem;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+  background: var(--superficie);
+}
+.foto-mini .foto-nome {
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.foto-mini .remover {
+  flex: none;
+  min-width: 1.9rem;
+  min-height: 1.9rem;
+  padding: 0.15rem;
+}
+.atalho-foto-novo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px dashed var(--borda-forte);
+  border-radius: var(--raio-p);
+  background: var(--superficie-2);
+}
+.aviso-ia-modal {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+.teste-ia-status {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+.teste-ia-status:empty {
+  display: none;
+}
+.teste-ia-status.ok {
+  color: var(--verde);
+}
+.teste-ia-status.erro {
+  color: var(--vermelho);
+}

@@ -79,24 +79,24 @@ function normalizarImagem(img) {
   return { mimeType: img?.mimeType || 'image/jpeg', base64: img?.base64 || '' };
 }
 
-function erroGemini(status, corpo) {
+function erroGemini(status, corpo, modelo = '') {
   const msg = corpo?.error?.message || '';
   const reason = corpo?.error?.details?.find((d) => d?.reason)?.reason || '';
   if (reason === 'API_KEY_INVALID' || status === 401) return new ErroIA('auth', 'Chave da API Gemini inválida.');
-  if (status === 403) return new ErroIA('permissao', 'Chave sem permissão para este modelo Gemini.');
+  if (status === 403) return new ErroIA('permissao', msg ? `Chave sem permissão para o Gemini: ${msg}` : 'Chave sem permissão para este modelo Gemini.');
   if (status === 429) return new ErroIA('limite', 'Limite de uso da IA atingido. Tente em instantes.');
-  if (status === 404) return new ErroIA('modelo', 'Modelo Gemini não encontrado ou indisponível para esta chave.');
+  if (status === 404) return new ErroIA('modelo', `Modelo Gemini${modelo ? ` (${modelo})` : ''} não encontrado ou indisponível para esta chave.`);
   if (status === 400) return new ErroIA('requisicao', msg ? `A IA recusou a requisição: ${msg}` : 'Requisição inválida para a IA.');
   return new ErroIA('api', `Erro da IA (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
 }
 
-function erroOpenAI(status, corpo) {
+function erroOpenAI(status, corpo, modelo = '') {
   const msg = corpo?.error?.message || '';
   const code = corpo?.error?.code || '';
   if (code === 'invalid_api_key' || status === 401) return new ErroIA('auth', 'Chave da API OpenAI inválida.');
-  if (status === 403) return new ErroIA('permissao', 'Chave sem permissão para este modelo OpenAI/Codex.');
+  if (status === 403) return new ErroIA('permissao', msg ? `Chave sem permissão na OpenAI: ${msg}` : 'Chave sem permissão para este modelo OpenAI/Codex.');
   if (status === 429) return new ErroIA('limite', 'Limite de uso da OpenAI atingido. Tente em instantes.');
-  if (status === 404) return new ErroIA('modelo', 'Modelo OpenAI/Codex não encontrado ou indisponível para esta chave.');
+  if (status === 404) return new ErroIA('modelo', `Modelo OpenAI/Codex${modelo ? ` (${modelo})` : ''} não encontrado ou indisponível para esta chave.`);
   if (status === 400) return new ErroIA('requisicao', msg ? `A OpenAI recusou a requisição: ${msg}` : 'Requisição inválida para a OpenAI.');
   return new ErroIA('api', `Erro da OpenAI (${status || 'desconhecido'})${msg ? `: ${msg}` : '.'}`);
 }
@@ -140,7 +140,7 @@ async function pedirGemini(config, { instrucao, conteudo = [], schema, maxTokens
   }
 
   const resp = await res.json().catch(() => null);
-  if (!res.ok) throw erroGemini(res.status, resp);
+  if (!res.ok) throw erroGemini(res.status, resp, modelo);
 
   if (resp?.promptFeedback?.blockReason) {
     throw new ErroIA('recusa', 'A IA não respondeu a este pedido. Faça sem IA.');
@@ -208,7 +208,7 @@ async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchem
   }
 
   const resp = await res.json().catch(() => null);
-  if (!res.ok) throw erroOpenAI(res.status, resp);
+  if (!res.ok) throw erroOpenAI(res.status, resp, modelo);
 
   if (resp?.status === 'incomplete' && resp?.incomplete_details?.reason === 'max_output_tokens') {
     throw new ErroIA('truncado', 'Resposta da IA incompleta. Tente de novo.');
@@ -282,17 +282,114 @@ async function pedirJSON(config, opts) {
   return provedorIA(config) === 'openai' ? pedirOpenAI(config, opts) : pedirGemini(config, opts);
 }
 
-/** Reduz a foto (celular costuma mandar 4000 px) e devolve bloco de imagem JPEG neutro para Gemini ou OpenAI. */
-export async function imagemParaBloco(arquivo, maxLado = 1600) {
-  const bitmap = await createImageBitmap(arquivo);
-  const escala = Math.min(1, maxLado / Math.max(bitmap.width, bitmap.height));
+function carregarImagemHTML(arquivo) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const usarUrl = typeof URL?.createObjectURL === 'function';
+    let url = '';
+    const limpar = () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+    img.onload = () => {
+      limpar();
+      resolve(img);
+    };
+    img.onerror = () => {
+      limpar();
+      if (usarUrl && typeof FileReader !== 'undefined') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img2 = new Image();
+          img2.onload = () => resolve(img2);
+          img2.onerror = () => reject(new ErroIA('imagem', 'Não consegui abrir esta imagem. Tente um print em PNG/JPG ou outra foto.'));
+          img2.src = String(reader.result || '');
+        };
+        reader.onerror = () => reject(new ErroIA('imagem', 'Não consegui ler o arquivo de imagem.'));
+        reader.readAsDataURL(arquivo);
+        return;
+      }
+      reject(new ErroIA('imagem', 'Não consegui abrir esta imagem. Tente um print em PNG/JPG ou outra foto.'));
+    };
+    if (usarUrl) {
+      url = URL.createObjectURL(arquivo);
+      img.src = url;
+    } else if (typeof FileReader !== 'undefined') {
+      const reader = new FileReader();
+      reader.onload = () => {
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => reject(new ErroIA('imagem', 'Não consegui ler o arquivo de imagem.'));
+      reader.readAsDataURL(arquivo);
+    } else {
+      reject(new ErroIA('imagem', 'Este navegador não conseguiu abrir a imagem.'));
+    }
+  });
+}
+
+function desenharJPEG(fonte, largura, altura, maxLado, qualidade = 0.88) {
+  const escala = Math.min(1, maxLado / Math.max(largura || 1, altura || 1));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * escala);
-  canvas.height = Math.round(bitmap.height * escala);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  return { mimeType: 'image/jpeg', base64: dataUrl.split(',')[1] };
+  canvas.width = Math.max(1, Math.round(largura * escala));
+  canvas.height = Math.max(1, Math.round(altura * escala));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new ErroIA('imagem', 'Não consegui preparar a imagem neste aparelho.');
+  // Prints PNG podem ter fundo transparente; sem fundo branco viram preto no JPEG.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(fonte, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', qualidade);
+  const base64 = dataUrl.startsWith('data:image/') ? dataUrl.split(',')[1] || '' : '';
+  return base64;
+}
+
+/** Reduz a foto/print (celular costuma mandar 4000 px) e devolve bloco JPEG neutro para Gemini ou OpenAI. */
+export async function imagemParaBloco(arquivo, maxLado = 2048) {
+  let fonte = null;
+  let largura = 0;
+  let altura = 0;
+  let fechar = null;
+  try {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(arquivo);
+        fonte = bitmap;
+        largura = bitmap.width;
+        altura = bitmap.height;
+        fechar = () => bitmap.close?.();
+      } catch {
+        // iOS Safari / alguns prints/HEIC podem falhar em createImageBitmap: tenta via <img>.
+      }
+    }
+    if (!fonte) {
+      const img = await carregarImagemHTML(arquivo);
+      fonte = img;
+      largura = img.naturalWidth || img.width;
+      altura = img.naturalHeight || img.height;
+    }
+    if (!largura || !altura) throw new ErroIA('imagem', 'A imagem parece vazia ou corrompida.');
+    let base64 = desenharJPEG(fonte, largura, altura, maxLado, 0.88);
+    // Safari iOS pode devolver "data:," se o canvas estourar memória: tenta uma vez menor.
+    if (!base64) base64 = desenharJPEG(fonte, largura, altura, Math.min(1280, maxLado), 0.82);
+    if (!base64) throw new ErroIA('imagem', 'Não consegui converter esta imagem. Tente um print menor ou outra foto.');
+    return { mimeType: 'image/jpeg', base64 };
+  } catch (e) {
+    if (e instanceof ErroIA) throw e;
+    throw new ErroIA('imagem', 'Não consegui ler esta imagem. Tente um print em PNG/JPG ou outra foto.');
+  } finally {
+    fechar?.();
+  }
+}
+
+/** Testa rapidamente se a chave e o modelo ativos respondem. */
+export async function testarIA(config) {
+  await pedirJSON(config, {
+    nomeSchema: 'teste_conexao',
+    // Modelos que raciocinam gastam parte do limite antes de responder.
+    maxTokens: 2048,
+    schema: objeto({ ok: str }),
+    instrucao: 'Responda apenas com {"ok":"sim"}.',
+  });
+  return true;
 }
 
 /** Contexto clínico sem o nome do paciente. */
@@ -369,6 +466,57 @@ export async function organizarResumo(config, { texto, imagens = [], p = null })
   r.faltando = (r.faltando || []).map((x) => paraTasy(x));
   if (nomeNoTexto || r.cabecalho?.nome === '<nome>') r.cabecalho.nome = nomeNoTexto;
   return r;
+}
+
+// Sem creatinina: no cadastro ela ganha a data de hoje, e a da foto pode ser antiga (entraria errada no ClCr). Fica nos exames do resumo.
+const CAMPOS_IMPORTACAO = [...CAMPOS_CABECALHO.map((c) => c.id), 'dataInternacao'];
+
+/** Extrai dados cadastrais, uso contínuo e resumo organizado de texto e/ou fotos/prints (ex.: tela do Tasy) para novo paciente. */
+export async function importarPacienteIA(config, { texto = '', imagens = [] }) {
+  const nomeNoTexto = extrairCabecalho(texto).nome || '';
+  const textoSemNome = semNome(texto, { nome: nomeNoTexto });
+  const comNome = (x) => paraTasy(nomeNoTexto ? String(x).replaceAll('<nome>', nomeNoTexto) : x);
+  const schema = objeto({
+    secoes: objeto(Object.fromEntries(SECOES_RESUMO.map((s) => [s.id, listaStr]))),
+    faltando: listaStr,
+    cabecalho: objeto(Object.fromEntries(CAMPOS_IMPORTACAO.map((id) => [id, str]))),
+    usoContinuo: listaStr,
+  });
+  const r = await pedirJSON(config, {
+    nomeSchema: 'importar_paciente',
+    conteudo: imagens,
+    schema,
+    instrucao: [
+      'Leia o material abaixo (texto colado e/ou fotos/prints da tela do prontuário Tasy, admissão, evolução ou prescrição) para cadastrar um novo paciente.',
+      'Organize em secoes (itens curtos): ' + SECOES_RESUMO.map((s) => `${s.id} = ${s.titulo}`).join('; ') + '.',
+      'Em antibioticos, informe o dia de uso quando houver data de início (ex.: "Ceftriaxona - D3").',
+      'Em faltando, liste o que um cirurgião esperaria encontrar e não está no material.',
+      'Em cabecalho, preencha APENAS o que estiver escrito no material (nunca invente): nome, leito, idade (só número), sexo (M ou F), peso (só número em kg), dataInternacao (AAAA-MM-DD), diagnostico, cirurgia, dataCirurgia (AAAA-MM-DD), alergias (separadas por vírgula, ou "Nega" se escrito), comorbidades. Use "" para o que não estiver escrito.',
+      'Em usoContinuo, liste apenas medicações de uso contínuo domiciliar citadas no material (não inclua medicações da internação). Se não houver, devolva [].',
+      '',
+      'MATERIAL:',
+      textoSemNome || '(somente fotos/prints)',
+    ].join('\n'),
+  });
+  for (const s of SECOES_RESUMO) r.secoes[s.id] = (r.secoes[s.id] || []).map(comNome);
+  r.faltando = (r.faltando || []).map((x) => paraTasy(x));
+  const cab = {};
+  for (const id of CAMPOS_IMPORTACAO) {
+    const val = paraTasy(r.cabecalho?.[id] || '').trim();
+    if (val) cab[id] = val;
+  }
+  if (nomeNoTexto || cab.nome === '<nome>') cab.nome = nomeNoTexto;
+  if (cab.sexo) {
+    const sx = cab.sexo.trim().toUpperCase();
+    cab.sexo = sx.startsWith('F') ? 'F' : sx.startsWith('M') ? 'M' : '';
+  }
+  const usoContinuo = (r.usoContinuo || []).map((x) => paraTasy(x).trim()).filter(Boolean).join('\n');
+  return {
+    cabecalho: cab,
+    usoContinuo,
+    secoes: r.secoes,
+    faltando: r.faltando,
+  };
 }
 
 const ENUMS_FOTO = {

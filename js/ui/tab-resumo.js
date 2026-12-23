@@ -2,6 +2,7 @@ import { ErroIA, iaConfigurada, imagemParaBloco, organizarResumo } from '../ai.j
 import { organizarLocal, propostasCabecalho, textoResumo } from '../core/resumo.js';
 import { fmtData, validaISO } from '../core/util.js';
 import { app } from './app.js';
+import { abrirEdicaoPaciente } from './cabecalho.js';
 import { menuMais, anexar, autoAltura, botao, copiar, h, icone, ocupado, toast } from './dom.js';
 
 // Fotos e propostas de cada paciente: a resposta da IA pode chegar com outro paciente já aberto.
@@ -31,25 +32,73 @@ export function renderResumo(alvo, p) {
     app.salvar();
   });
 
-  const listaFotos = h('div', { class: 'acoes', style: { marginTop: '0.5rem' } });
-  const desenharFotos = () => {
-    listaFotos.replaceChildren(
-      ...sessao.fotos.map((f, i) =>
-        h(
-          'span',
-          { class: 'etiqueta' },
-          icone('camera'),
-          f.name,
-          h('button', { type: 'button', class: 'btn fantasma icone pequeno', 'aria-label': `Remover ${f.name}`, onclick: () => (sessao.fotos.splice(i, 1), desenharFotos()) }, icone('x')),
-        ),
+  const listaFotos = h('div', { class: 'fotos-previa', style: { marginTop: '0.55rem' } });
+  const avisoFotoIA = h('div');
+  const atualizarAvisoFotoIA = () => {
+    if (!sessao.fotos.length || iaConfigurada(app.config)) {
+      avisoFotoIA.replaceChildren();
+      return;
+    }
+    avisoFotoIA.replaceChildren(
+      h(
+        'div',
+        { class: 'alerta ambar aviso-ia-modal', style: { marginTop: '0.55rem' } },
+        icone('ia'),
+        h('span', { style: { flex: '1' } }, 'Para ler fotos e prints, configure uma chave de IA (Gemini ou OpenAI) neste aparelho.'),
+        botao('Configurar IA', {
+          classe: 'pequeno primario',
+          onClick: async () => {
+            await app.abrirConfiguracoes?.({ abrirIA: true });
+            atualizarAvisoFotoIA();
+          },
+        }),
       ),
     );
   };
-  const arquivo = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'ocultar' });
-  arquivo.addEventListener('change', () => {
-    sessao.fotos = [...sessao.fotos, ...arquivo.files];
-    arquivo.value = '';
+  const desenharFotos = () => {
+    listaFotos.replaceChildren(
+      ...sessao.fotos.map((item, i) => {
+        const f = item.file || item;
+        if (!item.url) item.url = URL.createObjectURL(f);
+        return h(
+          'div',
+          { class: 'foto-mini' },
+          h('img', { src: item.url, alt: f.name || `Foto ${i + 1}` }),
+          h('span', { class: 'foto-nome' }, f.name || `foto-${i + 1}.jpg`),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn fantasma icone pequeno remover',
+              'aria-label': `Remover ${f.name || `foto ${i + 1}`}`,
+              onclick: () => {
+                if (item.url) URL.revokeObjectURL(item.url);
+                sessao.fotos.splice(i, 1);
+                desenharFotos();
+              },
+            },
+            icone('x'),
+          ),
+        );
+      }),
+    );
+    atualizarAvisoFotoIA();
+  };
+  const adicionarFotos = (arquivos) => {
+    const novos = [...(arquivos || [])].filter((f) => f && (!f.type || f.type.startsWith('image/')));
+    if (!novos.length) return;
+    for (const file of novos) sessao.fotos.push({ file, url: URL.createObjectURL(file) });
     desenharFotos();
+  };
+  const arquivoCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'resumo-camera' });
+  arquivoCamera.addEventListener('change', () => {
+    adicionarFotos(arquivoCamera.files);
+    arquivoCamera.value = '';
+  });
+  const arquivo = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'ocultar', id: 'resumo-fotos' });
+  arquivo.addEventListener('change', () => {
+    adicionarFotos(arquivo.files);
+    arquivo.value = '';
   });
   desenharFotos();
 
@@ -61,8 +110,7 @@ export function renderResumo(alvo, p) {
     if (!imagens.length) return;
     e.preventDefault();
     const base = sessao.fotos.length;
-    sessao.fotos.push(...imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
-    desenharFotos();
+    adicionarFotos(imagens.map((f, i) => new File([f], `print-${base + i + 1}.${f.type.split('/')[1] || 'png'}`, { type: f.type })));
     toast(imagens.length > 1 ? `${imagens.length} prints colados.` : 'Print colado.');
   });
 
@@ -75,7 +123,12 @@ export function renderResumo(alvo, p) {
       h(
         'section',
         { class: 'card', id: 'propostas' },
-        h('header', null, h('h2', null, 'Dados propostos para o cabeçalho'), h('span', { class: 'dica' }, 'Só entram se você tocar em Aplicar.')),
+        h(
+          'header',
+          null,
+          h('h2', null, p.avulso ? 'Dados encontrados — criar paciente' : 'Dados propostos para o cabeçalho'),
+          h('span', { class: 'dica' }, p.avulso ? 'Revise e crie o paciente na lista.' : 'Só entram se você tocar em Aplicar.'),
+        ),
         h(
           'ul',
           { class: 'achados' },
@@ -91,12 +144,24 @@ export function renderResumo(alvo, p) {
         h(
           'div',
           { class: 'acoes', style: { marginTop: '0.7rem' } },
-          botao('Aplicar', {
-            icone: 'check',
+          botao(p.avulso ? 'Criar paciente' : 'Aplicar', {
+            icone: p.avulso ? 'mais' : 'check',
             classe: 'primario',
-            onClick: () => {
+            onClick: async () => {
               const patch = Object.fromEntries(sessao.propostas.filter((x) => marcados.has(x.campo)).map((x) => [x.campo, x.proposto]));
               if (patch.dataCirurgia && !validaISO(patch.dataCirurgia)) delete patch.dataCirurgia;
+              if (p.avulso) {
+                const criado = await abrirEdicaoPaciente(null, {
+                  ...patch,
+                  resumo: { texto: p.resumo.texto, organizado: p.resumo.organizado },
+                });
+                if (criado) {
+                  sessao.propostas = null;
+                  toast('Paciente criado a partir do resumo.');
+                  app.abrirPaciente(criado.id, 'evolucao');
+                }
+                return;
+              }
               app.store.atualizarPaciente(p.id, patch);
               sessao.propostas = null;
               toast(`${Object.keys(patch).length} campo(s) aplicados ao cabeçalho.`);
@@ -139,21 +204,34 @@ export function renderResumo(alvo, p) {
     classe: 'primario',
     onClick: () =>
       ocupado(btnIA, async () => {
-        if (!entrada.value.trim() && !sessao.fotos.length) {
-          toast('Cole um texto ou anexe fotos.', 'erro');
+        const temTexto = Boolean(entrada.value.trim());
+        const temFotos = sessao.fotos.length > 0;
+        if (!temTexto && !temFotos) {
+          toast('Cole um texto, tire uma foto ou envie um print.', 'erro');
           return;
         }
         if (!iaConfigurada(app.config)) {
+          if (temFotos && !temTexto) {
+            toast('Para ler fotos e prints, configure uma chave de IA (Gemini ou OpenAI) em Configurações.', 'erro', 6000);
+            await app.abrirConfiguracoes?.({ abrirIA: true });
+            atualizarAvisoFotoIA();
+            return;
+          }
           toast('IA não configurada: organizando sem IA.');
           semIA();
           return;
         }
         try {
-          const imagens = await Promise.all(sessao.fotos.map((f) => imagemParaBloco(f)));
+          const imagens = await Promise.all(sessao.fotos.map((item) => imagemParaBloco(item.file || item)));
           concluir(await organizarResumo(app.config, { texto: entrada.value, imagens, p }), 'ia');
         } catch (e) {
-          toast(`${e instanceof ErroIA ? e.message : 'Falha na IA.'} Organizando sem IA.`, 'erro', 4500);
-          semIA();
+          const msg = e instanceof ErroIA ? e.message : 'Falha ao ler com a IA.';
+          if (temTexto) {
+            toast(`${msg} Organizando o texto sem IA.`, 'erro', 5000);
+            semIA();
+          } else {
+            toast(msg, 'erro', 6000);
+          }
         }
       }),
   });
@@ -168,7 +246,17 @@ export function renderResumo(alvo, p) {
         h('h2', null, 'Material do paciente'),
         entrada,
         listaFotos,
-        h('div', { class: 'acoes', style: { marginTop: '0.7rem' } }, btnIA, botao('Organizar sem IA', { icone: 'resumo', onClick: semIA, id: 'organizar-sem-ia' }), botao('Anexar fotos', { icone: 'camera', onClick: () => arquivo.click() }), arquivo),
+        avisoFotoIA,
+        h(
+          'div',
+          { class: 'acoes', style: { marginTop: '0.7rem' } },
+          btnIA,
+          botao('Organizar sem IA', { icone: 'resumo', onClick: semIA, id: 'organizar-sem-ia' }),
+          botao('Tirar foto', { icone: 'camera', onClick: () => arquivoCamera.click() }),
+          botao('Enviar print / foto', { icone: 'subir', onClick: () => arquivo.click() }),
+          arquivoCamera,
+          arquivo,
+        ),
       ),
       h(
         'div',

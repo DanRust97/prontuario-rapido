@@ -345,18 +345,30 @@ export function renderEvolucao(alvo, p) {
 
   /* ---------- foto da evolução escrita à mão ---------- */
   const previa = h('div');
-  const arquivo = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'foto-evolucao' });
-  const btnFoto = botao('Enviar foto da evolução', { icone: 'camera', onClick: () => arquivo.click() });
-  arquivo.addEventListener('change', async () => {
-    const f = arquivo.files?.[0];
-    arquivo.value = '';
+  const arquivoCamera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'ocultar', id: 'foto-evolucao-camera' });
+  const arquivo = h('input', { type: 'file', accept: 'image/*', class: 'ocultar', id: 'foto-evolucao' });
+  const btnCamera = botao('Tirar foto', { icone: 'camera', classe: 'pequeno', onClick: () => arquivoCamera.click() });
+  const btnFoto = botao('Enviar print / foto', { icone: 'subir', classe: 'pequeno', onClick: () => arquivo.click() });
+  const processarFoto = async (f, btnAtivo) => {
     if (!f) return;
-    previa.replaceChildren(h('img', { src: URL.createObjectURL(f), alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } }));
+    const url = URL.createObjectURL(f);
+    const blocoPrevia = [h('img', { src: url, alt: 'Foto da evolução', style: { maxWidth: '100%', maxHeight: '22rem', borderRadius: '10px', marginTop: '0.6rem' } })];
     if (!iaConfigurada(app.config)) {
-      toast('Transcrição automática precisa da IA (Configurações). Preencha os campos olhando a foto.', 'erro', 5000);
+      blocoPrevia.push(
+        h(
+          'div',
+          { class: 'alerta ambar aviso-ia-modal', style: { marginTop: '0.55rem' } },
+          icone('ia'),
+          h('span', { style: { flex: '1' } }, 'A transcrição automática precisa de uma chave de IA neste aparelho. Preencha olhando a foto ou configure agora.'),
+          botao('Configurar IA', { classe: 'pequeno primario', onClick: () => app.abrirConfiguracoes?.({ abrirIA: true }) }),
+        ),
+      );
+      previa.replaceChildren(...blocoPrevia);
+      toast('Transcrição automática precisa da IA (Configurações).', 'erro', 5000);
       return;
     }
-    await ocupado(btnFoto, async () => {
+    previa.replaceChildren(...blocoPrevia);
+    await ocupado(btnAtivo, async () => {
       try {
         const r = await transcreverEvolucao(app.config, await imagemParaBloco(f));
         if (app.paciente(p.id) !== p) throw new ErroIA('mudou', 'Os dados mudaram em outra aba enquanto a foto era lida. Envie a foto de novo.');
@@ -391,11 +403,21 @@ export function renderEvolucao(alvo, p) {
         toast(e instanceof ErroIA ? e.message : 'Falha ao transcrever a foto.', 'erro', 5000);
       }
     });
+  };
+  arquivoCamera.addEventListener('change', () => {
+    const f = arquivoCamera.files?.[0];
+    arquivoCamera.value = '';
+    processarFoto(f, btnCamera);
+  });
+  arquivo.addEventListener('change', () => {
+    const f = arquivo.files?.[0];
+    arquivo.value = '';
+    processarFoto(f, btnFoto);
   });
   const cardFoto = h(
     'section',
     { class: 'card' },
-    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnFoto, arquivo),
+    h('div', { class: 'acoes', style: { alignItems: 'center' } }, h('strong', { title: 'Fotografe sem o nome do paciente. A IA transcreve, preenche os campos e salva.' }, 'Foto da evolução escrita à mão'), btnCamera, btnFoto, arquivoCamera, arquivo),
     previa,
   );
 
