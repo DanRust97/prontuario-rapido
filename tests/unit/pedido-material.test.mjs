@@ -44,3 +44,10 @@ test('cada grupo do pedido pode ser copiado sozinho', () => {
   assert.match(sistema, /Kit cateter duplo lúmen 7F/);
   assert.doesNotMatch(sistema, /Avental \/ capote/);
 });
+
+test('os quatro pedidos de material incluem a lidocaína, uma vez só', () => {
+  for (const id of ['p01', 'p05', 'p08', 'p12']) {
+    const texto = textoPedidoMaterial(proc(id, 'Procedimento'), { avulso: true });
+    assert.equal(texto.split('- Lidocaína 2% sem vasoconstritor').length - 1, 1, id);
+  }
+});
