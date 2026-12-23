@@ -427,3 +427,64 @@ test('lerListaPlantao devolve um item por paciente, limpa os campos e não aceit
   await lerListaPlantao({ iaProvedor: 'openai', iaChaveOpenAI: 'sk-123' }, { imagens, hoje: '2026-12-23' });
   validarSchemaOpenAI(o[0].body.text.format.schema);
 });
+
+test('foto: pensa pouco (e vai sem o ajuste se o modelo recusar); ligação que cai é refeita; sem internet avisa na hora', async (t) => {
+  const esperas = [];
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
+    esperas.push(ms);
+    queueMicrotask(fn);
+  });
+  const cfg = { iaProvedor: 'gemini', iaChave: 'AIza123', iaModelo: 'gemini-helium' };
+  const foto = { imagens: [{ mimeType: 'image/jpeg', base64: 'YWJj' }], hoje: '2026-12-23' };
+  const bom = { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"pacientes":[]}' }] } }] }) };
+  let pedidos = [];
+  const servidor = (resposta) => {
+    pedidos = [];
+    globalThis.fetch = async (url, init) => {
+      pedidos.push({ modelo: /models\/([^:]+):/.exec(url)[1], nivel: JSON.parse(init.body).generationConfig.thinkingConfig?.thinkingLevel });
+      return resposta(pedidos.length);
+    };
+  };
+  const cair = () => {
+    throw new TypeError('Load failed');
+  };
+
+  servidor((n) => (n === 1 ? { ok: false, status: 400, json: async () => ({ error: { message: 'thinking level not supported' } }) } : bom));
+  await lerListaPlantao(cfg, foto);
+  assert.deepEqual(pedidos, [{ modelo: 'gemini-helium', nivel: 'LOW' }, { modelo: 'gemini-helium', nivel: undefined }]);
+
+  servidor((n) => (n === 1 ? cair() : bom));
+  await lerListaPlantao(cfg, foto);
+  assert.equal(pedidos.length, 2);
+  assert.notEqual(pedidos[1].modelo, 'gemini-helium');
+
+  servidor(cair);
+  await assert.rejects(lerListaPlantao(cfg, foto), (e) => e.codigo === 'conexao' && /deixe o app aberto/.test(e.message));
+  assert.equal(pedidos.length, 6);
+
+  // Cada queda demorada conta: depois do prazo não começa outra tentativa.
+  let agora = 0;
+  const relogio = t.mock.method(Date, 'now', () => agora);
+  servidor(() => {
+    agora += 60000;
+    cair();
+  });
+  await assert.rejects(lerListaPlantao(cfg, foto), (e) => e.codigo === 'conexao');
+  assert.equal(pedidos.length, 2);
+  relogio.mock.restore();
+
+  const antes = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+  try {
+    servidor(cair);
+    await assert.rejects(lerListaPlantao(cfg, foto), (e) => e.codigo === 'sem-internet');
+    assert.equal(pedidos.length, 1);
+  } finally {
+    if (antes) Object.defineProperty(globalThis, 'navigator', antes);
+    else delete globalThis.navigator;
+  }
+
+  servidor(() => bom);
+  await testarIA(cfg).catch(() => {});
+  assert.equal(pedidos[0].nivel, undefined, 'sem foto, o modelo pensa como sempre');
+});

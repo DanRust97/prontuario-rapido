@@ -120,24 +120,34 @@ async function buscarInsistindo(url, opcoes) {
 const erroSobrecarga = (quem) => new ErroIA('sobrecarga', `A IA ${quem} está sobrecarregada agora (não é problema da sua chave). Espere um ou dois minutos e tente de novo, ou troque o modelo em Configurações.`);
 
 /** Falhas que são do modelo, e não da chave nem do pedido: outro modelo pode responder. */
-const TROCA_MODELO = new Set(['sobrecarga', 'modelo', 'limite']);
+const TROCA_MODELO = new Set(['sobrecarga', 'modelo', 'limite', 'conexao']);
 const ESPERA_SEGUNDA_VOLTA = 3000;
+/** Depois disto não começa outra tentativa: melhor avisar do que deixar o médico esperando. */
+const PRAZO_TENTATIVAS = 90000;
+
+/** A ligação caiu sem resposta (no iPhone, também quando a IA demora ou o app sai da tela). */
+const erroConexao = () =>
+  globalThis.navigator?.onLine === false
+    ? new ErroIA('sem-internet', 'O aparelho está sem internet. Conecte e tente de novo.')
+    : new ErroIA('conexao', 'A ligação com a IA caiu antes da resposta. Confira a internet, deixe o app aberto na tela enquanto ela lê e tente de novo.');
 
 /** Usa o modelo escolhido; se ele estiver cheio, fora do ar ou no limite, passa para os outros. Dá uma segunda volta só nos sobrecarregados. */
 async function pedirGemini(config, opts) {
   const escolhido = String(config.iaModelo || '').startsWith('gemini-') ? config.iaModelo : MODELO_IA_PADRAO;
   let modelos = [...new Set([escolhido, ...MODELOS_IA_POR_PROVEDOR.gemini.map((m) => m.id)])];
   let primeiroErro = null;
+  const inicio = Date.now();
   for (let volta = 0; volta < 2 && modelos.length; volta += 1) {
     if (volta) await new Promise((r) => setTimeout(r, ESPERA_SEGUNDA_VOLTA));
     const cheios = [];
     for (const modelo of modelos) {
+      if (primeiroErro && Date.now() - inicio > PRAZO_TENTATIVAS) throw primeiroErro;
       try {
         return await pedirGeminiModelo(config, modelo, opts);
       } catch (e) {
         if (!(e instanceof ErroIA) || !TROCA_MODELO.has(e.codigo)) throw e;
         primeiroErro ??= e;
-        if (e.codigo === 'sobrecarga') cheios.push(modelo);
+        if (e.codigo === 'sobrecarga' || e.codigo === 'conexao') cheios.push(modelo);
       }
     }
     modelos = cheios;
@@ -145,7 +155,18 @@ async function pedirGemini(config, opts) {
   throw primeiroErro;
 }
 
-async function pedirGeminiModelo(config, modelo, { instrucao, conteudo = [], schema, maxTokens = 8192 }) {
+/** Ler foto é copiar o que está escrito: pensar pouco responde bem mais rápido. Se o modelo não aceitar o ajuste, vai sem ele. */
+async function pedirGeminiModelo(config, modelo, opts) {
+  if (!opts.conteudo?.length) return enviarGemini(config, modelo, opts);
+  try {
+    return await enviarGemini(config, modelo, { ...opts, raciocinio: 'LOW' });
+  } catch (e) {
+    if (e?.codigo !== 'requisicao') throw e;
+    return enviarGemini(config, modelo, opts);
+  }
+}
+
+async function enviarGemini(config, modelo, { raciocinio = '', instrucao, conteudo = [], schema, maxTokens = 8192 }) {
   const chave = chaveAtiva(config).trim();
   if (chave.startsWith('sk-ant-')) {
     throw new ErroIA('auth', 'Esta chave é da Anthropic. Informe uma chave do Google Gemini (AIza…) ou mude para OpenAI / Codex.');
@@ -175,11 +196,12 @@ async function pedirGeminiModelo(config, modelo, { instrucao, conteudo = [], sch
           maxOutputTokens: maxTokens,
           responseMimeType: 'application/json',
           responseSchema: schemaParaGemini(schema),
+          ...(raciocinio ? { thinkingConfig: { thinkingLevel: raciocinio } } : {}),
         },
       }),
     });
   } catch {
-    throw new ErroIA('conexao', 'Sem conexão com a IA.');
+    throw erroConexao();
   }
 
   const resp = await res.json().catch(() => null);
@@ -247,7 +269,7 @@ async function pedirOpenAI(config, { instrucao, conteudo = [], schema, nomeSchem
       }),
     });
   } catch {
-    throw new ErroIA('conexao', 'Sem conexão com a OpenAI.');
+    throw erroConexao();
   }
 
   const resp = await res.json().catch(() => null);
