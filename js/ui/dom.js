@@ -104,16 +104,30 @@ export async function copiar(texto, { aviso = 'Copiado', bruto = false } = {}) {
     ok = false;
   }
   if (!ok) {
-    const ta = h('textarea', { style: { position: 'fixed', top: '-1000px', opacity: '0' } });
+    const focoAntes = document.activeElement;
+    const ta = h('textarea', { readonly: true, style: { position: 'fixed', top: '-1000px', opacity: '0' } });
     ta.value = limpo;
-    document.body.append(ta);
-    ta.select();
+    // Com uma janela aberta, o que está fora dela não pode ser selecionado: o campo entra na janela de cima.
+    ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(ta);
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(0, limpo.length);
+    // execCommand pode responder true sem copiar nada: só vale se o texto foi mesmo entregue.
+    let entregue = false;
+    const aoCopiar = (e) => {
+      if (!e.clipboardData) return;
+      e.clipboardData.setData('text/plain', limpo);
+      e.preventDefault();
+      entregue = true;
+    };
+    document.addEventListener('copy', aoCopiar, { capture: true, once: true });
     try {
-      ok = document.execCommand('copy');
+      ok = document.execCommand('copy') && entregue;
     } catch {
       ok = false;
     }
+    document.removeEventListener('copy', aoCopiar, { capture: true });
     ta.remove();
+    focoAntes?.focus?.({ preventScroll: true });
   }
   toast(ok ? aviso : 'Não foi possível copiar. Selecione e copie manualmente.', ok ? 'ok' : 'erro');
   return ok;

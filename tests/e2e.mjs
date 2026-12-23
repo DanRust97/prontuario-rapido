@@ -786,6 +786,41 @@ async function principal() {
       (await js(() => Boolean($('.faixa-memoria')) && !$('.status-salvo'))) && /^PRONTUARIO-BACKUP-1:[A-Za-z0-9+/=]+:FIM$/.test(copiaBackup),
       copiaBackup.slice(0, 120),
     );
+    // O quadro do Claude recusa a API de cópia: o segundo jeito precisa copiar mesmo com uma janela aberta.
+    const copiaBloqueada = await js(async () => {
+      const w = (ms) => new Promise((r) => setTimeout(r, ms));
+      await navigator.clipboard.writeText('vazio');
+      const execOriginal = document.execCommand;
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException('bloqueado', 'NotAllowedError'));
+      $('button[aria-label="Configurações"]').click();
+      await w(300);
+      $('#btn-copiar-backup').click();
+      await w(600);
+      const copiado = await navigator.clipboard.readText();
+      const sobrou = $$('dialog[open]').length;
+      // Navegador que responde "copiei" sem ter copiado: tem de aparecer o texto para copiar à mão.
+      $('#toasts').replaceChildren();
+      document.execCommand = () => true;
+      $('#btn-copiar-backup').click();
+      await w(600);
+      const manual = $('#backup-manual')?.value || '';
+      const aviso = $('#toasts').textContent;
+      document.execCommand = execOriginal;
+      delete navigator.clipboard.writeText;
+      for (const d of $$('dialog[open]')) d.close();
+      await w(100);
+      return { copiado: copiado.slice(0, 40), inteiro: /^PRONTUARIO-BACKUP-1:[A-Za-z0-9+/=]+:FIM$/.test(copiado), sobrou, manual: manual.endsWith(':FIM'), aviso };
+    });
+    verificar(
+      'com a cópia bloqueada, "Copiar backup" nas Configurações copia de verdade',
+      copiaBloqueada.inteiro && copiaBloqueada.sobrou === 1,
+      JSON.stringify(copiaBloqueada),
+    );
+    verificar(
+      'se nada foi copiado, o app não diz "copiado" e mostra o texto do backup',
+      copiaBloqueada.manual && copiaBloqueada.aviso.includes('Não foi possível copiar'),
+      JSON.stringify(copiaBloqueada),
+    );
     await captura('14-celular-modo-claude');
     await irPara(`${base}?claude-reaberto#/lista/todos`);
     await prep();

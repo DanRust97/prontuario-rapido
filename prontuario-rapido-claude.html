@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Prontuário" />
-    <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9udHXDoXJpbyByw6FwaWRvIj4KICA8cmVjdCB4PSIyIiB5PSIyIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHJ4PSIxNiIgZmlsbD0iIzBiNWM2YiIvPgogIDxyZWN0IHg9IjE2IiB5PSIxMyIgd2lkdGg9IjMyIiBoZWlnaHQ9IjQwIiByeD0iNyIgZmlsbD0iI2ZmZmZmZiIvPgogIDxyZWN0IHg9IjI0LjUiIHk9IjguNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjkiIHJ4PSIzLjUiIGZpbGw9IiNkMDE0MmYiLz4KICA8cGF0aCBkPSJNMjEgMzVoNi41bDMtNy41IDQuNSAxNCAzLTYuNWg1IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMDE0MmYiIHN0cm9rZS13aWR0aD0iMy40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==" type="image/svg+xml" />
+    <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9udHXDoXJpbyByw6FwaWRvIj4NCiAgPHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTYiIGZpbGw9IiMwYjVjNmIiLz4NCiAgPHJlY3QgeD0iMTYiIHk9IjEzIiB3aWR0aD0iMzIiIGhlaWdodD0iNDAiIHJ4PSI3IiBmaWxsPSIjZmZmZmZmIi8+DQogIDxyZWN0IHg9IjI0LjUiIHk9IjguNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjkiIHJ4PSIzLjUiIGZpbGw9IiNkMDE0MmYiLz4NCiAgPHBhdGggZD0iTTIxIDM1aDYuNWwzLTcuNSA0LjUgMTQgMy02LjVoNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZDAxNDJmIiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+DQo8L3N2Zz4NCg==" type="image/svg+xml" />
                 <style>
 @font-face {
   font-family: 'Quicksand';
@@ -6442,16 +6442,30 @@ async function copiar(texto, { aviso = 'Copiado', bruto = false } = {}) {
     ok = false;
   }
   if (!ok) {
-    const ta = h('textarea', { style: { position: 'fixed', top: '-1000px', opacity: '0' } });
+    const focoAntes = document.activeElement;
+    const ta = h('textarea', { readonly: true, style: { position: 'fixed', top: '-1000px', opacity: '0' } });
     ta.value = limpo;
-    document.body.append(ta);
-    ta.select();
+    // Com uma janela aberta, o que está fora dela não pode ser selecionado: o campo entra na janela de cima.
+    ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(ta);
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(0, limpo.length);
+    // execCommand pode responder true sem copiar nada: só vale se o texto foi mesmo entregue.
+    let entregue = false;
+    const aoCopiar = (e) => {
+      if (!e.clipboardData) return;
+      e.clipboardData.setData('text/plain', limpo);
+      e.preventDefault();
+      entregue = true;
+    };
+    document.addEventListener('copy', aoCopiar, { capture: true, once: true });
     try {
-      ok = document.execCommand('copy');
+      ok = document.execCommand('copy') && entregue;
     } catch {
       ok = false;
     }
+    document.removeEventListener('copy', aoCopiar, { capture: true });
     ta.remove();
+    focoAntes?.focus?.({ preventScroll: true });
   }
   toast(ok ? aviso : 'Não foi possível copiar. Selecione e copie manualmente.', ok ? 'ok' : 'erro');
   return ok;
@@ -11482,7 +11496,7 @@ function renderTopo() {
     h(
       'a',
       { class: 'marca', href: '#/lista/todos', title: 'Lista de pacientes' },
-      h('img', { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9udHXDoXJpbyByw6FwaWRvIj4KICA8cmVjdCB4PSIyIiB5PSIyIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHJ4PSIxNiIgZmlsbD0iIzBiNWM2YiIvPgogIDxyZWN0IHg9IjE2IiB5PSIxMyIgd2lkdGg9IjMyIiBoZWlnaHQ9IjQwIiByeD0iNyIgZmlsbD0iI2ZmZmZmZiIvPgogIDxyZWN0IHg9IjI0LjUiIHk9IjguNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjkiIHJ4PSIzLjUiIGZpbGw9IiNkMDE0MmYiLz4KICA8cGF0aCBkPSJNMjEgMzVoNi41bDMtNy41IDQuNSAxNCAzLTYuNWg1IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMDE0MmYiIHN0cm9rZS13aWR0aD0iMy40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==", alt: '' }),
+      h('img', { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9udHXDoXJpbyByw6FwaWRvIj4NCiAgPHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTYiIGZpbGw9IiMwYjVjNmIiLz4NCiAgPHJlY3QgeD0iMTYiIHk9IjEzIiB3aWR0aD0iMzIiIGhlaWdodD0iNDAiIHJ4PSI3IiBmaWxsPSIjZmZmZmZmIi8+DQogIDxyZWN0IHg9IjI0LjUiIHk9IjguNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjkiIHJ4PSIzLjUiIGZpbGw9IiNkMDE0MmYiLz4NCiAgPHBhdGggZD0iTTIxIDM1aDYuNWwzLTcuNSA0LjUgMTQgMy02LjVoNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZDAxNDJmIiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+DQo8L3N2Zz4NCg==", alt: '' }),
       h('span', { class: 'texto-marca' }, 'Prontuário ', h('span', { class: 'rapido' }, 'rápido')),
     ),
     h(
