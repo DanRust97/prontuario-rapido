@@ -1,7 +1,7 @@
 // Funciona sem internet: baixa a versão inteira do app de uma vez e abre sempre pela cópia guardada.
 // Versão nova só substitui a antiga depois de baixada por completo (nunca mistura arquivos das duas).
 // VERSAO e ARQUIVOS são preenchidos por scripts/versao-sw.mjs; não edite à mão.
-const VERSAO = '92a5c6185714';
+const VERSAO = '31664b0cdaf1';
 const ARQUIVOS = [
   'css/app.css',
   'fonts/quicksand-latin-ext.woff2',
