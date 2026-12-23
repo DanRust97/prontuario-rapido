@@ -59,7 +59,7 @@ const GUIAS = {
   prescricao: ['Prescrição nos grupos do Tasy.', ['Pré-op ou Pós-op', 'Busque e inclua remédios', 'Copiar']],
   modelos: ['Admissão, descrição cirúrgica, altas e receitas.', ['Escolha o modelo', 'Complete os campos < >', 'Copiar ou Imprimir']],
   encaminhamento: ['Encaminhamento ou parecer para qualquer especialidade.', ['Especialidade e tipo', 'Motivo', 'Copiar']],
-  procedimentos: ['34 modelos de procedimentos; os 12 marcados como rascunho ainda precisam da sua revisão.', ['Escolha o procedimento', 'Complete os campos (Tab)', 'Copiar']],
+  procedimentos: ['34 modelos de procedimentos; os 12 marcados como rascunho ainda precisam da sua revisão. Acesso venoso central, paracentese, dreno de tórax e traqueostomia já trazem o pedido de material.', ['Escolha o procedimento', 'Copie o pedido de material', 'Complete a evolução e copie']],
   historico: ['Pasta de cada paciente, dia a dia.', ['Escolha o paciente abaixo']],
 };
 

@@ -782,6 +782,55 @@ h3 {
   font-weight: 600;
   color: var(--ambar);
 }
+.proc-material {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--petroleo);
+}
+.proc-item .proc-material + .proc-rascunho {
+  margin-left: 0.35rem;
+}
+.pedido-material {
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.8rem 0.55rem;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--superficie-2);
+}
+.pedido-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.pedido-topo h3,
+.proc-evolucao-titulo {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.proc-evolucao-titulo {
+  margin: 0.15rem 0 0.45rem;
+}
+.pedido-grupo {
+  margin-top: 0.55rem;
+}
+.pedido-grupo strong {
+  display: block;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--petroleo);
+}
+.pedido-grupo ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.15rem;
+}
+.pedido-grupo li {
+  margin: 0.12rem 0;
+  line-height: 1.35;
+}
 .proc-cat > .proc-item:last-child {
   margin-bottom: 0.5rem;
 }

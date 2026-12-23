@@ -797,6 +797,55 @@ h3 {
   font-weight: 600;
   color: var(--ambar);
 }
+.proc-material {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--petroleo);
+}
+.proc-item .proc-material + .proc-rascunho {
+  margin-left: 0.35rem;
+}
+.pedido-material {
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.8rem 0.55rem;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--superficie-2);
+}
+.pedido-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.pedido-topo h3,
+.proc-evolucao-titulo {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.proc-evolucao-titulo {
+  margin: 0.15rem 0 0.45rem;
+}
+.pedido-grupo {
+  margin-top: 0.55rem;
+}
+.pedido-grupo strong {
+  display: block;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--petroleo);
+}
+.pedido-grupo ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.15rem;
+}
+.pedido-grupo li {
+  margin: 0.12rem 0;
+  line-height: 1.35;
+}
 .proc-cat > .proc-item:last-child {
   margin-bottom: 0.5rem;
 }
@@ -9300,8 +9349,103 @@ function renderEncaminhamento(alvo, p) {
 __exp.renderEncaminhamento = renderEncaminhamento;
 });
 
+__def('js/core/materiais-procedimento.js', (__exp, __req) => {
+/** Pedidos de material dos procedimentos. Só entram listas já conferidas pelo médico. */
+
+const MATERIAIS = {
+  p01: [
+    {
+      grupo: 'Drenagem',
+      itens: [
+        "Dreno de tórax 28 com sistema fechado em selo d'água",
+        'Frasco para drenagem',
+        'Kit central sem o cateter',
+        'Lâmina 23',
+        'Prolene 0',
+      ],
+    },
+    {
+      grupo: 'Preparo',
+      itens: ['Bandeja de intracath', 'Campo de ferro', 'Clorexidina', 'Avental estéril'],
+    },
+  ],
+  p05: [
+    {
+      grupo: 'Material',
+      itens: [
+        'Luva cirúrgica 8: uma para Diego e a sua',
+        'Lâmina 23',
+        'Seringa descartável 20 mL luer, sem agulha',
+        'Agulha 25 x 0,7 com dispositivo de segurança',
+        'Sonda gástrica 16',
+        'Cânula traqueal 8 e 9 (escolhe na hora qual quer)',
+        'Kit cateter duplo lúmen 7F, sem o cateter',
+      ],
+    },
+    {
+      grupo: 'Se Diego orientar',
+      itens: ['Caneta de cautério e placa'],
+    },
+  ],
+  p08: [
+    {
+      grupo: 'Equipe',
+      itens: ['Avental / capote', 'Bandeja de intracath', 'Campo de ferro / auxiliar', 'Clorexidina alcoólica e degermante'],
+    },
+    {
+      grupo: 'Sistema',
+      itens: [
+        'Kit cateter duplo lúmen 7F',
+        'Soro fisiológico 100 mL',
+        'Agulha com dispositivo de segurança 25 x 0,7',
+        'Equipo comum',
+      ],
+    },
+  ],
+  p12: [
+    {
+      grupo: 'Punção',
+      itens: [
+        'Seringa de 20 mL com bico',
+        'Lidocaína 2% sem vasoconstritor',
+        'Agulha 25 x 0,7 com dispositivo de segurança',
+        'Agulha de aspiração romba',
+        'Jelco 14 (cateter venoso 14): pedir 2',
+        'Luvas estéreis',
+      ],
+    },
+    {
+      grupo: 'Drenagem e coleta',
+      itens: ['Equipo macro comum: 2', 'Frasco de 5 L', '2 potes de urina 50 mL estéreis'],
+    },
+  ],
+};
+
+function materiaisDoProcedimento(id) {
+  return MATERIAIS[id] || null;
+}
+
+/** Texto do pedido de material, pronto para copiar. Sem lista, devolve vazio. */
+function textoPedidoMaterial(proc, p = {}) {
+  const grupos = Array.isArray(proc?.materiais) ? proc.materiais : materiaisDoProcedimento(proc?.id);
+  if (!grupos?.length) return '';
+  const out = [`PEDIDO DE MATERIAL - ${String(proc.titulo || '').toUpperCase()}`];
+  if (!p.avulso) out.push(`Paciente: ${p.nome || '<nome>'} - Leito ${p.leito || '<leito>'}`);
+  out.push('');
+  for (const g of grupos) {
+    if (g.grupo) out.push(String(g.grupo).toUpperCase());
+    for (const item of g.itens || []) out.push(`- ${item}`);
+    out.push('');
+  }
+  return out.join('\n').trim();
+}
+
+__exp.materiaisDoProcedimento = materiaisDoProcedimento; __exp.textoPedidoMaterial = textoPedidoMaterial;
+});
+
 __def('js/ui/tab-procedimentos.js', (__exp, __req) => {
 const { ASSINATURA } = __req('js/core/config.js');
+const { materiaisDoProcedimento, textoPedidoMaterial } = __req('js/core/materiais-procedimento.js');
 const { adicionarHistorico } = __req('js/core/store.js');
 const { contarPlaceholders, fmtData, normalizar, proximoPlaceholder } = __req('js/core/util.js');
 const { app } = __req('js/ui/app.js');
@@ -9541,7 +9685,7 @@ const CATEGORIAS = __exp.CATEGORIAS = [
   ]
  }
 ];
-const TODOS = CATEGORIAS.flatMap((c) => c.itens.map((i) => ({ ...i, cat: c })));
+const TODOS = CATEGORIAS.flatMap((c) => c.itens.map((i) => ({ ...i, cat: c, materiais: materiaisDoProcedimento(i.id) })));
 
 let busca = '';
 
@@ -9558,6 +9702,45 @@ function gerarTexto(proc, p) {
   ].join('\n');
 }
 
+function combinaBusca(item, qq) {
+  if (!qq) return true;
+  if (normalizar(item.titulo).includes(qq)) return true;
+  return (materiaisDoProcedimento(item.id) || []).some(
+    (g) => normalizar(g.grupo || '').includes(qq) || (g.itens || []).some((nome) => normalizar(nome).includes(qq)),
+  );
+}
+
+function blocoPedido(proc, p) {
+  const texto = textoPedidoMaterial(proc, p);
+  if (!texto) return null;
+  return h(
+    'div',
+    { class: 'pedido-material', id: 'pedido-material' },
+    h(
+      'div',
+      { class: 'pedido-topo' },
+      h('h3', null, 'Pedido de material'),
+      botao('Copiar pedido', {
+        icone: 'copiar',
+        classe: 'pequeno primario',
+        onClick: () => copiar(textoPedidoMaterial(proc, p), { aviso: 'Pedido de material copiado' }),
+      }),
+    ),
+    proc.materiais.map((g) =>
+      h(
+        'div',
+        { class: 'pedido-grupo' },
+        g.grupo ? h('strong', null, g.grupo) : null,
+        h(
+          'ul',
+          null,
+          (g.itens || []).map((item) => h('li', null, item)),
+        ),
+      ),
+    ),
+  );
+}
+
 function renderProcedimentos(alvo, p) {
   if (!p.procedimentos || typeof p.procedimentos !== 'object') p.procedimentos = { atual: null, textos: {} };
   const st = p.procedimentos;
@@ -9571,7 +9754,7 @@ function renderProcedimentos(alvo, p) {
     const qq = normalizar(busca);
     listaHost.replaceChildren(
       ...CATEGORIAS.map((c) => {
-        const itens = c.itens.filter((i) => !qq || normalizar(i.titulo).includes(qq));
+        const itens = c.itens.filter((i) => combinaBusca(i, qq));
         if (!itens.length) return null;
         return h(
           'details',
@@ -9591,6 +9774,7 @@ function renderProcedimentos(alvo, p) {
                 },
               },
               i.titulo,
+              materiaisDoProcedimento(i.id)?.length ? h('span', { class: 'proc-material' }, 'material') : null,
               i.rascunho ? h('span', { class: 'proc-rascunho' }, 'rascunho') : null,
             ),
           ),
@@ -9684,6 +9868,8 @@ function renderProcedimentos(alvo, p) {
           botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir(proc.titulo, texto.value) }),
         ]),
       ),
+      blocoPedido(proc, p),
+      proc.materiais?.length ? h('h3', { class: 'proc-evolucao-titulo' }, 'Evolução') : null,
       proc.rascunho ? h('p', { class: 'dica' }, 'Rascunho: este modelo ainda não foi revisado. Confira o texto antes de usar.') : null,
       texto,
     );
@@ -12182,7 +12368,7 @@ const GUIAS = {
   prescricao: ['Prescrição nos grupos do Tasy.', ['Pré-op ou Pós-op', 'Busque e inclua remédios', 'Copiar']],
   modelos: ['Admissão, descrição cirúrgica, altas e receitas.', ['Escolha o modelo', 'Complete os campos < >', 'Copiar ou Imprimir']],
   encaminhamento: ['Encaminhamento ou parecer para qualquer especialidade.', ['Especialidade e tipo', 'Motivo', 'Copiar']],
-  procedimentos: ['34 modelos de procedimentos; os 12 marcados como rascunho ainda precisam da sua revisão.', ['Escolha o procedimento', 'Complete os campos (Tab)', 'Copiar']],
+  procedimentos: ['34 modelos de procedimentos; os 12 marcados como rascunho ainda precisam da sua revisão. Acesso venoso central, paracentese, dreno de tórax e traqueostomia já trazem o pedido de material.', ['Escolha o procedimento', 'Copie o pedido de material', 'Complete a evolução e copie']],
   historico: ['Pasta de cada paciente, dia a dia.', ['Escolha o paciente abaixo']],
 };
 

@@ -1,4 +1,5 @@
 import { ASSINATURA } from '../core/config.js';
+import { materiaisDoProcedimento, textoPedidoMaterial } from '../core/materiais-procedimento.js';
 import { adicionarHistorico } from '../core/store.js';
 import { contarPlaceholders, fmtData, normalizar, proximoPlaceholder } from '../core/util.js';
 import { app } from './app.js';
@@ -238,7 +239,7 @@ export const CATEGORIAS = [
   ]
  }
 ];
-const TODOS = CATEGORIAS.flatMap((c) => c.itens.map((i) => ({ ...i, cat: c })));
+const TODOS = CATEGORIAS.flatMap((c) => c.itens.map((i) => ({ ...i, cat: c, materiais: materiaisDoProcedimento(i.id) })));
 
 let busca = '';
 
@@ -255,6 +256,45 @@ function gerarTexto(proc, p) {
   ].join('\n');
 }
 
+function combinaBusca(item, qq) {
+  if (!qq) return true;
+  if (normalizar(item.titulo).includes(qq)) return true;
+  return (materiaisDoProcedimento(item.id) || []).some(
+    (g) => normalizar(g.grupo || '').includes(qq) || (g.itens || []).some((nome) => normalizar(nome).includes(qq)),
+  );
+}
+
+function blocoPedido(proc, p) {
+  const texto = textoPedidoMaterial(proc, p);
+  if (!texto) return null;
+  return h(
+    'div',
+    { class: 'pedido-material', id: 'pedido-material' },
+    h(
+      'div',
+      { class: 'pedido-topo' },
+      h('h3', null, 'Pedido de material'),
+      botao('Copiar pedido', {
+        icone: 'copiar',
+        classe: 'pequeno primario',
+        onClick: () => copiar(textoPedidoMaterial(proc, p), { aviso: 'Pedido de material copiado' }),
+      }),
+    ),
+    proc.materiais.map((g) =>
+      h(
+        'div',
+        { class: 'pedido-grupo' },
+        g.grupo ? h('strong', null, g.grupo) : null,
+        h(
+          'ul',
+          null,
+          (g.itens || []).map((item) => h('li', null, item)),
+        ),
+      ),
+    ),
+  );
+}
+
 export function renderProcedimentos(alvo, p) {
   if (!p.procedimentos || typeof p.procedimentos !== 'object') p.procedimentos = { atual: null, textos: {} };
   const st = p.procedimentos;
@@ -268,7 +308,7 @@ export function renderProcedimentos(alvo, p) {
     const qq = normalizar(busca);
     listaHost.replaceChildren(
       ...CATEGORIAS.map((c) => {
-        const itens = c.itens.filter((i) => !qq || normalizar(i.titulo).includes(qq));
+        const itens = c.itens.filter((i) => combinaBusca(i, qq));
         if (!itens.length) return null;
         return h(
           'details',
@@ -288,6 +328,7 @@ export function renderProcedimentos(alvo, p) {
                 },
               },
               i.titulo,
+              materiaisDoProcedimento(i.id)?.length ? h('span', { class: 'proc-material' }, 'material') : null,
               i.rascunho ? h('span', { class: 'proc-rascunho' }, 'rascunho') : null,
             ),
           ),
@@ -381,6 +422,8 @@ export function renderProcedimentos(alvo, p) {
           botao('Imprimir', { icone: 'imprimir', classe: 'pequeno', onClick: () => imprimir(proc.titulo, texto.value) }),
         ]),
       ),
+      blocoPedido(proc, p),
+      proc.materiais?.length ? h('h3', { class: 'proc-evolucao-titulo' }, 'Evolução') : null,
       proc.rascunho ? h('p', { class: 'dica' }, 'Rascunho: este modelo ainda não foi revisado. Confira o texto antes de usar.') : null,
       texto,
     );
